@@ -12,6 +12,7 @@ import {
   getOriginTipHash,
   getHeadCommit,
   getAheadCount,
+  getGithubRemote,
 } from "../../src/scanner/git-log";
 
 const execFileAsync = promisify(execFile);
@@ -82,6 +83,53 @@ describe("git-log", () => {
     await execFileAsync("git", ["config", "user.name", "Test"], { cwd: emptyRepo });
     await execFileAsync("git", ["commit", "--allow-empty", "-q", "-m", "solo"], { cwd: emptyRepo });
     expect(await getOriginTipHash(emptyRepo, "main")).toBeNull();
+  });
+
+  it("parses an SSH GitHub remote", async () => {
+    const ghRepo = join(root, "gh-ssh");
+    await mkdir(ghRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: ghRepo });
+    await execFileAsync("git", ["remote", "add", "origin", "git@github.com:acme/widgets.git"], {
+      cwd: ghRepo,
+    });
+    expect(await getGithubRemote(ghRepo)).toEqual({ owner: "acme", repo: "widgets" });
+  });
+
+  it("parses an HTTPS GitHub remote with .git suffix", async () => {
+    const ghRepo = join(root, "gh-https-git");
+    await mkdir(ghRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: ghRepo });
+    await execFileAsync("git", ["remote", "add", "origin", "https://github.com/acme/widgets.git"], {
+      cwd: ghRepo,
+    });
+    expect(await getGithubRemote(ghRepo)).toEqual({ owner: "acme", repo: "widgets" });
+  });
+
+  it("parses an HTTPS GitHub remote without .git suffix", async () => {
+    const ghRepo = join(root, "gh-https-nogit");
+    await mkdir(ghRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: ghRepo });
+    await execFileAsync("git", ["remote", "add", "origin", "https://github.com/acme/widgets"], {
+      cwd: ghRepo,
+    });
+    expect(await getGithubRemote(ghRepo)).toEqual({ owner: "acme", repo: "widgets" });
+  });
+
+  it("returns null for a non-GitHub remote", async () => {
+    const glRepo = join(root, "gitlab");
+    await mkdir(glRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: glRepo });
+    await execFileAsync("git", ["remote", "add", "origin", "git@gitlab.com:acme/widgets.git"], {
+      cwd: glRepo,
+    });
+    expect(await getGithubRemote(glRepo)).toBeNull();
+  });
+
+  it("returns null when there is no origin remote", async () => {
+    const noOriginRepo = join(root, "no-origin");
+    await mkdir(noOriginRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: noOriginRepo });
+    expect(await getGithubRemote(noOriginRepo)).toBeNull();
   });
 
   it("gets the HEAD commit of a specific worktree, not repo-wide history", async () => {

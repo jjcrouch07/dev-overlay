@@ -1,6 +1,7 @@
 import { layoutGraph } from "../graph/layout-graph";
 import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
+import type { GithubStatusMap } from "../github/github-status";
 
 export type { CommitGraph, FileTreeNode };
 
@@ -16,6 +17,28 @@ export interface RepoDetailData {
   /** Omit to hide the worktree panel entirely (e.g. a repo with just one worktree). */
   worktrees?: WorktreeInfo[];
   selectedWorktreePath?: string;
+  githubStatus?: GithubStatusMap;
+}
+
+/**
+ * Identity of the data that actually affects the rendered DOM — excludes
+ * `now`, which changes on every poll tick regardless of real state change.
+ * Callers use this to skip a re-render (and the state loss a full DOM
+ * rebuild causes: open file, zoom, scroll, collapsed folders) when nothing
+ * meaningful changed since the last render.
+ */
+export function repoDetailRenderKey(data: RepoDetailData): string {
+  return JSON.stringify({
+    repoName: data.repoName,
+    repoPath: data.repoPath,
+    graph: data.graph,
+    originHash: data.originHash,
+    ahead: data.ahead,
+    fileTree: data.fileTree,
+    worktrees: data.worktrees,
+    selectedWorktreePath: data.selectedWorktreePath,
+    githubStatus: data.githubStatus,
+  });
 }
 
 export interface RepoDetailCallbacks {
@@ -246,6 +269,29 @@ export function renderRepoDetail(
     metaText.setAttribute("text-anchor", "middle");
     metaText.textContent = `${formatRelativeTime(commit.authorDate, now)} · ${shortHash(commit.hash)}`;
     svg.appendChild(metaText);
+
+    const status = data.githubStatus?.[commit.hash];
+    if (status) {
+      if (status.ciStatus !== "none") {
+        const glyphText = status.ciStatus === "passing" ? "✓" : status.ciStatus === "failing" ? "✗" : "◐";
+        const ciGlyph = document.createElementNS(SVG_NS, "text");
+        ciGlyph.setAttribute("class", "cd-node-ci");
+        ciGlyph.setAttribute("x", String(commit.px));
+        ciGlyph.setAttribute("y", String(commit.py + NODE_RADIUS + 44));
+        ciGlyph.setAttribute("text-anchor", "middle");
+        ciGlyph.textContent = glyphText;
+        svg.appendChild(ciGlyph);
+      }
+      if (status.prNumber !== undefined) {
+        const prPill = document.createElementNS(SVG_NS, "text");
+        prPill.setAttribute("class", "cd-node-pr");
+        prPill.setAttribute("x", String(commit.px));
+        prPill.setAttribute("y", String(commit.py - NODE_RADIUS - 8));
+        prPill.setAttribute("text-anchor", "middle");
+        prPill.textContent = `#${status.prNumber}`;
+        svg.appendChild(prPill);
+      }
+    }
   }
 
   if (originCommit) {

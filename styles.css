@@ -213,6 +213,15 @@
   font-family: var(--font-monospace);
   font-size: 9px;
 }
+.cd-node-ci {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+.cd-node-pr {
+  fill: var(--text-accent);
+  font-family: var(--font-monospace);
+  font-size: 10px;
+}
 
 /* ---------- repo detail: file tree + worktrees ---------- */
 .cd-layout {

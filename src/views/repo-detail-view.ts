@@ -8,18 +8,28 @@ import {
   pickTrunkBranch,
   getOriginTipHash,
   getAheadCount,
+  getGithubRemote,
 } from "../scanner/git-log";
 import { buildCommitGraph } from "../graph/build-graph";
 import { buildFileTree } from "../scanner/file-tree";
 import { readFileForViewer } from "../scanner/file-content";
 import { listWorktrees } from "../scanner/repo-scanner";
-import { renderRepoDetail } from "./repo-detail-render";
+import { renderRepoDetail, repoDetailRenderKey } from "./repo-detail-render";
+import type { RepoDetailData } from "./repo-detail-render";
 import { startClaudeCode } from "../actions/claude-launcher";
-import type { FileTreeNode, WorktreeInfo } from "../types";
+import { fetchGithubStatus } from "../github/github-client";
+import type { GithubStatusMap } from "../github/github-status";
+import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 
 export const REPO_DETAIL_VIEW_TYPE = "coding-dashboard-repo-detail-view";
 
 const execFileAsync = promisify(execFile);
+const POLL_INTERVAL_MS = 15_000;
+// Caps the GraphQL query to the most recent commits shown in the graph —
+// sending the whole (`git log --all`) history would scale the query's
+// GraphQL point cost with repo size and risk exhausting the hourly budget
+// on any repo with more than a few hundred commits.
+const MAX_GITHUB_QUERY_COMMITS = 100;
 
 interface RepoDetailViewState {
   repoName?: string;
@@ -31,6 +41,17 @@ export class RepoDetailView extends ItemView {
   private repoPath = "";
   private selectedWorktreePath = "";
   private isRefreshing = false;
+  private isFetchingGithub = false;
+  private githubToken: string;
+  private githubStatus: GithubStatusMap | undefined;
+  private timer: number | null = null;
+  private lastRenderedKey: string | null = null;
+  private lastLocalData: Omit<RepoDetailData, "githubStatus"> | null = null;
+
+  constructor(leaf: WorkspaceLeaf, githubToken: string) {
+    super(leaf);
+    this.githubToken = githubToken;
+  }
 
   getViewType(): string {
     return REPO_DETAIL_VIEW_TYPE;
@@ -53,12 +74,37 @@ export class RepoDetailView extends ItemView {
       this.repoPath = typed.repoPath;
       this.selectedWorktreePath = typed.repoPath;
       await this.refresh();
+      this.startPolling();
     }
     await super.setState(state, result);
   }
 
   async onOpen(): Promise<void> {
-    if (this.repoPath) await this.refresh();
+    if (this.repoPath) {
+      await this.refresh();
+      this.startPolling();
+    }
+  }
+
+  async onClose(): Promise<void> {
+    if (this.timer !== null) window.clearInterval(this.timer);
+  }
+
+  private startPolling(): void {
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = window.setInterval(() => void this.refresh(), POLL_INTERVAL_MS);
+  }
+
+  // Skips the render call entirely when nothing that affects the DOM has
+  // changed since the last render — a full renderRepoDetail() call tears
+  // down and rebuilds the whole view, losing the open file, zoom level,
+  // scroll position, and collapsed folder state. Without this guard, the
+  // 15s poll timer would do that on every tick even when nothing changed.
+  private renderIfChanged(payload: RepoDetailData): void {
+    const key = repoDetailRenderKey(payload);
+    if (key === this.lastRenderedKey) return;
+    this.lastRenderedKey = key;
+    renderRepoDetail(this.contentEl, payload, this.callbacks());
   }
 
   private async refresh(): Promise<void> {
@@ -82,20 +128,17 @@ export class RepoDetailView extends ItemView {
       }));
 
       if (branchTips.length === 0 || commits.length === 0) {
-        renderRepoDetail(
-          this.contentEl,
-          {
-            repoName: this.repoName,
-            repoPath: this.repoPath,
-            graph: { lanes: [], commits: [] },
-            originHash: null,
-            ahead: 0,
-            fileTree,
-            worktrees,
-            selectedWorktreePath: worktreePath,
-          },
-          this.callbacks()
-        );
+        this.lastLocalData = {
+          repoName: this.repoName,
+          repoPath: this.repoPath,
+          graph: { lanes: [], commits: [] },
+          originHash: null,
+          ahead: 0,
+          fileTree,
+          worktrees,
+          selectedWorktreePath: worktreePath,
+        };
+        this.renderIfChanged({ ...this.lastLocalData, githubStatus: this.githubStatus });
         return;
       }
 
@@ -110,20 +153,24 @@ export class RepoDetailView extends ItemView {
       const ahead =
         originHash && trunkTip ? await getAheadCount(this.repoPath, originHash, trunkTip.tipHash) : 0;
 
-      renderRepoDetail(
-        this.contentEl,
-        {
-          repoName: this.repoName,
-          repoPath: this.repoPath,
-          graph,
-          originHash,
-          ahead,
-          fileTree,
-          worktrees,
-          selectedWorktreePath: worktreePath,
-        },
-        this.callbacks()
-      );
+      this.lastLocalData = {
+        repoName: this.repoName,
+        repoPath: this.repoPath,
+        graph,
+        originHash,
+        ahead,
+        fileTree,
+        worktrees,
+        selectedWorktreePath: worktreePath,
+      };
+      // Rendered before the GitHub fetch, not after: GitHub status is
+      // fetched separately below without blocking this render or holding
+      // `isRefreshing`, so a slow/hung GitHub request can't delay the
+      // local graph appearing or cause a worktree click to be dropped by
+      // the overlapping-refresh guard above.
+      this.renderIfChanged({ ...this.lastLocalData, githubStatus: this.githubStatus });
+
+      void this.refreshGithubStatus(graph);
     } catch (err) {
       this.contentEl.empty();
       const message = document.createElement("div");
@@ -132,6 +179,29 @@ export class RepoDetailView extends ItemView {
       this.contentEl.appendChild(message);
     } finally {
       this.isRefreshing = false;
+    }
+  }
+
+  private async refreshGithubStatus(graph: CommitGraph): Promise<void> {
+    if (!this.githubToken || this.isFetchingGithub) return;
+    this.isFetchingGithub = true;
+    try {
+      const remote = await getGithubRemote(this.repoPath);
+      if (!remote) return;
+      const hashes = [...graph.commits]
+        .sort((a, b) => b.x - a.x)
+        .slice(0, MAX_GITHUB_QUERY_COMMITS)
+        .map((c) => c.hash);
+      if (hashes.length === 0) return;
+      this.githubStatus = await fetchGithubStatus(remote.owner, remote.repo, hashes, this.githubToken);
+    } catch (err) {
+      console.error(`GitHub status fetch failed for ${this.repoPath}:`, err);
+      // keep this.githubStatus at its last-known-good value — do not clear it
+    } finally {
+      this.isFetchingGithub = false;
+    }
+    if (this.lastLocalData) {
+      this.renderIfChanged({ ...this.lastLocalData, githubStatus: this.githubStatus });
     }
   }
 

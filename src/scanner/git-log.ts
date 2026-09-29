@@ -131,6 +131,24 @@ export async function getHeadCommit(worktreePath: string): Promise<CommitInfo | 
   }
 }
 
+const GITHUB_SSH_RE = /^git@github\.com:([^/]+)\/(.+?)(\.git)?$/;
+const GITHUB_HTTPS_RE = /^https:\/\/github\.com\/([^/]+)\/(.+?)(\.git)?$/;
+
+export async function getGithubRemote(
+  repoPath: string
+): Promise<{ owner: string; repo: string } | null> {
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], { cwd: repoPath }));
+  } catch {
+    return null;
+  }
+  const url = stdout.trim();
+  const match = GITHUB_SSH_RE.exec(url) ?? GITHUB_HTTPS_RE.exec(url);
+  if (!match) return null;
+  return { owner: match[1], repo: match[2] };
+}
+
 /** Number of commits reachable from `to` but not from `from`. */
 export async function getAheadCount(
   worktreePath: string,
