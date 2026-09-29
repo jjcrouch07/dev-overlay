@@ -2,11 +2,11 @@ import { ItemView, WorkspaceLeaf, Notice } from "obsidian";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { listRepos, listWorktrees } from "../scanner/repo-scanner";
-import { getCommitLog } from "../scanner/git-log";
-import { getActivityLevel } from "../scanner/session-status";
+import { getHeadCommit } from "../scanner/git-log";
+import { getActivityLevel, combineActivity } from "../scanner/session-status";
 import { renderDashboard } from "./dashboard-render";
 import { startClaudeCode } from "../actions/claude-launcher";
-import type { RepoSummary, WorktreeInfo } from "../types";
+import type { RepoSummary, WorktreeInfo, ActivityLevel } from "../types";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
@@ -53,41 +53,56 @@ export class DashboardView extends ItemView {
   private async scanRepo(name: string, path: string): Promise<RepoSummary> {
     const rawWorktrees = await listWorktrees(path);
     const worktrees: WorktreeInfo[] = [];
+    const activityLevels: ActivityLevel[] = [];
     for (const wt of rawWorktrees) {
-      const commits = await getCommitLog(wt.path);
-      const latest = commits[0];
+      const head = await getHeadCommit(wt.path);
       worktrees.push({
         path: wt.path,
         branch: wt.branch,
         isMain: wt.path === path,
-        lastCommitHash: latest?.hash ?? "",
-        lastCommitMessage: latest?.message ?? "(no commits)",
-        lastCommitDate: latest?.authorDate ?? "",
+        lastCommitHash: head?.hash ?? "",
+        lastCommitMessage: head?.message ?? "(no commits)",
+        lastCommitDate: head?.authorDate ?? "",
       });
+      activityLevels.push(await getActivityLevel(wt.path, CLAUDE_PROJECTS_ROOT));
     }
-    const activity = await getActivityLevel(path, CLAUDE_PROJECTS_ROOT);
+    const activity = combineActivity(activityLevels);
     return { name, path, worktrees, activity };
   }
 
   private async refresh(): Promise<void> {
-    const repoEntries = await listRepos(this.vaultRoot);
+    let repoEntries: { name: string; path: string }[];
+    try {
+      repoEntries = await listRepos(this.vaultRoot);
+    } catch (err) {
+      renderDashboard(this.contentEl, [], {
+        onOpenRepo: this.onOpenRepo,
+        onStartClaudeCode: () => {},
+      });
+      new Notice(`Couldn't scan ${this.vaultRoot || "(no vault path)"}: ${(err as Error).message}`);
+      return;
+    }
+
     const results = await Promise.allSettled(
       repoEntries.map((entry) => this.scanRepo(entry.name, entry.path))
     );
-    const repos: RepoSummary[] = [];
-    for (const result of results) {
-      if (result.status === "fulfilled") {
-        repos.push(result.value);
-      }
-      // a failed scan is simply omitted from this render pass rather than
-      // crashing the whole dashboard; it reappears once the repo is healthy again
-    }
+    const repos: RepoSummary[] = results.map((result, i) =>
+      result.status === "fulfilled"
+        ? result.value
+        : {
+            name: repoEntries[i].name,
+            path: repoEntries[i].path,
+            worktrees: [],
+            activity: "idle",
+            error: (result.reason as Error)?.message ?? String(result.reason),
+          }
+    );
 
     renderDashboard(this.contentEl, repos, {
       onOpenRepo: this.onOpenRepo,
       onStartClaudeCode: (repoPath) => {
         startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
-          new Notice(`Couldn't start Claude Code: ${err.message}`);
+          new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
         });
       },
     });

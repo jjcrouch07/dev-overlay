@@ -16,8 +16,24 @@ export function renderDashboard(
 
   for (const repo of repos) {
     const card = document.createElement("div");
-    card.className = "cd-card";
+    card.className = repo.error ? "cd-card cd-card-error" : "cd-card";
     card.dataset.repoPath = repo.path;
+
+    if (repo.error) {
+      const name = document.createElement("div");
+      name.className = "cd-repo-name";
+      name.textContent = repo.name;
+      card.appendChild(name);
+
+      const message = document.createElement("div");
+      message.className = "cd-error-message";
+      message.textContent = `unavailable — ${repo.error}`;
+      card.appendChild(message);
+
+      grid.appendChild(card);
+      continue;
+    }
+
     card.addEventListener("click", () => callbacks.onOpenRepo(repo));
 
     const head = document.createElement("div");
@@ -53,7 +69,12 @@ export function renderDashboard(
     startButton.textContent = "Start Claude Code";
     startButton.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (startButton.disabled) return;
+      startButton.disabled = true;
       callbacks.onStartClaudeCode(repo.path);
+      setTimeout(() => {
+        startButton.disabled = false;
+      }, 3000);
     });
     actions.appendChild(startButton);
     card.appendChild(actions);

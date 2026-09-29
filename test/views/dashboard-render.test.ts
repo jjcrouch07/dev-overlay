@@ -1,5 +1,5 @@
 // test/views/dashboard-render.test.ts
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderDashboard } from "../../src/views/dashboard-render";
 import type { RepoSummary } from "../../src/types";
 
@@ -61,5 +61,39 @@ describe("renderDashboard", () => {
     (container.querySelector(".cd-start-claude") as HTMLElement).click();
     expect(onStartClaudeCode).toHaveBeenCalledWith("/vault/sample-repo");
     expect(onOpenRepo).not.toHaveBeenCalled();
+  });
+
+  it("renders an unavailable card with the error message when the repo failed to scan, and no Start Claude Code button", () => {
+    const failed: RepoSummary[] = [
+      { name: "broken-repo", path: "/vault/broken-repo", activity: "idle", worktrees: [], error: "EACCES" },
+    ];
+    const container = document.createElement("div");
+    renderDashboard(container, failed, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
+    const card = container.querySelector(".cd-card") as HTMLElement;
+    expect(card.classList.contains("cd-card-error")).toBe(true);
+    expect(card.textContent).toContain("unavailable — EACCES");
+    expect(card.querySelector(".cd-start-claude")).toBeNull();
+  });
+
+  describe("double-submit guard on Start Claude Code", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("disables the button immediately on click and re-enables it after a cooldown", () => {
+      const container = document.createElement("div");
+      const onStartClaudeCode = vi.fn();
+      renderDashboard(container, repos, { onOpenRepo: () => {}, onStartClaudeCode });
+      const button = container.querySelector(".cd-start-claude") as HTMLButtonElement;
+
+      button.click();
+      expect(onStartClaudeCode).toHaveBeenCalledTimes(1);
+      expect(button.disabled).toBe(true);
+
+      button.click(); // ignored while disabled
+      expect(onStartClaudeCode).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(3000);
+      expect(button.disabled).toBe(false);
+    });
   });
 });

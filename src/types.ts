@@ -14,6 +14,8 @@ export interface RepoSummary {
   path: string;
   worktrees: WorktreeInfo[];
   activity: ActivityLevel;
+  /** Set when scanning this repo failed; the card renders as "unavailable" instead of normal contents. */
+  error?: string;
 }
 
 export interface CommitInfo {

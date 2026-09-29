@@ -40,6 +40,19 @@
   color: var(--text-muted);
   padding: 4px 0;
 }
+.cd-card-error {
+  cursor: default;
+  opacity: 0.75;
+}
+.cd-error-message {
+  font-size: 12px;
+  color: var(--text-error, var(--text-muted));
+  margin-top: 6px;
+}
+.cd-start-claude:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .cd-actions {
   margin-top: 10px;
 }

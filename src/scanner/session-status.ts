@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ActivityLevel } from "../types";
 
 export function encodeProjectPath(repoPath: string): string {
-  return repoPath.replace(/\//g, "-");
+  return repoPath.replace(/[^a-zA-Z0-9]/g, "-");
 }
 
 const ACTIVE_THRESHOLD_MS = 5 * 60 * 1000;
@@ -25,11 +25,26 @@ export async function getActivityLevel(
 
   let newestMtime = 0;
   for (const file of entries) {
-    const s = await stat(join(projectDir, file));
-    if (s.mtimeMs > newestMtime) newestMtime = s.mtimeMs;
+    try {
+      const s = await stat(join(projectDir, file));
+      if (s.mtimeMs > newestMtime) newestMtime = s.mtimeMs;
+    } catch {
+      // file listed by readdir but gone (or a broken symlink) by the time
+      // we stat it — skip it rather than fail the whole classification
+    }
   }
   const ageMs = now - newestMtime;
   if (ageMs < ACTIVE_THRESHOLD_MS) return "active";
   if (ageMs < RECENT_THRESHOLD_MS) return "recent";
   return "idle";
+}
+
+const ACTIVITY_RANK: Record<ActivityLevel, number> = { idle: 0, recent: 1, active: 2 };
+
+/** The most-active level among several — used to combine a repo's per-worktree activity. */
+export function combineActivity(levels: ActivityLevel[]): ActivityLevel {
+  return levels.reduce<ActivityLevel>(
+    (best, level) => (ACTIVITY_RANK[level] > ACTIVITY_RANK[best] ? level : best),
+    "idle"
+  );
 }
