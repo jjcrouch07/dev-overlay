@@ -248,6 +248,29 @@ export function renderRepoDetail(
     metaText.setAttribute("text-anchor", "middle");
     metaText.textContent = `${formatRelativeTime(commit.authorDate, now)} · ${shortHash(commit.hash)}`;
     svg.appendChild(metaText);
+
+    const status = data.githubStatus?.[commit.hash];
+    if (status) {
+      if (status.ciStatus !== "none") {
+        const glyphText = status.ciStatus === "passing" ? "✓" : status.ciStatus === "failing" ? "✗" : "◐";
+        const ciGlyph = document.createElementNS(SVG_NS, "text");
+        ciGlyph.setAttribute("class", "cd-node-ci");
+        ciGlyph.setAttribute("x", String(commit.px));
+        ciGlyph.setAttribute("y", String(commit.py + NODE_RADIUS + 44));
+        ciGlyph.setAttribute("text-anchor", "middle");
+        ciGlyph.textContent = glyphText;
+        svg.appendChild(ciGlyph);
+      }
+      if (status.prNumber !== undefined) {
+        const prPill = document.createElementNS(SVG_NS, "text");
+        prPill.setAttribute("class", "cd-node-pr");
+        prPill.setAttribute("x", String(commit.px));
+        prPill.setAttribute("y", String(commit.py - NODE_RADIUS - 8));
+        prPill.setAttribute("text-anchor", "middle");
+        prPill.textContent = `#${status.prNumber}`;
+        svg.appendChild(prPill);
+      }
+    }
   }
 
   if (originCommit) {

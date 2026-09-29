@@ -573,4 +573,60 @@ describe("renderRepoDetail", () => {
       expect(merge.classList.contains("cd-node-merge")).toBe(true);
     });
   });
+
+  describe("GitHub status rendering", () => {
+    const callbacks = {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (code: string) => code,
+    };
+
+    it("renders a passing glyph for ciStatus 'passing'", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, githubStatus: { c1: { ciStatus: "passing" } } }, callbacks);
+      expect(container.querySelector(".cd-node-ci")?.textContent).toBe("✓");
+    });
+
+    it("renders a failing glyph for ciStatus 'failing'", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, githubStatus: { c1: { ciStatus: "failing" } } }, callbacks);
+      expect(container.querySelector(".cd-node-ci")?.textContent).toBe("✗");
+    });
+
+    it("renders a running glyph for ciStatus 'running'", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, githubStatus: { c1: { ciStatus: "running" } } }, callbacks);
+      expect(container.querySelector(".cd-node-ci")?.textContent).toBe("◐");
+    });
+
+    it("renders no CI glyph for ciStatus 'none' (no check suite configured)", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, githubStatus: { c1: { ciStatus: "none" } } }, callbacks);
+      expect(container.querySelector(".cd-node-ci")).toBeNull();
+    });
+
+    it("renders a PR pill on the commit a PR points at", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, githubStatus: { c1: { ciStatus: "none", prNumber: 42 } } },
+        callbacks
+      );
+      expect(container.querySelector(".cd-node-pr")?.textContent).toBe("#42");
+    });
+
+    it("renders no glyph or pill anywhere when githubStatus is undefined (V1 parity)", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, githubStatus: undefined }, callbacks);
+      expect(container.querySelector(".cd-node-ci")).toBeNull();
+      expect(container.querySelector(".cd-node-pr")).toBeNull();
+    });
+
+    it("renders no glyph or pill for a commit missing from githubStatus entirely", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, githubStatus: {} }, callbacks);
+      expect(container.querySelector(".cd-node-ci")).toBeNull();
+      expect(container.querySelector(".cd-node-pr")).toBeNull();
+    });
+  });
 });
