@@ -430,4 +430,85 @@ describe("renderRepoDetail", () => {
       expect(childrenContainer.hidden).toBe(false);
     });
   });
+
+  describe("zoom controls", () => {
+    it("zooming in scales the SVG's rendered size without changing its viewBox", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const originalViewBox = svg.getAttribute("viewBox");
+      const originalWidth = Number(svg.getAttribute("width"));
+
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+
+      expect(Number(svg.getAttribute("width"))).toBeGreaterThan(originalWidth);
+      expect(svg.getAttribute("viewBox")).toBe(originalViewBox);
+    });
+
+    it("zooming out shrinks the SVG, and reset returns to the original size", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const originalWidth = Number(svg.getAttribute("width"));
+
+      (container.querySelector(".cd-zoom-out") as HTMLElement).click();
+      expect(Number(svg.getAttribute("width"))).toBeLessThan(originalWidth);
+
+      (container.querySelector(".cd-zoom-reset") as HTMLElement).click();
+      expect(Number(svg.getAttribute("width"))).toBe(originalWidth);
+    });
+
+    it("clamps zoom so it can't shrink to nothing or grow unbounded", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
+      const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+
+      for (let i = 0; i < 20; i++) zoomOut.click();
+      const minWidth = Number(svg.getAttribute("width"));
+      zoomOut.click();
+      expect(Number(svg.getAttribute("width"))).toBe(minWidth);
+
+      for (let i = 0; i < 30; i++) zoomIn.click();
+      const maxWidth = Number(svg.getAttribute("width"));
+      zoomIn.click();
+      expect(Number(svg.getAttribute("width"))).toBe(maxWidth);
+    });
+  });
+
+  describe("merge commit marker", () => {
+    it("marks a merge commit's node distinctly from a regular commit", () => {
+      const mergeGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "c2", message: "merge feature", authorDate: "2026-01-02T00:00:00Z", lane: 0, x: 1, isMerge: true },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: mergeGraph, originHash: null, ahead: 0, fileTree: [] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      const nodes = Array.from(container.querySelectorAll(".cd-node"));
+      const regular = nodes.find((n) => n.getAttribute("data-hash") === "c1")!;
+      const merge = nodes.find((n) => n.getAttribute("data-hash") === "c2")!;
+      expect(regular.classList.contains("cd-node-merge")).toBe(false);
+      expect(merge.classList.contains("cd-node-merge")).toBe(true);
+    });
+  });
 });

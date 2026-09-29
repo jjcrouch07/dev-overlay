@@ -142,15 +142,32 @@
 
 /* ---------- repo detail: graph ---------- */
 .cd-graph {
-  overflow-x: auto;
+  overflow: auto;
   padding: 12px 16px;
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
 }
+.cd-zoom-bar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  position: sticky;
+  left: 0;
+}
+.cd-zoom-bar button {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  padding: 2px 8px;
+  line-height: 1.4;
+}
 .cd-graph-svg {
   display: block;
-  max-height: 60vh;
 }
+
+/* trunk (lane 0) nodes use the accent color, its connecting line stays
+   neutral; other lanes/worktree branches cycle through Obsidian's
+   theme-provided palette so each branch reads as a distinct color, in
+   both light and dark themes */
 .cd-node {
   fill: var(--interactive-accent);
 }
@@ -158,6 +175,18 @@
   stroke: var(--text-faint);
   stroke-width: 2;
 }
+.cd-node.cd-lane-1, .cd-edge.cd-lane-1 { fill: var(--color-cyan); stroke: var(--color-cyan); }
+.cd-node.cd-lane-2, .cd-edge.cd-lane-2 { fill: var(--color-purple); stroke: var(--color-purple); }
+.cd-node.cd-lane-3, .cd-edge.cd-lane-3 { fill: var(--color-pink); stroke: var(--color-pink); }
+.cd-node.cd-lane-4, .cd-edge.cd-lane-4 { fill: var(--color-orange); stroke: var(--color-orange); }
+.cd-node.cd-lane-5, .cd-edge.cd-lane-5 { fill: var(--color-yellow); stroke: var(--color-yellow); }
+.cd-node.cd-lane-6, .cd-edge.cd-lane-6 { fill: var(--color-red); stroke: var(--color-red); }
+
+.cd-node-merge {
+  stroke: var(--text-normal);
+  stroke-width: 2;
+}
+
 .cd-branch-edge,
 .cd-merge-edge {
   stroke: var(--interactive-accent);

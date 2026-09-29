@@ -59,6 +59,24 @@ export function renderRepoDetail(
 
   const graphContainer = document.createElement("div");
   graphContainer.className = "cd-graph";
+
+  const zoomBar = document.createElement("div");
+  zoomBar.className = "cd-zoom-bar";
+  const zoomOutButton = document.createElement("button");
+  zoomOutButton.className = "cd-zoom-out";
+  zoomOutButton.textContent = "−";
+  zoomOutButton.type = "button";
+  const zoomResetButton = document.createElement("button");
+  zoomResetButton.className = "cd-zoom-reset";
+  zoomResetButton.textContent = "Reset";
+  zoomResetButton.type = "button";
+  const zoomInButton = document.createElement("button");
+  zoomInButton.className = "cd-zoom-in";
+  zoomInButton.textContent = "+";
+  zoomInButton.type = "button";
+  zoomBar.append(zoomOutButton, zoomResetButton, zoomInButton);
+  graphContainer.appendChild(zoomBar);
+
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
   const laidOut = layoutGraph(data.graph);
@@ -72,11 +90,32 @@ export function renderRepoDetail(
   const maxX = Math.max(0, ...xs) + PADDING;
   const minY = Math.min(0, ...ys) - PADDING;
   const maxY = Math.max(0, ...ys) + PADDING + LABEL_HEIGHT;
-  const width = maxX - minX;
-  const height = maxY - minY;
-  svg.setAttribute("viewBox", `${minX} ${minY} ${width} ${height}`);
-  svg.setAttribute("width", String(width));
-  svg.setAttribute("height", String(height));
+  const baseWidth = maxX - minX;
+  const baseHeight = maxY - minY;
+  svg.setAttribute("viewBox", `${minX} ${minY} ${baseWidth} ${baseHeight}`);
+  svg.setAttribute("width", String(baseWidth));
+  svg.setAttribute("height", String(baseHeight));
+
+  const ZOOM_STEP = 0.2;
+  const ZOOM_MIN = 0.4;
+  const ZOOM_MAX = 3;
+  let zoom = 1;
+  function applyZoom(): void {
+    svg.setAttribute("width", String(baseWidth * zoom));
+    svg.setAttribute("height", String(baseHeight * zoom));
+  }
+  zoomInButton.addEventListener("click", () => {
+    zoom = Math.min(ZOOM_MAX, zoom + ZOOM_STEP);
+    applyZoom();
+  });
+  zoomOutButton.addEventListener("click", () => {
+    zoom = Math.max(ZOOM_MIN, zoom - ZOOM_STEP);
+    applyZoom();
+  });
+  zoomResetButton.addEventListener("click", () => {
+    zoom = 1;
+    applyZoom();
+  });
 
   function drawEdge(
     from: { px: number; py: number },
@@ -166,7 +205,10 @@ export function renderRepoDetail(
     circle.setAttribute("cx", String(commit.px));
     circle.setAttribute("cy", String(commit.py));
     circle.setAttribute("r", String(NODE_RADIUS));
-    circle.setAttribute("class", `cd-node cd-lane-${commit.lane}`);
+    circle.setAttribute(
+      "class",
+      commit.isMerge ? `cd-node cd-node-merge cd-lane-${commit.lane}` : `cd-node cd-lane-${commit.lane}`
+    );
     circle.dataset.hash = commit.hash;
     svg.appendChild(circle);
 
