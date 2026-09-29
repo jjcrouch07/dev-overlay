@@ -24,4 +24,29 @@ describe("buildFileTree", () => {
 
     await rm(root, { recursive: true, force: true });
   });
+
+  it("skips .claude (the worktree convention would otherwise nest full repo copies into the tree)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-tree-"));
+    await mkdir(join(root, ".claude", "worktrees", "feat-x"), { recursive: true });
+    await writeFile(join(root, "README.md"), "");
+
+    const tree = await buildFileTree(root);
+
+    expect(tree.map((n) => n.name)).toEqual(["README.md"]);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("respects a top-level .gitignore's plain entries (simple name match, not a full parser)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-tree-"));
+    await writeFile(join(root, ".gitignore"), "# comment\ndist\n\nlogs.txt\n");
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "bundle.js"), "");
+    await writeFile(join(root, "logs.txt"), "");
+    await writeFile(join(root, "README.md"), "");
+
+    const tree = await buildFileTree(root);
+
+    expect(tree.map((n) => n.name)).toEqual(["README.md"]);
+    await rm(root, { recursive: true, force: true });
+  });
 });
