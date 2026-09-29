@@ -84,5 +84,18 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           }
         })
       );
+
+    new Setting(this.containerEl)
+      .setName("GitHub token")
+      .setDesc(
+        "Personal access token (repo scope, or Checks: Read + Pull requests: Read for fine-grained) used to show CI/PR status on repos with a github.com origin. Leave blank to disable."
+      )
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.setValue(this.plugin.settings.githubToken).onChange(async (value) => {
+          this.plugin.settings.githubToken = value;
+          await this.plugin.saveSettings();
+        });
+      });
   }
 }
