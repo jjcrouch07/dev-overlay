@@ -57,7 +57,7 @@ describe("renderRepoDetail", () => {
     expect(container.querySelectorAll(".cd-tree-row")).toHaveLength(2);
   });
 
-  it("shows the full commit message as a tooltip when hovering the node circle itself, not just the truncated label", () => {
+  it("shows a custom tooltip with the full commit message when hovering the node circle, and hides it on mouseleave", () => {
     const longMessageGraph: CommitGraph = {
       lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
       commits: [
@@ -77,10 +77,26 @@ describe("renderRepoDetail", () => {
       { repoName: "r", repoPath: "/r", graph: longMessageGraph, originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
-    const circle = container.querySelector('.cd-node[data-hash="c1"]');
-    expect(circle?.querySelector("title")?.textContent).toBe(
-      "this is a much longer commit message than the truncated label shows"
-    );
+    const circle = container.querySelector('.cd-node[data-hash="c1"]')!;
+    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
+    expect(tooltip.hidden).toBe(true);
+
+    circle.dispatchEvent(new MouseEvent("mouseenter", { clientX: 100, clientY: 50 }));
+    expect(tooltip.hidden).toBe(false);
+    expect(tooltip.textContent).toBe("this is a much longer commit message than the truncated label shows");
+
+    circle.dispatchEvent(new MouseEvent("mouseleave"));
+    expect(tooltip.hidden).toBe(true);
+  });
+
+  it("does not use the native SVG title element for commit nodes or labels (replaced by the custom tooltip)", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(container, data, {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c) => c,
+    });
+    expect(container.querySelectorAll(".cd-graph-svg title")).toHaveLength(0);
   });
 
   it("loads and highlights file content when a file row is clicked", async () => {
@@ -210,7 +226,7 @@ describe("renderRepoDetail", () => {
     expect(mergeEdge!.tagName.toLowerCase()).toBe("path");
   });
 
-  it("labels each commit with a truncated message (full message in a title tooltip) and relative time + short hash", () => {
+  it("labels each commit with a truncated message and relative time + short hash", () => {
     const container = document.createElement("div");
     renderRepoDetail(
       container,
@@ -223,8 +239,7 @@ describe("renderRepoDetail", () => {
     );
     const messages = Array.from(container.querySelectorAll(".cd-node-message"));
     expect(messages).toHaveLength(2);
-    expect(messages[0].childNodes[0].textContent).toBe("init");
-    expect(messages[0].querySelector("title")?.textContent).toBe("init");
+    expect(messages[0].textContent).toBe("init");
 
     const metas = Array.from(container.querySelectorAll(".cd-node-meta"));
     expect(metas).toHaveLength(2);
@@ -232,7 +247,7 @@ describe("renderRepoDetail", () => {
     expect(metas[1].textContent).toContain("1d ago");
   });
 
-  it("truncates a long commit message and preserves the full text in a tooltip", () => {
+  it("truncates a long commit message in the label, but the tooltip shows the full text", () => {
     const longMessageGraph: CommitGraph = {
       lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
       commits: [
@@ -253,12 +268,14 @@ describe("renderRepoDetail", () => {
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
     const message = container.querySelector(".cd-node-message")!;
-    expect(message.childNodes[0].textContent!.length).toBeLessThan(
+    expect(message.textContent!.length).toBeLessThan(
       "this is a very long commit message that will not fit on the graph".length
     );
-    expect(message.querySelector("title")?.textContent).toBe(
-      "this is a very long commit message that will not fit on the graph"
-    );
+
+    const circle = container.querySelector('.cd-node[data-hash="c1"]')!;
+    circle.dispatchEvent(new MouseEvent("mouseenter", { clientX: 0, clientY: 0 }));
+    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
+    expect(tooltip.textContent).toBe("this is a very long commit message that will not fit on the graph");
   });
 
   it("draws a dashed ahead segment from the origin marker to the trunk tip when ahead > 0", () => {
@@ -655,6 +672,77 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector(".cd-node-pr")).toBeNull();
     });
   });
+
+  describe("branch legend", () => {
+    it("renders one legend entry per lane, labeled with the branch name", () => {
+      const twoLaneGraph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature/foo", merged: false, branchPointHash: "c1", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "c2", message: "work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: twoLaneGraph, originHash: null, ahead: 0, fileTree: [] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      const items = Array.from(container.querySelectorAll(".cd-legend-item"));
+      expect(items).toHaveLength(2);
+      expect(items[0].textContent).toBe("main");
+      expect(items[1].textContent).toBe("feature/foo");
+      expect(items[1].querySelector(".cd-legend-swatch")?.classList.contains("cd-lane-1")).toBe(true);
+    });
+  });
+
+  describe("GitHub sync indicator", () => {
+    const callbacks = {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (code: string) => code,
+    };
+
+    it("shows nothing when githubSyncStatus is 'disabled' (no token, or non-GitHub repo)", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, githubSyncStatus: { state: "disabled" } }, callbacks);
+      expect(container.querySelector(".cd-github-sync")).toBeNull();
+    });
+
+    it("shows a 'synced' indicator with a relative time when the last fetch succeeded", () => {
+      const container = document.createElement("div");
+      const now = new Date("2026-01-01T00:01:00Z").getTime();
+      const lastSyncedAt = new Date("2026-01-01T00:00:00Z").getTime();
+      renderRepoDetail(
+        container,
+        { ...data, now, githubSyncStatus: { state: "synced", lastSyncedAt } },
+        callbacks
+      );
+      const el = container.querySelector(".cd-github-sync");
+      expect(el?.classList.contains("cd-github-sync-ok")).toBe(true);
+      expect(el?.textContent).toContain("GitHub");
+      expect(el?.textContent).toContain("synced");
+      expect(el?.textContent).toContain("1m ago");
+    });
+
+    it("shows an 'error' indicator when the last fetch failed, without hiding previously-fetched status", () => {
+      const container = document.createElement("div");
+      const now = new Date("2026-01-01T00:01:00Z").getTime();
+      const lastAttemptAt = new Date("2026-01-01T00:00:00Z").getTime();
+      renderRepoDetail(
+        container,
+        { ...data, now, githubSyncStatus: { state: "error", lastAttemptAt } },
+        callbacks
+      );
+      const el = container.querySelector(".cd-github-sync");
+      expect(el?.classList.contains("cd-github-sync-error")).toBe(true);
+      expect(el?.textContent).toContain("failed");
+      expect(el?.textContent).toContain("1m ago");
+    });
+  });
 });
 
 describe("repoDetailRenderKey", () => {
@@ -673,6 +761,18 @@ describe("repoDetailRenderKey", () => {
   it("produces a different key when selectedWorktreePath changes", () => {
     const keyA = repoDetailRenderKey({ ...data, selectedWorktreePath: "/repo" });
     const keyB = repoDetailRenderKey({ ...data, selectedWorktreePath: "/repo/other" });
+    expect(keyA).not.toBe(keyB);
+  });
+
+  it("produces the same key for two 'synced' statuses with different timestamps (a sync-time tick alone must not force a re-render)", () => {
+    const keyA = repoDetailRenderKey({ ...data, githubSyncStatus: { state: "synced", lastSyncedAt: 1000 } });
+    const keyB = repoDetailRenderKey({ ...data, githubSyncStatus: { state: "synced", lastSyncedAt: 99999 } });
+    expect(keyA).toBe(keyB);
+  });
+
+  it("produces a different key when githubSyncStatus's state changes (e.g. synced -> error)", () => {
+    const keyA = repoDetailRenderKey({ ...data, githubSyncStatus: { state: "synced", lastSyncedAt: 1000 } });
+    const keyB = repoDetailRenderKey({ ...data, githubSyncStatus: { state: "error", lastAttemptAt: 1000 } });
     expect(keyA).not.toBe(keyB);
   });
 });

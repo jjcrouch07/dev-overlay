@@ -15,7 +15,7 @@ import { buildFileTree } from "../scanner/file-tree";
 import { readFileForViewer } from "../scanner/file-content";
 import { listWorktrees } from "../scanner/repo-scanner";
 import { renderRepoDetail, repoDetailRenderKey } from "./repo-detail-render";
-import type { RepoDetailData } from "./repo-detail-render";
+import type { RepoDetailData, GithubSyncStatus } from "./repo-detail-render";
 import { startClaudeCode } from "../actions/claude-launcher";
 import { fetchGithubStatus } from "../github/github-client";
 import type { GithubStatusMap } from "../github/github-status";
@@ -44,9 +44,10 @@ export class RepoDetailView extends ItemView {
   private isFetchingGithub = false;
   private githubToken: string;
   private githubStatus: GithubStatusMap | undefined;
+  private githubSyncStatus: GithubSyncStatus = { state: "disabled" };
   private timer: number | null = null;
   private lastRenderedKey: string | null = null;
-  private lastLocalData: Omit<RepoDetailData, "githubStatus"> | null = null;
+  private lastLocalData: Omit<RepoDetailData, "githubStatus" | "githubSyncStatus"> | null = null;
 
   constructor(leaf: WorkspaceLeaf, githubToken: string) {
     super(leaf);
@@ -138,7 +139,11 @@ export class RepoDetailView extends ItemView {
           worktrees,
           selectedWorktreePath: worktreePath,
         };
-        this.renderIfChanged({ ...this.lastLocalData, githubStatus: this.githubStatus });
+        this.renderIfChanged({
+          ...this.lastLocalData,
+          githubStatus: this.githubStatus,
+          githubSyncStatus: this.githubSyncStatus,
+        });
         return;
       }
 
@@ -168,7 +173,11 @@ export class RepoDetailView extends ItemView {
       // `isRefreshing`, so a slow/hung GitHub request can't delay the
       // local graph appearing or cause a worktree click to be dropped by
       // the overlapping-refresh guard above.
-      this.renderIfChanged({ ...this.lastLocalData, githubStatus: this.githubStatus });
+      this.renderIfChanged({
+        ...this.lastLocalData,
+        githubStatus: this.githubStatus,
+        githubSyncStatus: this.githubSyncStatus,
+      });
 
       void this.refreshGithubStatus(graph);
     } catch (err) {
@@ -187,21 +196,30 @@ export class RepoDetailView extends ItemView {
     this.isFetchingGithub = true;
     try {
       const remote = await getGithubRemote(this.repoPath);
-      if (!remote) return;
+      if (!remote) {
+        this.githubSyncStatus = { state: "disabled" };
+        return;
+      }
       const hashes = [...graph.commits]
         .sort((a, b) => b.x - a.x)
         .slice(0, MAX_GITHUB_QUERY_COMMITS)
         .map((c) => c.hash);
       if (hashes.length === 0) return;
       this.githubStatus = await fetchGithubStatus(remote.owner, remote.repo, hashes, this.githubToken);
+      this.githubSyncStatus = { state: "synced", lastSyncedAt: Date.now() };
     } catch (err) {
       console.error(`GitHub status fetch failed for ${this.repoPath}:`, err);
       // keep this.githubStatus at its last-known-good value — do not clear it
+      this.githubSyncStatus = { state: "error", lastAttemptAt: Date.now() };
     } finally {
       this.isFetchingGithub = false;
     }
     if (this.lastLocalData) {
-      this.renderIfChanged({ ...this.lastLocalData, githubStatus: this.githubStatus });
+      this.renderIfChanged({
+        ...this.lastLocalData,
+        githubStatus: this.githubStatus,
+        githubSyncStatus: this.githubSyncStatus,
+      });
     }
   }
 

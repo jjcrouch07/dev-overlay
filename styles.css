@@ -139,6 +139,17 @@
 .cd-detail-header .cd-start-claude {
   flex-shrink: 0;
 }
+.cd-github-sync {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  flex-basis: 100%;
+}
+.cd-github-sync-ok {
+  color: var(--text-faint);
+}
+.cd-github-sync-error {
+  color: var(--text-error);
+}
 
 /* ---------- repo detail: graph ---------- */
 .cd-graph {
@@ -162,6 +173,51 @@
 }
 .cd-graph-svg {
   display: block;
+}
+.cd-lane-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 10px;
+  position: sticky;
+  left: 0;
+}
+.cd-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cd-legend-swatch {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+}
+.cd-legend-swatch.cd-lane-1 { background: var(--color-cyan); }
+.cd-legend-swatch.cd-lane-2 { background: var(--color-purple); }
+.cd-legend-swatch.cd-lane-3 { background: var(--color-pink); }
+.cd-legend-swatch.cd-lane-4 { background: var(--color-orange); }
+.cd-legend-swatch.cd-lane-5 { background: var(--color-yellow); }
+.cd-legend-swatch.cd-lane-6 { background: var(--color-red); }
+.cd-legend-label {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.cd-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 320px;
+  padding: 4px 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  box-shadow: var(--shadow-s);
+  font-family: var(--font-text);
+  font-size: 12px;
+  pointer-events: none;
 }
 
 /* trunk (lane 0) nodes use the accent color, its connecting line stays

@@ -5,6 +5,11 @@ import type { GithubStatusMap } from "../github/github-status";
 
 export type { CommitGraph, FileTreeNode };
 
+export type GithubSyncStatus =
+  | { state: "disabled" }
+  | { state: "synced"; lastSyncedAt: number }
+  | { state: "error"; lastAttemptAt: number };
+
 export interface RepoDetailData {
   repoName: string;
   repoPath: string;
@@ -18,6 +23,7 @@ export interface RepoDetailData {
   worktrees?: WorktreeInfo[];
   selectedWorktreePath?: string;
   githubStatus?: GithubStatusMap;
+  githubSyncStatus?: GithubSyncStatus;
 }
 
 /**
@@ -38,6 +44,11 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     worktrees: data.worktrees,
     selectedWorktreePath: data.selectedWorktreePath,
     githubStatus: data.githubStatus,
+    // Only the state, not the timestamp — a sync attempt that lands on the
+    // same state (e.g. still "synced") must not force a re-render just
+    // because time passed, or the diff guard above stops protecting
+    // viewer/zoom/scroll state on every poll tick.
+    githubSyncStatusState: data.githubSyncStatus?.state,
   });
 }
 
@@ -56,6 +67,7 @@ export function renderRepoDetail(
   callbacks: RepoDetailCallbacks
 ): void {
   container.innerHTML = "";
+  const now = data.now ?? Date.now();
 
   const header = document.createElement("div");
   header.className = "cd-detail-header";
@@ -66,6 +78,20 @@ export function renderRepoDetail(
   path.className = "cd-detail-path";
   path.textContent = data.repoPath;
   header.appendChild(path);
+
+  if (data.githubSyncStatus && data.githubSyncStatus.state !== "disabled") {
+    const syncEl = document.createElement("div");
+    syncEl.className = "cd-github-sync";
+    if (data.githubSyncStatus.state === "synced") {
+      syncEl.classList.add("cd-github-sync-ok");
+      syncEl.textContent = `GitHub: synced ${formatRelativeTime(new Date(data.githubSyncStatus.lastSyncedAt).toISOString(), now)}`;
+    } else {
+      syncEl.classList.add("cd-github-sync-error");
+      syncEl.textContent = `GitHub: sync failed ${formatRelativeTime(new Date(data.githubSyncStatus.lastAttemptAt).toISOString(), now)} — showing last known status`;
+    }
+    header.appendChild(syncEl);
+  }
+
   const startButton = document.createElement("button");
   startButton.className = "cd-start-claude";
   startButton.textContent = "Start Claude Code";
@@ -80,8 +106,43 @@ export function renderRepoDetail(
   header.appendChild(startButton);
   container.appendChild(header);
 
+  // A single shared tooltip, positioned with the mouse event's viewport
+  // coordinates (fixed positioning), so it needs no scroll/zoom math
+  // relative to the scrollable graph container. Replaces native SVG
+  // <title> tooltips, which are slow to appear and can't be styled.
+  const tooltip = document.createElement("div");
+  tooltip.className = "cd-tooltip";
+  tooltip.hidden = true;
+  container.appendChild(tooltip);
+  function showTooltip(event: MouseEvent, text: string): void {
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    tooltip.style.left = `${event.clientX + 14}px`;
+    tooltip.style.top = `${event.clientY + 14}px`;
+  }
+  function hideTooltip(): void {
+    tooltip.hidden = true;
+  }
+
   const graphContainer = document.createElement("div");
   graphContainer.className = "cd-graph";
+
+  if (data.graph.lanes.length > 0) {
+    const legend = document.createElement("div");
+    legend.className = "cd-lane-legend";
+    for (const lane of data.graph.lanes) {
+      const item = document.createElement("div");
+      item.className = "cd-legend-item";
+      const swatch = document.createElement("span");
+      swatch.className = lane.index === 0 ? "cd-legend-swatch" : `cd-legend-swatch cd-lane-${lane.index}`;
+      const label = document.createElement("span");
+      label.className = "cd-legend-label";
+      label.textContent = lane.branchName;
+      item.append(swatch, label);
+      legend.appendChild(item);
+    }
+    graphContainer.appendChild(legend);
+  }
 
   const zoomBar = document.createElement("div");
   zoomBar.className = "cd-zoom-bar";
@@ -236,7 +297,6 @@ export function renderRepoDetail(
     }
   }
 
-  const now = data.now ?? Date.now();
   const MAX_MESSAGE_CHARS = 20;
 
   for (const commit of laidOut) {
@@ -249,9 +309,9 @@ export function renderRepoDetail(
       commit.isMerge ? `cd-node cd-node-merge cd-lane-${commit.lane}` : `cd-node cd-lane-${commit.lane}`
     );
     circle.dataset.hash = commit.hash;
-    const circleTitle = document.createElementNS(SVG_NS, "title");
-    circleTitle.textContent = commit.message;
-    circle.appendChild(circleTitle);
+    circle.addEventListener("mouseenter", (event) => showTooltip(event, commit.message));
+    circle.addEventListener("mousemove", (event) => showTooltip(event, commit.message));
+    circle.addEventListener("mouseleave", hideTooltip);
     svg.appendChild(circle);
 
     const messageText = document.createElementNS(SVG_NS, "text");
@@ -260,9 +320,9 @@ export function renderRepoDetail(
     messageText.setAttribute("y", String(commit.py + NODE_RADIUS + 16));
     messageText.setAttribute("text-anchor", "middle");
     messageText.textContent = truncate(commit.message, MAX_MESSAGE_CHARS);
-    const titleEl = document.createElementNS(SVG_NS, "title");
-    titleEl.textContent = commit.message;
-    messageText.appendChild(titleEl);
+    messageText.addEventListener("mouseenter", (event) => showTooltip(event, commit.message));
+    messageText.addEventListener("mousemove", (event) => showTooltip(event, commit.message));
+    messageText.addEventListener("mouseleave", hideTooltip);
     svg.appendChild(messageText);
 
     const metaText = document.createElementNS(SVG_NS, "text");
