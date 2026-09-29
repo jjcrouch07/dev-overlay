@@ -5,4 +5,25 @@ agent activity, plus a per-repo detail view with a branch-lane commit graph and 
 file viewer.
 
 See [`docs/superpowers/specs/2026-09-28-coding-dashboard-design.md`](docs/superpowers/specs/2026-09-28-coding-dashboard-design.md)
-for the design spec. Not yet implemented.
+for the design spec and [`docs/superpowers/plans/2026-09-29-coding-dashboard.md`](docs/superpowers/plans/2026-09-29-coding-dashboard.md)
+for the implementation plan.
+
+## Requirements
+
+- macOS with Terminal.app (the "Start Claude Code" action uses `osascript`
+  to open it, and needs Automation permission granted on first use).
+- `git` on the PATH that launches Obsidian — typically `/usr/bin/git` from
+  the Xcode Command Line Tools on a default macOS setup.
+- The `claude` CLI on the same PATH, for "Start Claude Code" to find it.
+
+## Development
+
+```
+npm install
+npm test        # unit tests (vitest)
+npm run build   # produces main.js
+```
+
+Manual verification (view rendering, the actual plugin running inside
+Obsidian) has to be done by hand in a dev vault — see the plan's Task 11
+for the checklist.
