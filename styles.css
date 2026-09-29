@@ -115,6 +115,10 @@
   color: var(--text-faint);
   font-style: italic;
 }
-.cd-load-error {
+.cd-load-error,
+.cd-detail-error {
   color: var(--text-error, var(--text-muted));
+}
+.cd-detail-error {
+  padding: 12px;
 }

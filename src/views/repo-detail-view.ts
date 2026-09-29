@@ -1,13 +1,13 @@
-import { ItemView, WorkspaceLeaf, Notice } from "obsidian";
+import { ItemView, WorkspaceLeaf, Notice, type ViewStateResult } from "obsidian";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import hljs from "highlight.js";
 import {
   getCommitLog,
-  getOriginStatus,
   getBranchTips,
   pickTrunkBranch,
   getOriginTipHash,
+  getAheadCount,
 } from "../scanner/git-log";
 import { buildCommitGraph } from "../graph/build-graph";
 import { buildFileTree } from "../scanner/file-tree";
@@ -19,6 +19,11 @@ import type { FileTreeNode } from "../types";
 export const REPO_DETAIL_VIEW_TYPE = "coding-dashboard-repo-detail-view";
 
 const execFileAsync = promisify(execFile);
+
+interface RepoDetailViewState {
+  repoName?: string;
+  repoPath?: string;
+}
 
 export class RepoDetailView extends ItemView {
   private repoName = "";
@@ -32,10 +37,20 @@ export class RepoDetailView extends ItemView {
     return this.repoName || "Repo Detail";
   }
 
-  async setRepo(name: string, path: string): Promise<void> {
-    this.repoName = name;
-    this.repoPath = path;
-    await this.refresh();
+  // Persists repoPath into Obsidian's workspace layout so this tab survives
+  // an app restart instead of restoring blank (final review Important #6).
+  getState(): Record<string, unknown> {
+    return { repoName: this.repoName, repoPath: this.repoPath };
+  }
+
+  async setState(state: unknown, result: ViewStateResult): Promise<void> {
+    const typed = state as RepoDetailViewState | undefined;
+    if (typed?.repoPath) {
+      this.repoName = typed.repoName ?? "";
+      this.repoPath = typed.repoPath;
+      await this.refresh();
+    }
+    await super.setState(state, result);
   }
 
   async onOpen(): Promise<void> {
@@ -43,57 +58,66 @@ export class RepoDetailView extends ItemView {
   }
 
   private async refresh(): Promise<void> {
-    const [commits, branchTips, originStatus, fileTree] = await Promise.all([
-      getCommitLog(this.repoPath),
-      getBranchTips(this.repoPath),
-      getOriginStatus(this.repoPath),
-      buildFileTree(this.repoPath),
-    ]);
+    try {
+      const [commits, branchTips, fileTree] = await Promise.all([
+        getCommitLog(this.repoPath),
+        getBranchTips(this.repoPath),
+        buildFileTree(this.repoPath),
+      ]);
 
-    if (branchTips.length === 0 || commits.length === 0) {
+      if (branchTips.length === 0 || commits.length === 0) {
+        renderRepoDetail(
+          this.contentEl,
+          {
+            repoName: this.repoName,
+            repoPath: this.repoPath,
+            graph: { lanes: [], commits: [] },
+            originHash: null,
+            ahead: 0,
+            fileTree,
+          },
+          this.callbacks()
+        );
+        return;
+      }
+
+      const trunkName = pickTrunkBranch(branchTips);
+      const graph = buildCommitGraph(commits, branchTips, trunkName);
+      const trunkTip = branchTips.find((b) => b.name === trunkName);
+      // Resolved unconditionally (not gated on the checked-out branch's
+      // upstream status): getOriginTipHash already returns null when there
+      // is no origin/<trunk> ref, and the checked-out worktree may be on a
+      // different branch than trunk entirely (final review Important #7).
+      const originHash = await getOriginTipHash(this.repoPath, trunkName);
+      const ahead =
+        originHash && trunkTip ? await getAheadCount(this.repoPath, originHash, trunkTip.tipHash) : 0;
+
       renderRepoDetail(
         this.contentEl,
         {
           repoName: this.repoName,
           repoPath: this.repoPath,
-          graph: { lanes: [], commits: [] },
-          originHash: null,
-          ahead: 0,
+          graph,
+          originHash,
+          ahead,
           fileTree,
         },
         this.callbacks()
       );
-      return;
+    } catch (err) {
+      this.contentEl.empty();
+      const message = document.createElement("div");
+      message.className = "cd-detail-error";
+      message.textContent = `Couldn't load ${this.repoName || this.repoPath}: ${(err as Error).message}`;
+      this.contentEl.appendChild(message);
     }
-
-    const trunkName = pickTrunkBranch(branchTips);
-    const graph = buildCommitGraph(commits, branchTips, trunkName);
-    // originHash is the commit origin/<trunk> actually points at — not the local
-    // trunk tip, which diverges from it whenever there are unpushed commits
-    // (see ledger pre-flight ruling for 2026-09-29-coding-dashboard).
-    const originHash = originStatus.hasUpstream
-      ? await getOriginTipHash(this.repoPath, trunkName)
-      : null;
-
-    renderRepoDetail(
-      this.contentEl,
-      {
-        repoName: this.repoName,
-        repoPath: this.repoPath,
-        graph,
-        originHash,
-        ahead: originStatus.ahead,
-        fileTree,
-      },
-      this.callbacks()
-    );
   }
 
   private callbacks() {
     return {
       onStartClaudeCode: (repoPath: string) => {
         startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
-          new Notice(`Couldn't start Claude Code: ${err.message}`);
+          new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
         });
       },
       loadFileContent: async (node: FileTreeNode) => readFileForViewer(node.path),
