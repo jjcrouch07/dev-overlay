@@ -86,7 +86,15 @@ simple ignore-pattern check — not a full gitignore parser), right a read-only 
 Selecting a file reads it (`fs.readFile`) and renders it through a bundled `highlight.js`
 (npm dependency, bundled by esbuild — not loaded from a CDN, since the plugin runs offline
 inside Electron). Top of the view: repo name/path, action buttons (Open in Finder, Open in
-Terminal, Copy Path) via `child_process.execFile("open"/"open -a Terminal")`.
+Terminal, Open in VS Code, Copy Path) via `child_process.execFile`:
+- Finder: `execFile("open", [repoPath])`
+- Terminal: `execFile("open", ["-a", "Terminal", repoPath])`
+- VS Code: `execFile("code", [repoPath])`, falling back to
+  `execFile("open", ["-a", "Visual Studio Code", repoPath])` if `code` isn't on `PATH`
+  (VS Code's `code` CLI has to be installed via its own "Shell Command: Install 'code'
+  command" action — not everyone has it); if both fail, show an inline error naming the repo
+  path so the user can open it manually.
+- Copy Path: `navigator.clipboard.writeText(repoPath)`
 
 ## Data flow
 
@@ -118,6 +126,10 @@ harness.
 Dashboard: card grid, one card per repo — repo name/path, worktree/branch rows with
 last-commit relative time, last-commit summary line, and an activity badge (`agent` /
 `recent` / `idle`).
+
+Both the dashboard card and the repo-detail header expose Open in Finder / Open in Terminal /
+Open in VS Code / Copy Path — the same `child_process.execFile` calls in both places, so a
+repo never has to be opened in the detail view just to launch an editor on it.
 
 Repo detail: branch-lane commit graph (main runs straight across; feature/fix branches split
 into colored lanes with curved connectors, merge back explicitly marked) with a "how to read
