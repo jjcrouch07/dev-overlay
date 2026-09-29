@@ -1,0 +1,113 @@
+// test/scanner/git-log.test.ts
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import {
+  getCommitLog,
+  getOriginStatus,
+  pickTrunkBranch,
+  getOriginTipHash,
+} from "../../src/scanner/git-log";
+
+const execFileAsync = promisify(execFile);
+
+describe("git-log", () => {
+  let root: string;
+  let repoPath: string;
+  let originPath: string;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "coding-dashboard-git-"));
+    originPath = join(root, "origin.git");
+    repoPath = join(root, "repo");
+    await execFileAsync("git", ["init", "-q", "--bare", originPath]);
+    await mkdir(repoPath);
+    await execFileAsync("git", ["init", "-q"], { cwd: repoPath });
+    await execFileAsync("git", ["config", "user.email", "test@example.com"], { cwd: repoPath });
+    await execFileAsync("git", ["config", "user.name", "Test"], { cwd: repoPath });
+    await execFileAsync("git", ["remote", "add", "origin", originPath], { cwd: repoPath });
+    await execFileAsync("git", ["commit", "--allow-empty", "-q", "-m", "first"], { cwd: repoPath });
+    await execFileAsync("git", ["push", "-q", "-u", "origin", "HEAD:main"], { cwd: repoPath });
+    await execFileAsync("git", ["commit", "--allow-empty", "-q", "-m", "second"], { cwd: repoPath });
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("parses commit log newest first with hash/parents/message", async () => {
+    const commits = await getCommitLog(repoPath);
+    expect(commits).toHaveLength(2);
+    expect(commits[0].message).toBe("second");
+    expect(commits[0].parents).toEqual([commits[1].hash]);
+    expect(commits[1].parents).toEqual([]);
+  });
+
+  it("reports ahead count against origin", async () => {
+    const status = await getOriginStatus(repoPath);
+    expect(status.hasUpstream).toBe(true);
+    expect(status.ahead).toBe(1);
+    expect(status.behind).toBe(0);
+  });
+
+  it("handles a freshly initialized repo with no commits without throwing", async () => {
+    const emptyRepo = join(root, "empty");
+    await mkdir(emptyRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: emptyRepo });
+    const commits = await getCommitLog(emptyRepo);
+    expect(commits).toEqual([]);
+    const status = await getOriginStatus(emptyRepo);
+    expect(status.hasUpstream).toBe(false);
+    expect(status.ahead).toBe(0);
+  });
+
+  it("resolves origin/main to the commit it actually points at, not local HEAD", async () => {
+    const commits = await getCommitLog(repoPath);
+    const localHead = commits[0].hash; // "second" — not yet pushed
+    const originTip = await getOriginTipHash(repoPath, "main");
+    expect(originTip).not.toBe(localHead);
+    expect(originTip).toBe(commits[1].hash); // "first" — what was pushed
+  });
+
+  it("returns null when the branch has no upstream ref", async () => {
+    const emptyRepo = join(root, "no-upstream");
+    await mkdir(emptyRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: emptyRepo });
+    await execFileAsync("git", ["config", "user.email", "test@example.com"], { cwd: emptyRepo });
+    await execFileAsync("git", ["config", "user.name", "Test"], { cwd: emptyRepo });
+    await execFileAsync("git", ["commit", "--allow-empty", "-q", "-m", "solo"], { cwd: emptyRepo });
+    expect(await getOriginTipHash(emptyRepo, "main")).toBeNull();
+  });
+});
+
+describe("pickTrunkBranch", () => {
+  it("prefers main", () => {
+    expect(
+      pickTrunkBranch([
+        { name: "develop", tipHash: "a" },
+        { name: "main", tipHash: "b" },
+      ])
+    ).toBe("main");
+  });
+
+  it("falls back to master when there is no main", () => {
+    expect(
+      pickTrunkBranch([
+        { name: "master", tipHash: "a" },
+        { name: "feature", tipHash: "b" },
+      ])
+    ).toBe("master");
+  });
+
+  it("falls back to the alphabetically first branch otherwise", () => {
+    expect(
+      pickTrunkBranch([
+        { name: "zeta", tipHash: "a" },
+        { name: "alpha", tipHash: "b" },
+      ])
+    ).toBe("alpha");
+  });
+});
