@@ -30,4 +30,25 @@ describe("file-content", () => {
     expect(result.isBinary).toBe(true);
     await rm(dir, { recursive: true, force: true });
   });
+
+  it("truncates a file larger than the preview cap instead of returning it whole", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-content-"));
+    const filePath = join(dir, "huge.log");
+    await writeFile(filePath, "a".repeat(300_000));
+    const result = await readFileForViewer(filePath);
+    expect(result.isBinary).toBe(false);
+    expect(result.content.length).toBeLessThan(300_000);
+    expect(result.content).toContain("truncated");
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("does not truncate a file at or under the preview cap", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-content-"));
+    const filePath = join(dir, "normal.log");
+    const body = "a".repeat(1000);
+    await writeFile(filePath, body);
+    const result = await readFileForViewer(filePath);
+    expect(result.content).toBe(body);
+    await rm(dir, { recursive: true, force: true });
+  });
 });

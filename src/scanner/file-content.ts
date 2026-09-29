@@ -8,12 +8,23 @@ export function isBinaryContent(buffer: Buffer): boolean {
   return false;
 }
 
+// Cap preview size so a large log or minified bundle doesn't run a
+// synchronous syntax highlight over hundreds of KB and freeze the UI.
+const MAX_PREVIEW_BYTES = 200_000;
+
 export async function readFileForViewer(
   filePath: string
 ): Promise<{ isBinary: boolean; content: string }> {
   const buffer = await readFile(filePath);
   if (isBinaryContent(buffer)) {
     return { isBinary: true, content: "" };
+  }
+  if (buffer.length > MAX_PREVIEW_BYTES) {
+    const truncated = buffer.toString("utf-8", 0, MAX_PREVIEW_BYTES);
+    return {
+      isBinary: false,
+      content: `${truncated}\n\n… truncated (file is larger than ${MAX_PREVIEW_BYTES / 1000}KB)`,
+    };
   }
   return { isBinary: false, content: buffer.toString("utf-8") };
 }
