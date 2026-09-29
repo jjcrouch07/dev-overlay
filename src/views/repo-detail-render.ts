@@ -117,6 +117,22 @@ export function renderRepoDetail(
     applyZoom();
   });
 
+  // Trackpad pinch reaches the page as a `wheel` event with ctrlKey set
+  // (the Chromium/Electron convention this desktop app runs on) — negative
+  // deltaY is pinch-out (zoom in), positive is pinch-in (zoom out). A plain
+  // two-finger scroll has no ctrlKey and is left alone so panning still works.
+  const WHEEL_ZOOM_SENSITIVITY = 0.01;
+  graphContainer.addEventListener(
+    "wheel",
+    (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom - event.deltaY * WHEEL_ZOOM_SENSITIVITY));
+      applyZoom();
+    },
+    { passive: false }
+  );
+
   function drawEdge(
     from: { px: number; py: number },
     to: { px: number; py: number },

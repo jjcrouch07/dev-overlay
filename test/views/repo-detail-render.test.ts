@@ -1,5 +1,15 @@
 // test/views/repo-detail-render.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// happy-dom's WheelEvent constructor drops `ctrlKey` from its init dict
+// (confirmed against happy-dom 13.x directly — MouseEvent honors it fine,
+// WheelEvent does not), so it has to be set after construction.
+function ctrlWheelEvent(deltaY: number): WheelEvent {
+  const event = new WheelEvent("wheel", { deltaY, cancelable: true });
+  Object.defineProperty(event, "ctrlKey", { value: true, configurable: true });
+  return event;
+}
+
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
 import type { CommitGraph, FileTreeNode, RepoDetailData } from "../../src/views/repo-detail-render";
 import type { WorktreeInfo } from "../../src/types";
@@ -486,6 +496,58 @@ describe("renderRepoDetail", () => {
       const maxWidth = Number(svg.getAttribute("width"));
       zoomIn.click();
       expect(Number(svg.getAttribute("width"))).toBe(maxWidth);
+    });
+
+    it("zooms in on a trackpad pinch-out (ctrlKey wheel with negative deltaY) and prevents the page from zooming", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const graphEl = container.querySelector(".cd-graph") as HTMLElement;
+      const originalWidth = Number(svg.getAttribute("width"));
+
+      const event = ctrlWheelEvent(-20);
+      graphEl.dispatchEvent(event);
+
+      expect(Number(svg.getAttribute("width"))).toBeGreaterThan(originalWidth);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("zooms out on a trackpad pinch-in (ctrlKey wheel with positive deltaY)", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const graphEl = container.querySelector(".cd-graph") as HTMLElement;
+      const originalWidth = Number(svg.getAttribute("width"));
+
+      graphEl.dispatchEvent(ctrlWheelEvent(20));
+
+      expect(Number(svg.getAttribute("width"))).toBeLessThan(originalWidth);
+    });
+
+    it("ignores a plain wheel scroll (no ctrlKey) so normal panning/scrolling still works", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const graphEl = container.querySelector(".cd-graph") as HTMLElement;
+      const originalWidth = Number(svg.getAttribute("width"));
+
+      const event = new WheelEvent("wheel", { ctrlKey: false, deltaY: -20, cancelable: true });
+      graphEl.dispatchEvent(event);
+
+      expect(Number(svg.getAttribute("width"))).toBe(originalWidth);
+      expect(event.defaultPrevented).toBe(false);
     });
   });
 
