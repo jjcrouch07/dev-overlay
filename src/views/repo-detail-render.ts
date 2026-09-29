@@ -249,6 +249,9 @@ export function renderRepoDetail(
       commit.isMerge ? `cd-node cd-node-merge cd-lane-${commit.lane}` : `cd-node cd-lane-${commit.lane}`
     );
     circle.dataset.hash = commit.hash;
+    const circleTitle = document.createElementNS(SVG_NS, "title");
+    circleTitle.textContent = commit.message;
+    circle.appendChild(circleTitle);
     svg.appendChild(circle);
 
     const messageText = document.createElementNS(SVG_NS, "text");

@@ -57,6 +57,32 @@ describe("renderRepoDetail", () => {
     expect(container.querySelectorAll(".cd-tree-row")).toHaveLength(2);
   });
 
+  it("shows the full commit message as a tooltip when hovering the node circle itself, not just the truncated label", () => {
+    const longMessageGraph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        {
+          hash: "c1",
+          message: "this is a much longer commit message than the truncated label shows",
+          authorDate: "2026-01-01T00:00:00Z",
+          lane: 0,
+          x: 0,
+          isMerge: false,
+        },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: longMessageGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const circle = container.querySelector('.cd-node[data-hash="c1"]');
+    expect(circle?.querySelector("title")?.textContent).toBe(
+      "this is a much longer commit message than the truncated label shows"
+    );
+  });
+
   it("loads and highlights file content when a file row is clicked", async () => {
     const container = document.createElement("div");
     const loadFileContent = vi.fn(async () => ({ isBinary: false, content: "const x = 1;" }));
