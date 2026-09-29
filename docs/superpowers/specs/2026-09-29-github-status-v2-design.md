@@ -24,7 +24,7 @@ Parent spec: `docs/superpowers/specs/2026-09-28-coding-dashboard-design.md`.
 |----------|-----------|
 | Token stored in plugin settings (Obsidian `data.json`), plaintext | Obsidian has no keychain API; standard pattern for community plugins needing a PAT |
 | Only repos with a `github.com` origin remote get API calls | Avoids wasted calls/config for non-GitHub repos; auto-detected, no user setup per repo |
-| GitHub poll piggybacks on the existing repo-detail poll (15s default) | One poll loop, no second timer; scoped to whichever single repo is open (see rate-limit note below) |
+| New 15s poll timer added to `repo-detail-view.ts` (it has none today — only refreshes on open/setState/worktree-switch); GitHub fetch piggybacks on it | Repo-detail view had no live-refresh loop before this feature (only `dashboard-view.ts` polls). A CI check moving running→passing needs *some* live refresh to be worth building; reusing one timer for both local-git and GitHub avoids two independent intervals. Scoped to whichever single repo is open (see rate-limit note below). |
 | GraphQL, one batched query per poll (not REST per-commit) | REST would issue one call per visible commit every 15s — exceeds GitHub's 5000/hr authenticated limit on repos with more than ~15 visible commits. A single aliased GraphQL query stays near-constant cost per poll regardless of commit count. |
 
 ## Architecture
@@ -40,10 +40,10 @@ src/
   scanner/
     git-log.ts             + getGithubRemote(repoPath): {owner, repo} | null
   views/
-    repo-detail-view.ts    + fires GitHub fetch on poll tick, merges into RepoDetailData
+    repo-detail-view.ts    + new 15s setInterval; fires GitHub fetch on tick, merges into RepoDetailData
     repo-detail-render.ts  + renders glyph/pill per node if githubStatus present
-  settings/
-    settings-tab.ts        + GitHub token field (new, or added to existing settings tab if one exists)
+  settings.ts               + githubToken field on CodingDashboardSettings
+  main.ts                   + GitHub token field added to existing CodingDashboardSettingTab
 ```
 
 ### `getGithubRemote(repoPath)` (`git-log.ts`)
@@ -93,7 +93,9 @@ is unit tested independently of query construction.
 
 ## Data flow
 
-1. `repo-detail-view.ts` poll tick (existing 15s timer) does its current local-git refresh.
+1. `repo-detail-view.ts` gains a new 15s `setInterval` (mirroring `dashboard-view.ts`'s
+   pattern, started in `onOpen`/`setState` and cleared in `onClose`) that calls the existing
+   `refresh()` method. `refresh()` continues to do its current local-git work first.
 2. After that, calls `getGithubRemote(repoPath)`. If `null`, or no token in settings, skip —
    `githubStatus` stays `undefined` on `RepoDetailData`, render path behaves exactly as V1.
 3. Otherwise, collects the hash list from the just-built `CommitGraph` (all currently visible
