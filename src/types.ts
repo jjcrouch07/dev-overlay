@@ -1,0 +1,60 @@
+export interface WorktreeInfo {
+  path: string;
+  branch: string | null; // null when detached
+  isMain: boolean;
+  lastCommitHash: string;
+  lastCommitMessage: string;
+  lastCommitDate: string; // ISO 8601
+}
+
+export type ActivityLevel = "active" | "recent" | "idle";
+
+export interface RepoSummary {
+  name: string;
+  path: string;
+  worktrees: WorktreeInfo[];
+  activity: ActivityLevel;
+}
+
+export interface CommitInfo {
+  hash: string;
+  parents: string[];
+  refs: string[];
+  message: string;
+  authorDate: string; // ISO 8601
+}
+
+export interface BranchTip {
+  name: string;
+  tipHash: string;
+}
+
+export interface GraphLane {
+  index: number;
+  branchName: string;
+  merged: boolean;
+  branchPointHash: string | null;
+  mergeCommitHash: string | null;
+}
+
+export interface GraphCommit {
+  hash: string;
+  message: string;
+  authorDate: string;
+  lane: number;
+  x: number;
+  isMerge: boolean;
+}
+
+export interface CommitGraph {
+  lanes: GraphLane[];
+  commits: GraphCommit[];
+}
+
+export interface FileTreeNode {
+  name: string;
+  path: string;
+  relativePath: string;
+  isDirectory: boolean;
+  children?: FileTreeNode[];
+}
