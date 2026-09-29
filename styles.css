@@ -1,75 +1,151 @@
+/* ---------- shared tokens ---------- */
+.cd-grid,
+.cd-detail-header,
+.cd-layout {
+  font-family: var(--font-text);
+}
+
+/* ---------- dashboard ---------- */
 .cd-empty {
-  padding: 32px 16px;
+  padding: 48px 16px;
   text-align: center;
   color: var(--text-faint);
+  font-size: 13px;
 }
+
 .cd-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-  gap: 12px;
-  padding: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  padding: 16px;
 }
+
 .cd-card {
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  padding: 14px;
+  border-radius: 10px;
+  padding: 16px;
   cursor: pointer;
+  transition: border-color 0.12s ease, transform 0.12s ease;
 }
+.cd-card:hover {
+  border-color: var(--interactive-accent);
+  transform: translateY(-1px);
+}
+
 .cd-card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  margin-bottom: 10px;
 }
+
 .cd-repo-name {
   font-weight: 600;
+  font-size: 14px;
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
 }
+
 .cd-status {
-  font-size: 11px;
+  flex-shrink: 0;
+  font-family: var(--font-monospace);
+  font-size: 10px;
   font-weight: 600;
-  padding: 3px 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
   border-radius: 20px;
+  white-space: nowrap;
 }
 .cd-status-active {
   color: var(--color-green);
+  background: color-mix(in srgb, var(--color-green) 16%, transparent);
 }
 .cd-status-recent {
   color: var(--color-orange);
+  background: color-mix(in srgb, var(--color-orange) 16%, transparent);
 }
 .cd-status-idle {
   color: var(--text-faint);
+  background: var(--background-modifier-border);
+}
+
+.cd-worktrees {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 8px;
+  margin-top: 4px;
 }
 .cd-worktree-row {
   font-size: 12px;
   color: var(--text-muted);
-  padding: 4px 0;
+  padding: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
 .cd-card-error {
   cursor: default;
-  opacity: 0.75;
+  opacity: 0.7;
+}
+.cd-card-error:hover {
+  border-color: var(--background-modifier-border);
+  transform: none;
 }
 .cd-error-message {
   font-size: 12px;
   color: var(--text-error, var(--text-muted));
   margin-top: 6px;
 }
+
+.cd-actions {
+  margin-top: 12px;
+}
+.cd-start-claude {
+  font-size: 12px;
+  width: 100%;
+}
 .cd-start-claude:disabled {
   opacity: 0.6;
   cursor: default;
 }
-.cd-actions {
-  margin-top: 10px;
-}
-.cd-start-claude {
-  font-size: 12px;
-}
+
+/* ---------- repo detail: header ---------- */
 .cd-detail-header {
-  padding: 12px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
+.cd-detail-header h1 {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0;
+}
+.cd-detail-path {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-faint);
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.cd-detail-header .cd-start-claude {
+  flex-shrink: 0;
+}
+
+/* ---------- repo detail: graph ---------- */
 .cd-graph {
   overflow-x: auto;
-  padding: 12px;
+  padding: 12px 16px;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 .cd-graph-svg {
   display: block;
@@ -99,69 +175,119 @@
 }
 .cd-node-message {
   fill: var(--text-normal);
+  font-family: var(--font-text);
   font-size: 10px;
+  font-weight: 500;
 }
 .cd-node-meta {
   fill: var(--text-faint);
+  font-family: var(--font-monospace);
   font-size: 9px;
 }
-.cd-worktree-panel {
-  margin-bottom: 10px;
+
+/* ---------- repo detail: file tree + worktrees ---------- */
+.cd-layout {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 0;
+  min-height: 300px;
 }
+.cd-tree-panel {
+  padding: 12px 8px;
+  border-right: 1px solid var(--background-modifier-border);
+  overflow-y: auto;
+}
+
 .cd-panel-label {
+  font-family: var(--font-monospace);
   font-size: 10px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--text-faint);
-  padding: 4px 6px;
+  padding: 8px 8px 6px;
+}
+.cd-worktree-panel {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 .cd-worktree-panel .cd-worktree-row {
+  font-family: var(--font-monospace);
   cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 4px;
+  padding: 5px 8px;
+  border-radius: 6px;
 }
 .cd-worktree-panel .cd-worktree-row:hover {
   background: var(--background-modifier-hover);
 }
 .cd-worktree-row-selected {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
+  background: var(--background-modifier-active-hover, var(--background-modifier-hover));
+  color: var(--interactive-accent);
   font-weight: 600;
 }
-.cd-tree-row-dir {
-  font-weight: 600;
-}
-.cd-tree-children {
-  padding-left: 4px;
-}
-.cd-layout {
-  display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: 12px;
-  padding: 0 12px 12px;
-}
+
 .cd-tree-row {
+  font-family: var(--font-monospace);
   font-size: 12px;
-  padding: 4px 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cd-tree-row:hover {
   background: var(--background-modifier-hover);
 }
+.cd-tree-row-dir {
+  font-weight: 600;
+  color: var(--text-normal);
+}
+.cd-tree-row-dir::before {
+  content: "▾ ";
+  color: var(--text-faint);
+  display: inline-block;
+  width: 10px;
+}
+.cd-tree-row-collapsed::before {
+  content: "▸ ";
+}
+.cd-tree-children {
+  padding-left: 6px;
+}
+
+/* ---------- repo detail: content panel ---------- */
+.cd-content-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cd-file-head {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  overflow-wrap: anywhere;
+}
 .cd-content-panel pre {
   margin: 0;
-  padding: 12px;
+  padding: 14px 16px;
   overflow-x: auto;
+  font-family: var(--font-monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
 }
 .cd-binary-message,
 .cd-loading-message {
   color: var(--text-faint);
   font-style: italic;
+  padding: 4px 0;
 }
 .cd-load-error,
 .cd-detail-error {
   color: var(--text-error, var(--text-muted));
 }
 .cd-detail-error {
-  padding: 12px;
+  padding: 16px;
 }
