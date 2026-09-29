@@ -85,21 +85,14 @@ a two-pane layout: left a file tree (`fs.readdir` recursive, respecting `.gitign
 simple ignore-pattern check — not a full gitignore parser), right a read-only content pane.
 Selecting a file reads it (`fs.readFile`) and renders it through a bundled `highlight.js`
 (npm dependency, bundled by esbuild — not loaded from a CDN, since the plugin runs offline
-inside Electron). Top of the view: repo name/path, action buttons (Open in Finder, Open in
-Terminal, Start Claude Code, Open in VS Code, Copy Path) via `child_process.execFile`:
-- Finder: `execFile("open", [repoPath])`
-- Terminal: `execFile("open", ["-a", "Terminal", repoPath])`
-- Start Claude Code: `execFile("osascript", ["-e", `tell application "Terminal" to do script
-  "cd '<escaped repoPath>' && claude"`])` — opens a new Terminal.app window at the repo and
-  launches `claude` in it. `repoPath` is escaped for AppleScript string literals (backslash
-  and double-quote escaped) through a small helper, not inlined raw, since it's going through
-  `-e` as script text rather than as an argv element.
-- VS Code: `execFile("code", [repoPath])`, falling back to
-  `execFile("open", ["-a", "Visual Studio Code", repoPath])` if `code` isn't on `PATH`
-  (VS Code's `code` CLI has to be installed via its own "Shell Command: Install 'code'
-  command" action — not everyone has it); if both fail, show an inline error naming the repo
-  path so the user can open it manually.
-- Copy Path: `navigator.clipboard.writeText(repoPath)`
+inside Electron). Top of the view: repo name/path, a single "Start Claude Code" action:
+`execFile("osascript", ["-e", `tell application "Terminal" to do script "cd
+'<escaped repoPath>' && claude"`])` — opens a new Terminal.app window at the repo and launches
+`claude` in it. `repoPath` is escaped for AppleScript string literals (backslash and
+double-quote escaped) through a small helper, not inlined raw, since it's going through `-e`
+as script text rather than as an argv element. If `osascript` fails (Terminal.app missing or
+Automation permission denied), show an inline error with the repo path so the user can open a
+terminal there manually.
 
 ## Data flow
 
@@ -132,10 +125,9 @@ Dashboard: card grid, one card per repo — repo name/path, worktree/branch rows
 last-commit relative time, last-commit summary line, and an activity badge (`agent` /
 `recent` / `idle`).
 
-Both the dashboard card and the repo-detail header expose Open in Finder / Open in Terminal /
-Start Claude Code / Open in VS Code / Copy Path — the same `child_process.execFile` /
-`osascript` calls in both places, so a repo never has to be opened in the detail view just to
-launch an editor or an agent session on it.
+Both the dashboard card and the repo-detail header expose a "Start Claude Code" action — the
+same `osascript` call in both places, so a repo never has to be opened in the detail view just
+to launch an agent session on it.
 
 Repo detail: branch-lane commit graph (main runs straight across; feature/fix branches split
 into colored lanes with curved connectors, merge back explicitly marked) with a "how to read
