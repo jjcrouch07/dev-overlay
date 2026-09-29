@@ -1,0 +1,80 @@
+import { Plugin, PluginSettingTab, Setting, App, FileSystemAdapter } from "obsidian";
+import { DashboardView, DASHBOARD_VIEW_TYPE } from "./views/dashboard-view";
+import { RepoDetailView, REPO_DETAIL_VIEW_TYPE } from "./views/repo-detail-view";
+import { DEFAULT_SETTINGS, type CodingDashboardSettings } from "./settings";
+import type { RepoSummary } from "./types";
+
+export default class CodingDashboardPlugin extends Plugin {
+  settings: CodingDashboardSettings = DEFAULT_SETTINGS;
+
+  async onload(): Promise<void> {
+    await this.loadSettings();
+
+    const adapter = this.app.vault.adapter;
+    const vaultRoot = adapter instanceof FileSystemAdapter ? adapter.getBasePath() : "";
+
+    this.registerView(
+      DASHBOARD_VIEW_TYPE,
+      (leaf) =>
+        new DashboardView(leaf, vaultRoot, this.settings.pollIntervalMs, (repo) =>
+          this.openRepoDetail(repo)
+        )
+    );
+    this.registerView(REPO_DETAIL_VIEW_TYPE, (leaf) => new RepoDetailView(leaf));
+
+    this.addRibbonIcon("layout-grid", "Open Coding Dashboard", () => this.openDashboard());
+    this.addCommand({
+      id: "open-coding-dashboard",
+      name: "Open Coding Dashboard",
+      callback: () => this.openDashboard(),
+    });
+
+    this.addSettingTab(new CodingDashboardSettingTab(this.app, this));
+  }
+
+  private async openDashboard(): Promise<void> {
+    const leaf = this.app.workspace.getLeaf(true);
+    await leaf.setViewState({ type: DASHBOARD_VIEW_TYPE, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  private async openRepoDetail(repo: RepoSummary): Promise<void> {
+    const leaf = this.app.workspace.getLeaf(true);
+    await leaf.setViewState({ type: REPO_DETAIL_VIEW_TYPE, active: true });
+    this.app.workspace.revealLeaf(leaf);
+    const view = leaf.view as RepoDetailView;
+    await view.setRepo(repo.name, repo.path);
+  }
+
+  async loadSettings(): Promise<void> {
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+  }
+
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+}
+
+class CodingDashboardSettingTab extends PluginSettingTab {
+  plugin: CodingDashboardPlugin;
+
+  constructor(app: App, plugin: CodingDashboardPlugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display(): void {
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName("Poll interval (seconds)")
+      .setDesc("How often the dashboard rescans repos for activity.")
+      .addText((text) =>
+        text.setValue(String(this.plugin.settings.pollIntervalMs / 1000)).onChange(async (value) => {
+          const seconds = Number(value);
+          if (!Number.isFinite(seconds) || seconds <= 0) return;
+          this.plugin.settings.pollIntervalMs = seconds * 1000;
+          await this.plugin.saveSettings();
+        })
+      );
+  }
+}

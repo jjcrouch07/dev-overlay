@@ -1,0 +1,89 @@
+.cd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+.cd-card {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 14px;
+  cursor: pointer;
+}
+.cd-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cd-repo-name {
+  font-weight: 600;
+}
+.cd-status {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 20px;
+}
+.cd-status-active {
+  color: var(--color-green);
+}
+.cd-status-recent {
+  color: var(--color-orange);
+}
+.cd-status-idle {
+  color: var(--text-faint);
+}
+.cd-worktree-row {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+.cd-actions {
+  margin-top: 10px;
+}
+.cd-start-claude {
+  font-size: 12px;
+}
+.cd-detail-header {
+  padding: 12px;
+}
+.cd-graph {
+  overflow-x: auto;
+  padding: 12px;
+}
+.cd-graph-svg {
+  width: 1160px;
+  height: 320px;
+}
+.cd-node {
+  fill: var(--interactive-accent);
+}
+.cd-origin-tick {
+  stroke: var(--text-faint);
+  stroke-dasharray: 2 2;
+}
+.cd-layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+.cd-tree-row {
+  font-size: 12px;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.cd-tree-row:hover {
+  background: var(--background-modifier-hover);
+}
+.cd-content-panel pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+}
+.cd-binary-message {
+  color: var(--text-faint);
+  font-style: italic;
+}
