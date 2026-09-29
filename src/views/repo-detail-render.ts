@@ -1,6 +1,6 @@
 import { layoutGraph } from "../graph/layout-graph";
 import { formatRelativeTime, shortHash, truncate } from "../format";
-import type { CommitGraph, FileTreeNode } from "../types";
+import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 
 export type { CommitGraph, FileTreeNode };
 
@@ -13,12 +13,16 @@ export interface RepoDetailData {
   fileTree: FileTreeNode[];
   /** Injectable for deterministic tests; defaults to Date.now(). */
   now?: number;
+  /** Omit to hide the worktree panel entirely (e.g. a repo with just one worktree). */
+  worktrees?: WorktreeInfo[];
+  selectedWorktreePath?: string;
 }
 
 export interface RepoDetailCallbacks {
   onStartClaudeCode: (repoPath: string) => void;
   loadFileContent: (node: FileTreeNode) => Promise<{ isBinary: boolean; content: string }>;
   highlight: (code: string, fileName: string) => string;
+  onSelectWorktree?: (path: string) => void;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -205,6 +209,33 @@ export function renderRepoDetail(
   const treePanel = document.createElement("div");
   treePanel.className = "cd-tree-panel";
 
+  if (data.worktrees && data.worktrees.length > 0) {
+    const worktreePanel = document.createElement("div");
+    worktreePanel.className = "cd-worktree-panel";
+    const label = document.createElement("div");
+    label.className = "cd-panel-label";
+    label.textContent = "Worktrees";
+    worktreePanel.appendChild(label);
+
+    for (const wt of data.worktrees) {
+      const row = document.createElement("div");
+      row.className = "cd-worktree-row";
+      if (wt.path === data.selectedWorktreePath) {
+        row.classList.add("cd-worktree-row-selected");
+      }
+      const branchLabel = wt.branch ?? wt.lastCommitHash.slice(0, 7);
+      row.textContent = branchLabel;
+      row.addEventListener("click", () => callbacks.onSelectWorktree?.(wt.path));
+      worktreePanel.appendChild(row);
+    }
+
+    treePanel.appendChild(worktreePanel);
+    const filesLabel = document.createElement("div");
+    filesLabel.className = "cd-panel-label";
+    filesLabel.textContent = "Files";
+    treePanel.appendChild(filesLabel);
+  }
+
   const contentPanel = document.createElement("div");
   contentPanel.className = "cd-content-panel";
   const contentHead = document.createElement("div");
@@ -220,8 +251,26 @@ export function renderRepoDetail(
     row.className = "cd-tree-row";
     row.style.paddingLeft = `${depth * 16}px`;
     row.textContent = node.name;
-    if (!node.isDirectory) {
-      row.addEventListener("click", async () => {
+
+    if (node.isDirectory) {
+      const childrenContainer = document.createElement("div");
+      childrenContainer.className = "cd-tree-children";
+      row.classList.add("cd-tree-row-dir");
+      row.addEventListener("click", () => {
+        childrenContainer.hidden = !childrenContainer.hidden;
+        row.classList.toggle("cd-tree-row-collapsed", childrenContainer.hidden);
+      });
+      parent.appendChild(row);
+      if (node.children) {
+        for (const child of node.children) {
+          renderNode(child, childrenContainer, depth + 1);
+        }
+      }
+      parent.appendChild(childrenContainer);
+      return;
+    }
+
+    row.addEventListener("click", async () => {
         const token = ++currentSelectionToken;
         contentHead.textContent = node.relativePath;
         preEl.innerHTML = "";
@@ -258,13 +307,7 @@ export function renderRepoDetail(
           preEl.appendChild(code);
         }
       });
-    }
     parent.appendChild(row);
-    if (node.children) {
-      for (const child of node.children) {
-        renderNode(child, parent, depth + 1);
-      }
-    }
   }
 
   for (const node of data.fileTree) {

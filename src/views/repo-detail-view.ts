@@ -12,9 +12,10 @@ import {
 import { buildCommitGraph } from "../graph/build-graph";
 import { buildFileTree } from "../scanner/file-tree";
 import { readFileForViewer } from "../scanner/file-content";
+import { listWorktrees } from "../scanner/repo-scanner";
 import { renderRepoDetail } from "./repo-detail-render";
 import { startClaudeCode } from "../actions/claude-launcher";
-import type { FileTreeNode } from "../types";
+import type { FileTreeNode, WorktreeInfo } from "../types";
 
 export const REPO_DETAIL_VIEW_TYPE = "coding-dashboard-repo-detail-view";
 
@@ -28,6 +29,8 @@ interface RepoDetailViewState {
 export class RepoDetailView extends ItemView {
   private repoName = "";
   private repoPath = "";
+  private selectedWorktreePath = "";
+  private isRefreshing = false;
 
   getViewType(): string {
     return REPO_DETAIL_VIEW_TYPE;
@@ -48,6 +51,7 @@ export class RepoDetailView extends ItemView {
     if (typed?.repoPath) {
       this.repoName = typed.repoName ?? "";
       this.repoPath = typed.repoPath;
+      this.selectedWorktreePath = typed.repoPath;
       await this.refresh();
     }
     await super.setState(state, result);
@@ -58,12 +62,24 @@ export class RepoDetailView extends ItemView {
   }
 
   private async refresh(): Promise<void> {
+    if (this.isRefreshing) return;
+    this.isRefreshing = true;
     try {
-      const [commits, branchTips, fileTree] = await Promise.all([
+      const worktreePath = this.selectedWorktreePath || this.repoPath;
+      const [commits, branchTips, fileTree, rawWorktrees] = await Promise.all([
         getCommitLog(this.repoPath),
         getBranchTips(this.repoPath),
-        buildFileTree(this.repoPath),
+        buildFileTree(worktreePath),
+        listWorktrees(this.repoPath),
       ]);
+      const worktrees: WorktreeInfo[] = rawWorktrees.map((wt) => ({
+        path: wt.path,
+        branch: wt.branch,
+        isMain: wt.path === this.repoPath,
+        lastCommitHash: "",
+        lastCommitMessage: "",
+        lastCommitDate: "",
+      }));
 
       if (branchTips.length === 0 || commits.length === 0) {
         renderRepoDetail(
@@ -75,6 +91,8 @@ export class RepoDetailView extends ItemView {
             originHash: null,
             ahead: 0,
             fileTree,
+            worktrees,
+            selectedWorktreePath: worktreePath,
           },
           this.callbacks()
         );
@@ -101,6 +119,8 @@ export class RepoDetailView extends ItemView {
           originHash,
           ahead,
           fileTree,
+          worktrees,
+          selectedWorktreePath: worktreePath,
         },
         this.callbacks()
       );
@@ -110,6 +130,8 @@ export class RepoDetailView extends ItemView {
       message.className = "cd-detail-error";
       message.textContent = `Couldn't load ${this.repoName || this.repoPath}: ${(err as Error).message}`;
       this.contentEl.appendChild(message);
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
@@ -128,6 +150,10 @@ export class RepoDetailView extends ItemView {
         } catch {
           return hljs.highlightAuto(code).value;
         }
+      },
+      onSelectWorktree: (path: string) => {
+        this.selectedWorktreePath = path;
+        void this.refresh();
       },
     };
   }

@@ -86,6 +86,7 @@
 .cd-merge-edge {
   stroke: var(--interactive-accent);
   stroke-width: 1.5;
+  fill: none;
 }
 .cd-ahead-edge {
   stroke: var(--interactive-accent);
@@ -95,6 +96,43 @@
 .cd-origin-tick {
   stroke: var(--text-faint);
   stroke-dasharray: 2 2;
+}
+.cd-node-message {
+  fill: var(--text-normal);
+  font-size: 10px;
+}
+.cd-node-meta {
+  fill: var(--text-faint);
+  font-size: 9px;
+}
+.cd-worktree-panel {
+  margin-bottom: 10px;
+}
+.cd-panel-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+  padding: 4px 6px;
+}
+.cd-worktree-panel .cd-worktree-row {
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.cd-worktree-panel .cd-worktree-row:hover {
+  background: var(--background-modifier-hover);
+}
+.cd-worktree-row-selected {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+  font-weight: 600;
+}
+.cd-tree-row-dir {
+  font-weight: 600;
+}
+.cd-tree-children {
+  padding-left: 4px;
 }
 .cd-layout {
   display: grid;

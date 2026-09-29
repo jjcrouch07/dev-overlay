@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
 import type { CommitGraph, FileTreeNode, RepoDetailData } from "../../src/views/repo-detail-render";
+import type { WorktreeInfo } from "../../src/types";
 
 const graph: CommitGraph = {
   lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
@@ -326,6 +327,107 @@ describe("renderRepoDetail", () => {
 
       vi.advanceTimersByTime(3000);
       expect(button.disabled).toBe(false);
+    });
+  });
+
+  describe("worktree switching", () => {
+    const worktrees: WorktreeInfo[] = [
+      {
+        path: "/repo",
+        branch: "main",
+        isMain: true,
+        lastCommitHash: "c2",
+        lastCommitMessage: "second",
+        lastCommitDate: "2026-01-02T00:00:00Z",
+      },
+      {
+        path: "/repo/.claude/worktrees/feat-x",
+        branch: "feat-x",
+        isMain: false,
+        lastCommitHash: "f1",
+        lastCommitMessage: "feature work",
+        lastCommitDate: "2026-01-03T00:00:00Z",
+      },
+    ];
+
+    it("renders one row per worktree and marks the selected one", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, worktrees, selectedWorktreePath: "/repo" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree: () => {},
+        }
+      );
+      const rows = Array.from(container.querySelectorAll(".cd-worktree-row"));
+      expect(rows).toHaveLength(2);
+      expect(rows[0].classList.contains("cd-worktree-row-selected")).toBe(true);
+      expect(rows[1].classList.contains("cd-worktree-row-selected")).toBe(false);
+    });
+
+    it("calls onSelectWorktree with the clicked worktree's path", () => {
+      const container = document.createElement("div");
+      const onSelectWorktree = vi.fn();
+      renderRepoDetail(
+        container,
+        { ...data, worktrees, selectedWorktreePath: "/repo" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree,
+        }
+      );
+      const rows = Array.from(container.querySelectorAll(".cd-worktree-row"));
+      (rows[1] as HTMLElement).click();
+      expect(onSelectWorktree).toHaveBeenCalledWith("/repo/.claude/worktrees/feat-x");
+    });
+
+    it("renders no worktree panel when worktrees is omitted (backward compatible)", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      expect(container.querySelector(".cd-worktree-panel")).toBeNull();
+    });
+  });
+
+  describe("file tree collapse/expand", () => {
+    const nestedTree: FileTreeNode[] = [
+      {
+        name: "src",
+        path: "/repo/src",
+        relativePath: "src",
+        isDirectory: true,
+        children: [
+          { name: "index.ts", path: "/repo/src/index.ts", relativePath: "src/index.ts", isDirectory: false },
+        ],
+      },
+      { name: "README.md", path: "/repo/README.md", relativePath: "README.md", isDirectory: false },
+    ];
+
+    it("starts with directory children visible and collapses them on click", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, fileTree: nestedTree },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      const dirRow = Array.from(container.querySelectorAll(".cd-tree-row")).find(
+        (el) => el.textContent === "src"
+      ) as HTMLElement;
+      const childrenContainer = dirRow.nextElementSibling as HTMLElement;
+
+      expect(childrenContainer.hidden).toBe(false);
+      dirRow.click();
+      expect(childrenContainer.hidden).toBe(true);
+      dirRow.click();
+      expect(childrenContainer.hidden).toBe(false);
     });
   });
 });
