@@ -8,7 +8,7 @@ export interface LaidOutCommit extends GraphCommit {
 const BASELINE_Y = 110;
 const LANE_HEIGHT = 70;
 const ORIGIN_X = 40;
-const COMMIT_SPACING = 90;
+const COMMIT_SPACING = 150; // wide enough for a truncated message label under each node
 
 export function layoutGraph(graph: CommitGraph): LaidOutCommit[] {
   return graph.commits.map((commit) => {

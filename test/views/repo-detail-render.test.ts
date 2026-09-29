@@ -145,7 +145,83 @@ describe("renderRepoDetail", () => {
       { repoName: "r", repoPath: "/r", graph: branchGraph, originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
-    expect(container.querySelector(".cd-branch-edge")).not.toBeNull();
+    const branchEdge = container.querySelector(".cd-branch-edge");
+    expect(branchEdge).not.toBeNull();
+    expect(branchEdge!.tagName.toLowerCase()).toBe("path"); // curved, not a straight line
+  });
+
+  it("draws a merge-back edge as a curved path too", () => {
+    const mergeGraph: CommitGraph = {
+      lanes: [
+        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "feature", merged: true, branchPointHash: "c1", mergeCommitHash: "c2" },
+      ],
+      commits: [
+        { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "f1", message: "feature work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        { hash: "c2", message: "merge", authorDate: "2026-01-03T00:00:00Z", lane: 0, x: 2, isMerge: true },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: mergeGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const mergeEdge = container.querySelector(".cd-merge-edge");
+    expect(mergeEdge).not.toBeNull();
+    expect(mergeEdge!.tagName.toLowerCase()).toBe("path");
+  });
+
+  it("labels each commit with a truncated message (full message in a title tooltip) and relative time + short hash", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { ...data, now: new Date("2026-01-03T00:00:00Z").getTime() },
+      {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      }
+    );
+    const messages = Array.from(container.querySelectorAll(".cd-node-message"));
+    expect(messages).toHaveLength(2);
+    expect(messages[0].childNodes[0].textContent).toBe("init");
+    expect(messages[0].querySelector("title")?.textContent).toBe("init");
+
+    const metas = Array.from(container.querySelectorAll(".cd-node-meta"));
+    expect(metas).toHaveLength(2);
+    expect(metas[1].textContent).toContain("c2"); // short hash of the second commit
+    expect(metas[1].textContent).toContain("1d ago");
+  });
+
+  it("truncates a long commit message and preserves the full text in a tooltip", () => {
+    const longMessageGraph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        {
+          hash: "c1",
+          message: "this is a very long commit message that will not fit on the graph",
+          authorDate: "2026-01-01T00:00:00Z",
+          lane: 0,
+          x: 0,
+          isMerge: false,
+        },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: longMessageGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const message = container.querySelector(".cd-node-message")!;
+    expect(message.childNodes[0].textContent!.length).toBeLessThan(
+      "this is a very long commit message that will not fit on the graph".length
+    );
+    expect(message.querySelector("title")?.textContent).toBe(
+      "this is a very long commit message that will not fit on the graph"
+    );
   });
 
   it("draws a dashed ahead segment from the origin marker to the trunk tip when ahead > 0", () => {

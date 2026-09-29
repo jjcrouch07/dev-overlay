@@ -1,4 +1,5 @@
 import { layoutGraph } from "../graph/layout-graph";
+import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode } from "../types";
 
 export type { CommitGraph, FileTreeNode };
@@ -10,6 +11,8 @@ export interface RepoDetailData {
   originHash: string | null;
   ahead: number;
   fileTree: FileTreeNode[];
+  /** Injectable for deterministic tests; defaults to Date.now(). */
+  now?: number;
 }
 
 export interface RepoDetailCallbacks {
@@ -58,12 +61,13 @@ export function renderRepoDetail(
 
   const NODE_RADIUS = 6;
   const PADDING = NODE_RADIUS + 20;
+  const LABEL_HEIGHT = 40; // room for the message + meta text below each node
   const xs = laidOut.map((c) => c.px);
   const ys = laidOut.map((c) => c.py);
   const minX = Math.min(0, ...xs) - PADDING;
   const maxX = Math.max(0, ...xs) + PADDING;
   const minY = Math.min(0, ...ys) - PADDING;
-  const maxY = Math.max(0, ...ys) + PADDING;
+  const maxY = Math.max(0, ...ys) + PADDING + LABEL_HEIGHT;
   const width = maxX - minX;
   const height = maxY - minY;
   svg.setAttribute("viewBox", `${minX} ${minY} ${width} ${height}`);
@@ -82,6 +86,24 @@ export function renderRepoDetail(
     line.setAttribute("x2", String(to.px));
     line.setAttribute("y2", String(to.py));
     svg.appendChild(line);
+  }
+
+  // curved connector for edges that cross lanes (branch-off, merge-back) —
+  // a straight line reads fine within a lane, but jars when it also jumps
+  // vertically, so those get an S-curve instead
+  function drawCurve(
+    from: { px: number; py: number },
+    to: { px: number; py: number },
+    className: string
+  ): void {
+    const path = document.createElementNS(SVG_NS, "path");
+    const midX = (from.px + to.px) / 2;
+    path.setAttribute(
+      "d",
+      `M ${from.px} ${from.py} C ${midX} ${from.py}, ${midX} ${to.py}, ${to.px} ${to.py}`
+    );
+    path.setAttribute("class", className);
+    svg.appendChild(path);
   }
 
   const byLane = new Map<number, typeof laidOut>();
@@ -110,11 +132,11 @@ export function renderRepoDetail(
 
     if (lane.branchPointHash) {
       const branchPoint = laidOut.find((c) => c.hash === lane.branchPointHash);
-      if (branchPoint) drawEdge(branchPoint, first, "cd-branch-edge");
+      if (branchPoint) drawCurve(branchPoint, first, "cd-branch-edge");
     }
     if (lane.merged && lane.mergeCommitHash) {
       const mergeCommit = laidOut.find((c) => c.hash === lane.mergeCommitHash);
-      if (mergeCommit) drawEdge(last, mergeCommit, "cd-merge-edge");
+      if (mergeCommit) drawCurve(last, mergeCommit, "cd-merge-edge");
     }
   }
 
@@ -132,6 +154,9 @@ export function renderRepoDetail(
     }
   }
 
+  const now = data.now ?? Date.now();
+  const MAX_MESSAGE_CHARS = 20;
+
   for (const commit of laidOut) {
     const circle = document.createElementNS(SVG_NS, "circle");
     circle.setAttribute("cx", String(commit.px));
@@ -140,6 +165,25 @@ export function renderRepoDetail(
     circle.setAttribute("class", `cd-node cd-lane-${commit.lane}`);
     circle.dataset.hash = commit.hash;
     svg.appendChild(circle);
+
+    const messageText = document.createElementNS(SVG_NS, "text");
+    messageText.setAttribute("class", "cd-node-message");
+    messageText.setAttribute("x", String(commit.px));
+    messageText.setAttribute("y", String(commit.py + NODE_RADIUS + 16));
+    messageText.setAttribute("text-anchor", "middle");
+    messageText.textContent = truncate(commit.message, MAX_MESSAGE_CHARS);
+    const titleEl = document.createElementNS(SVG_NS, "title");
+    titleEl.textContent = commit.message;
+    messageText.appendChild(titleEl);
+    svg.appendChild(messageText);
+
+    const metaText = document.createElementNS(SVG_NS, "text");
+    metaText.setAttribute("class", "cd-node-meta");
+    metaText.setAttribute("x", String(commit.px));
+    metaText.setAttribute("y", String(commit.py + NODE_RADIUS + 30));
+    metaText.setAttribute("text-anchor", "middle");
+    metaText.textContent = `${formatRelativeTime(commit.authorDate, now)} · ${shortHash(commit.hash)}`;
+    svg.appendChild(metaText);
   }
 
   if (originCommit) {
