@@ -48,7 +48,7 @@ export async function getOriginStatus(worktreePath: string): Promise<OriginStatu
     return { branch: unbornMatch[1], ahead: 0, behind: 0, hasUpstream: false };
   }
 
-  const branchMatch = headerLine.match(/^## ([^.\s]+)/);
+  const branchMatch = headerLine.match(/^## ([^\s]+?)(?:\.\.\.|\s|$)/);
   const branch = branchMatch ? branchMatch[1] : "HEAD";
   const hasUpstream = headerLine.includes("...");
   const aheadMatch = headerLine.match(/ahead (\d+)/);
@@ -101,5 +101,48 @@ export async function getOriginTipHash(
     return hash.length > 0 ? hash : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The HEAD commit of THIS worktree specifically — unlike getCommitLog's
+ * `--all`, this never returns another worktree's or another branch's tip.
+ * Returns null on an unborn (zero-commit) HEAD.
+ */
+export async function getHeadCommit(worktreePath: string): Promise<CommitInfo | null> {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["log", "-1", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI", "HEAD"],
+      { cwd: worktreePath }
+    );
+    const line = stdout.trim();
+    if (!line) return null;
+    const [hash, parents, refs, message, authorDate] = line.split("\x1f");
+    return {
+      hash,
+      parents: parents ? parents.split(" ").filter(Boolean) : [],
+      refs: refs ? refs.split(", ").filter(Boolean) : [],
+      message,
+      authorDate,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Number of commits reachable from `to` but not from `from`. */
+export async function getAheadCount(
+  worktreePath: string,
+  from: string,
+  to: string
+): Promise<number> {
+  try {
+    const { stdout } = await execFileAsync("git", ["rev-list", "--count", `${from}..${to}`], {
+      cwd: worktreePath,
+    });
+    return parseInt(stdout.trim(), 10) || 0;
+  } catch {
+    return 0;
   }
 }

@@ -10,6 +10,8 @@ import {
   getOriginStatus,
   pickTrunkBranch,
   getOriginTipHash,
+  getHeadCommit,
+  getAheadCount,
 } from "../../src/scanner/git-log";
 
 const execFileAsync = promisify(execFile);
@@ -80,6 +82,36 @@ describe("git-log", () => {
     await execFileAsync("git", ["config", "user.name", "Test"], { cwd: emptyRepo });
     await execFileAsync("git", ["commit", "--allow-empty", "-q", "-m", "solo"], { cwd: emptyRepo });
     expect(await getOriginTipHash(emptyRepo, "main")).toBeNull();
+  });
+
+  it("gets the HEAD commit of a specific worktree, not repo-wide history", async () => {
+    const detachedPath = join(root, "wt-detached");
+    await execFileAsync("git", ["worktree", "add", "--detach", detachedPath, "HEAD~1"], {
+      cwd: repoPath,
+    });
+    const mainHead = await getHeadCommit(repoPath);
+    const detachedHead = await getHeadCommit(detachedPath);
+    expect(mainHead?.message).toBe("second");
+    expect(detachedHead?.message).toBe("first");
+  });
+
+  it("returns null HEAD commit for an unborn (zero-commit) repo", async () => {
+    const emptyRepo = join(root, "empty-head");
+    await mkdir(emptyRepo);
+    await execFileAsync("git", ["init", "-q"], { cwd: emptyRepo });
+    expect(await getHeadCommit(emptyRepo)).toBeNull();
+  });
+
+  it("counts commits between two refs", async () => {
+    const originTip = await getOriginTipHash(repoPath, "main");
+    const count = await getAheadCount(repoPath, originTip!, "main");
+    expect(count).toBe(1);
+  });
+
+  it("counts zero when the ref is already at the target", async () => {
+    const originTip = await getOriginTipHash(repoPath, "main");
+    const count = await getAheadCount(repoPath, originTip!, originTip!);
+    expect(count).toBe(0);
   });
 });
 
