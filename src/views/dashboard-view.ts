@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { listRepos, listWorktrees } from "../scanner/repo-scanner";
 import { getHeadCommit } from "../scanner/git-log";
-import { getActivityLevel, combineActivity } from "../scanner/session-status";
+import { getActivityLevel, combineActivity, hasSessionHistory } from "../scanner/session-status";
 import { renderDashboard } from "./dashboard-render";
 import { startClaudeCode } from "../actions/claude-launcher";
 import type { RepoSummary, WorktreeInfo, ActivityLevel } from "../types";
@@ -20,6 +20,8 @@ export class DashboardView extends ItemView {
   private pollIntervalMs: number;
   private timer: number | null = null;
   private onOpenRepo: (repo: RepoSummary) => void;
+  private isRefreshing = false;
+  private lastRenderedJson: string | null = null;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -50,10 +52,20 @@ export class DashboardView extends ItemView {
     if (this.timer !== null) window.clearInterval(this.timer);
   }
 
+  /** Applied on the next poll tick — restarts the interval so a settings change takes effect live. */
+  updatePollInterval(pollIntervalMs: number): void {
+    this.pollIntervalMs = pollIntervalMs;
+    if (this.timer !== null) {
+      window.clearInterval(this.timer);
+      this.timer = window.setInterval(() => void this.refresh(), this.pollIntervalMs);
+    }
+  }
+
   private async scanRepo(name: string, path: string): Promise<RepoSummary> {
     const rawWorktrees = await listWorktrees(path);
     const worktrees: WorktreeInfo[] = [];
     const activityLevels: ActivityLevel[] = [];
+    let anySessionHistory = false;
     for (const wt of rawWorktrees) {
       const head = await getHeadCommit(wt.path);
       worktrees.push({
@@ -65,46 +77,57 @@ export class DashboardView extends ItemView {
         lastCommitDate: head?.authorDate ?? "",
       });
       activityLevels.push(await getActivityLevel(wt.path, CLAUDE_PROJECTS_ROOT));
+      if (await hasSessionHistory(wt.path, CLAUDE_PROJECTS_ROOT)) anySessionHistory = true;
     }
     const activity = combineActivity(activityLevels);
-    return { name, path, worktrees, activity };
+    return { name, path, worktrees, activity, hasSessionHistory: anySessionHistory };
   }
 
   private async refresh(): Promise<void> {
-    let repoEntries: { name: string; path: string }[];
+    if (this.isRefreshing) return; // a scan from the previous tick is still running
+    this.isRefreshing = true;
     try {
-      repoEntries = await listRepos(this.vaultRoot);
-    } catch (err) {
-      renderDashboard(this.contentEl, [], {
-        onOpenRepo: this.onOpenRepo,
-        onStartClaudeCode: () => {},
-      });
-      new Notice(`Couldn't scan ${this.vaultRoot || "(no vault path)"}: ${(err as Error).message}`);
-      return;
-    }
-
-    const results = await Promise.allSettled(
-      repoEntries.map((entry) => this.scanRepo(entry.name, entry.path))
-    );
-    const repos: RepoSummary[] = results.map((result, i) =>
-      result.status === "fulfilled"
-        ? result.value
-        : {
-            name: repoEntries[i].name,
-            path: repoEntries[i].path,
-            worktrees: [],
-            activity: "idle",
-            error: (result.reason as Error)?.message ?? String(result.reason),
-          }
-    );
-
-    renderDashboard(this.contentEl, repos, {
-      onOpenRepo: this.onOpenRepo,
-      onStartClaudeCode: (repoPath) => {
-        startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
-          new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
+      let repoEntries: { name: string; path: string }[];
+      try {
+        repoEntries = await listRepos(this.vaultRoot);
+      } catch (err) {
+        renderDashboard(this.contentEl, [], {
+          onOpenRepo: this.onOpenRepo,
+          onStartClaudeCode: () => {},
         });
-      },
-    });
+        new Notice(`Couldn't scan ${this.vaultRoot || "(no vault path)"}: ${(err as Error).message}`);
+        return;
+      }
+
+      const results = await Promise.allSettled(
+        repoEntries.map((entry) => this.scanRepo(entry.name, entry.path))
+      );
+      const repos: RepoSummary[] = results.map((result, i) =>
+        result.status === "fulfilled"
+          ? result.value
+          : {
+              name: repoEntries[i].name,
+              path: repoEntries[i].path,
+              worktrees: [],
+              activity: "idle",
+              error: (result.reason as Error)?.message ?? String(result.reason),
+            }
+      );
+
+      const json = JSON.stringify(repos);
+      if (json === this.lastRenderedJson) return; // nothing changed since the last render
+      this.lastRenderedJson = json;
+
+      renderDashboard(this.contentEl, repos, {
+        onOpenRepo: this.onOpenRepo,
+        onStartClaudeCode: (repoPath) => {
+          startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
+            new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
+          });
+        },
+      });
+    } finally {
+      this.isRefreshing = false;
+    }
   }
 }

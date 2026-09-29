@@ -1,16 +1,29 @@
 import type { RepoSummary } from "../types";
+import { formatRelativeTime } from "../format";
 
 export interface DashboardCallbacks {
   onOpenRepo: (repo: RepoSummary) => void;
   onStartClaudeCode: (repoPath: string) => void;
 }
 
+const BADGE_LABEL: Record<string, string> = { active: "agent" };
+
 export function renderDashboard(
   container: HTMLElement,
   repos: RepoSummary[],
-  callbacks: DashboardCallbacks
+  callbacks: DashboardCallbacks,
+  now: number = Date.now()
 ): void {
   container.innerHTML = "";
+
+  if (repos.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "cd-empty";
+    empty.textContent = "No repos found under this vault.";
+    container.appendChild(empty);
+    return;
+  }
+
   const grid = document.createElement("div");
   grid.className = "cd-grid";
 
@@ -44,10 +57,12 @@ export function renderDashboard(
     name.textContent = repo.name;
     head.appendChild(name);
 
-    const badge = document.createElement("span");
-    badge.className = `cd-status cd-status-${repo.activity}`;
-    badge.textContent = repo.activity;
-    head.appendChild(badge);
+    if (repo.hasSessionHistory !== false) {
+      const badge = document.createElement("span");
+      badge.className = `cd-status cd-status-${repo.activity}`;
+      badge.textContent = BADGE_LABEL[repo.activity] ?? repo.activity;
+      head.appendChild(badge);
+    }
 
     card.appendChild(head);
 
@@ -57,7 +72,10 @@ export function renderDashboard(
       const row = document.createElement("div");
       row.className = "cd-worktree-row";
       const label = wt.branch ?? wt.lastCommitHash.slice(0, 7);
-      row.textContent = `${label} · ${wt.lastCommitMessage}`;
+      const time = formatRelativeTime(wt.lastCommitDate, now);
+      row.textContent = time
+        ? `${label} · ${wt.lastCommitMessage} · ${time}`
+        : `${label} · ${wt.lastCommitMessage}`;
       worktreeList.appendChild(row);
     }
     card.appendChild(worktreeList);

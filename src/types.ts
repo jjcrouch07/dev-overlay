@@ -16,6 +16,8 @@ export interface RepoSummary {
   activity: ActivityLevel;
   /** Set when scanning this repo failed; the card renders as "unavailable" instead of normal contents. */
   error?: string;
+  /** False when this repo has never had a Claude Code session — the badge is omitted rather than shown as idle. Defaults to true when unset. */
+  hasSessionHistory?: boolean;
 }
 
 export interface CommitInfo {

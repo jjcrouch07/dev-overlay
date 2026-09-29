@@ -7,6 +7,7 @@ import {
   encodeProjectPath,
   getActivityLevel,
   combineActivity,
+  hasSessionHistory,
 } from "../../src/scanner/session-status";
 
 async function withProjectDir(
@@ -83,6 +84,27 @@ describe("session-status", () => {
       await symlink(join(dir, "does-not-exist"), join(dir, "broken.jsonl"));
     });
     expect(await getActivityLevel(repoPath, root, now)).toBe("active");
+    await rm(root, { recursive: true, force: true });
+  });
+});
+
+describe("hasSessionHistory", () => {
+  const repoPath = "/Users/test/dev/Coding/sample-repo";
+
+  it("returns true when the repo has at least one session file, however old", async () => {
+    const now = Date.now();
+    const root = await withProjectDir(repoPath, async (dir) => {
+      const file = join(dir, "session.jsonl");
+      await writeFile(file, "{}");
+      await utimes(file, new Date(now - 365 * 24 * 60 * 60_000), new Date(now - 365 * 24 * 60 * 60_000));
+    });
+    expect(await hasSessionHistory(repoPath, root)).toBe(true);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("returns false when no project directory exists for the repo", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-sessions-"));
+    expect(await hasSessionHistory(repoPath, root)).toBe(false);
     await rm(root, { recursive: true, force: true });
   });
 });

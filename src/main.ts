@@ -79,6 +79,9 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           if (!Number.isFinite(seconds) || seconds <= 0) return;
           this.plugin.settings.pollIntervalMs = seconds * 1000;
           await this.plugin.saveSettings();
+          for (const leaf of this.plugin.app.workspace.getLeavesOfType(DASHBOARD_VIEW_TYPE)) {
+            (leaf.view as DashboardView).updatePollInterval(this.plugin.settings.pollIntervalMs);
+          }
         })
       );
   }

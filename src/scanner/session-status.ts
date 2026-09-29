@@ -39,6 +39,20 @@ export async function getActivityLevel(
   return "idle";
 }
 
+/** True if the repo has ever had a Claude Code session, regardless of age. */
+export async function hasSessionHistory(
+  repoPath: string,
+  claudeProjectsRoot: string
+): Promise<boolean> {
+  const projectDir = join(claudeProjectsRoot, encodeProjectPath(repoPath));
+  try {
+    const entries = await readdir(projectDir);
+    return entries.some((f) => f.endsWith(".jsonl"));
+  } catch {
+    return false;
+  }
+}
+
 const ACTIVITY_RANK: Record<ActivityLevel, number> = { idle: 0, recent: 1, active: 2 };
 
 /** The most-active level among several — used to combine a repo's per-worktree activity. */

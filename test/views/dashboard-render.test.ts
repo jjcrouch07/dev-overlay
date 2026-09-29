@@ -29,8 +29,41 @@ describe("renderDashboard", () => {
     const cards = container.querySelectorAll(".cd-card");
     expect(cards).toHaveLength(1);
     expect(cards[0].querySelector(".cd-repo-name")?.textContent).toBe("sample-repo");
-    expect(cards[0].querySelector(".cd-status")?.textContent).toBe("active");
+    expect(cards[0].querySelector(".cd-status")?.textContent).toBe("agent");
     expect(cards[0].querySelectorAll(".cd-worktree-row")).toHaveLength(1);
+  });
+
+  it("shows the worktree's relative last-commit time", () => {
+    const container = document.createElement("div");
+    const now = new Date("2026-01-01T00:30:00Z").getTime();
+    renderDashboard(container, repos, { onOpenRepo: () => {}, onStartClaudeCode: () => {} }, now);
+    expect(container.querySelector(".cd-worktree-row")?.textContent).toContain("30m ago");
+  });
+
+  it("labels recent and idle activity as-is, and active as 'agent'", () => {
+    const variants: RepoSummary[] = [
+      { ...repos[0], activity: "recent" },
+      { ...repos[0], activity: "idle" },
+    ];
+    for (const repo of variants) {
+      const container = document.createElement("div");
+      renderDashboard(container, [repo], { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
+      expect(container.querySelector(".cd-status")?.textContent).toBe(repo.activity);
+    }
+  });
+
+  it("omits the activity badge when the repo has never had a Claude Code session", () => {
+    const neverActive: RepoSummary[] = [{ ...repos[0], hasSessionHistory: false }];
+    const container = document.createElement("div");
+    renderDashboard(container, neverActive, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
+    expect(container.querySelector(".cd-status")).toBeNull();
+  });
+
+  it("shows an empty-state message when there are no repos", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [], { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
+    expect(container.querySelector(".cd-empty")).not.toBeNull();
+    expect(container.querySelectorAll(".cd-card")).toHaveLength(0);
   });
 
   it("falls back to the short commit hash when a worktree is in detached HEAD", () => {
