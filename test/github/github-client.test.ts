@@ -33,11 +33,28 @@ describe("fetchGithubStatus", () => {
     expect(body.query).toContain(`commit_${HASH_B}: object(oid: "${HASH_B}")`);
   });
 
+  it("queries statusCheckRollup, not per-workflow checkSuites (a repo with multiple workflows must not show a false pass)", async () => {
+    const fetchImpl = mockFetch({ data: { repository: { pullRequests: { nodes: [] } } } });
+    await fetchGithubStatus("acme", "widgets", [HASH_A], "tok", fetchImpl as unknown as typeof fetch);
+
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(body.query).toContain("statusCheckRollup");
+    expect(body.query).not.toContain("checkSuites");
+  });
+
+  it("passes an abort signal so a hung request cannot block the caller indefinitely", async () => {
+    const fetchImpl = mockFetch({ data: { repository: { pullRequests: { nodes: [] } } } });
+    await fetchGithubStatus("acme", "widgets", [HASH_A], "tok", fetchImpl as unknown as typeof fetch);
+
+    const init = fetchImpl.mock.calls[0][1];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("resolves a parsed GithubStatusMap on success", async () => {
     const fetchImpl = mockFetch({
       data: {
         repository: {
-          [`commit_${HASH_A}`]: { checkSuites: { nodes: [{ status: "COMPLETED", conclusion: "SUCCESS" }] } },
+          [`commit_${HASH_A}`]: { statusCheckRollup: { state: "SUCCESS" } },
           pullRequests: { nodes: [] },
         },
       },

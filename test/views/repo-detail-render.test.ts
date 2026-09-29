@@ -10,7 +10,7 @@ function ctrlWheelEvent(deltaY: number): WheelEvent {
   return event;
 }
 
-import { renderRepoDetail } from "../../src/views/repo-detail-render";
+import { renderRepoDetail, repoDetailRenderKey } from "../../src/views/repo-detail-render";
 import type { CommitGraph, FileTreeNode, RepoDetailData } from "../../src/views/repo-detail-render";
 import type { WorktreeInfo } from "../../src/types";
 
@@ -628,5 +628,25 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector(".cd-node-ci")).toBeNull();
       expect(container.querySelector(".cd-node-pr")).toBeNull();
     });
+  });
+});
+
+describe("repoDetailRenderKey", () => {
+  it("produces the same key for identical data regardless of the 'now' field (a poll tick with no real change must not force a re-render)", () => {
+    const keyA = repoDetailRenderKey({ ...data, now: 1000 });
+    const keyB = repoDetailRenderKey({ ...data, now: 2000 });
+    expect(keyA).toBe(keyB);
+  });
+
+  it("produces a different key when githubStatus changes (e.g. a check transitions running -> passing)", () => {
+    const keyA = repoDetailRenderKey({ ...data, githubStatus: { c1: { ciStatus: "running" } } });
+    const keyB = repoDetailRenderKey({ ...data, githubStatus: { c1: { ciStatus: "passing" } } });
+    expect(keyA).not.toBe(keyB);
+  });
+
+  it("produces a different key when selectedWorktreePath changes", () => {
+    const keyA = repoDetailRenderKey({ ...data, selectedWorktreePath: "/repo" });
+    const keyB = repoDetailRenderKey({ ...data, selectedWorktreePath: "/repo/other" });
+    expect(keyA).not.toBe(keyB);
   });
 });

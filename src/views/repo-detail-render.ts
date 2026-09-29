@@ -20,6 +20,27 @@ export interface RepoDetailData {
   githubStatus?: GithubStatusMap;
 }
 
+/**
+ * Identity of the data that actually affects the rendered DOM — excludes
+ * `now`, which changes on every poll tick regardless of real state change.
+ * Callers use this to skip a re-render (and the state loss a full DOM
+ * rebuild causes: open file, zoom, scroll, collapsed folders) when nothing
+ * meaningful changed since the last render.
+ */
+export function repoDetailRenderKey(data: RepoDetailData): string {
+  return JSON.stringify({
+    repoName: data.repoName,
+    repoPath: data.repoPath,
+    graph: data.graph,
+    originHash: data.originHash,
+    ahead: data.ahead,
+    fileTree: data.fileTree,
+    worktrees: data.worktrees,
+    selectedWorktreePath: data.selectedWorktreePath,
+    githubStatus: data.githubStatus,
+  });
+}
+
 export interface RepoDetailCallbacks {
   onStartClaudeCode: (repoPath: string) => void;
   loadFileContent: (node: FileTreeNode) => Promise<{ isBinary: boolean; content: string }>;

@@ -5,15 +5,10 @@ export interface GithubStatusMap {
   };
 }
 
-interface CheckSuiteNode {
-  status: string;
-  conclusion: string | null;
-}
-
 interface RawRepositoryPayload {
   pullRequests?: { nodes: { number: number; headRefOid: string }[] };
   [alias: string]:
-    | { checkSuites: { nodes: CheckSuiteNode[] } }
+    | { statusCheckRollup: { state: string } | null }
     | { nodes: { number: number; headRefOid: string }[] }
     | undefined;
 }
@@ -22,14 +17,11 @@ function aliasFor(hash: string): string {
   return `commit_${hash}`;
 }
 
-function ciStatusFor(nodes: CheckSuiteNode[]): "passing" | "failing" | "running" | "none" {
-  if (nodes.length === 0) return "none";
-  const suite = nodes[0];
-  if (suite.status === "IN_PROGRESS" || suite.status === "QUEUED") return "running";
-  if (suite.conclusion === "SUCCESS") return "passing";
-  if (suite.conclusion === "FAILURE" || suite.conclusion === "ERROR" || suite.conclusion === "TIMED_OUT") {
-    return "failing";
-  }
+function ciStatusFor(state: string | null): "passing" | "failing" | "running" | "none" {
+  if (!state) return "none";
+  if (state === "SUCCESS") return "passing";
+  if (state === "FAILURE" || state === "ERROR") return "failing";
+  if (state === "PENDING" || state === "EXPECTED") return "running";
   return "none";
 }
 
@@ -44,9 +36,9 @@ export function parseGithubResponse(rawJson: unknown, commitHashes: string[]): G
   if (!repository) return result;
 
   for (const hash of commitHashes) {
-    const commitPayload = repository[aliasFor(hash)] as { checkSuites: { nodes: CheckSuiteNode[] } } | undefined;
+    const commitPayload = repository[aliasFor(hash)] as { statusCheckRollup: { state: string } | null } | undefined;
     if (!commitPayload) continue;
-    result[hash] = { ciStatus: ciStatusFor(commitPayload.checkSuites.nodes) };
+    result[hash] = { ciStatus: ciStatusFor(commitPayload.statusCheckRollup?.state ?? null) };
   }
 
   const prNodes = repository.pullRequests?.nodes ?? [];

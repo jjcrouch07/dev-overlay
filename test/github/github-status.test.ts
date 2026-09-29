@@ -7,11 +7,11 @@ const HASH_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const HASH_C = "cccccccccccccccccccccccccccccccccccccccc".slice(0, 40);
 
 describe("parseGithubResponse", () => {
-  it("maps a passing check suite", () => {
+  it("maps a SUCCESS rollup to passing", () => {
     const raw = {
       data: {
         repository: {
-          [`commit_${HASH_A}`]: { checkSuites: { nodes: [{ status: "COMPLETED", conclusion: "SUCCESS" }] } },
+          [`commit_${HASH_A}`]: { statusCheckRollup: { state: "SUCCESS" } },
           pullRequests: { nodes: [] },
         },
       },
@@ -21,11 +21,11 @@ describe("parseGithubResponse", () => {
     expect(result[HASH_A].prNumber).toBeUndefined();
   });
 
-  it("maps a failing check suite", () => {
+  it("maps a FAILURE rollup to failing", () => {
     const raw = {
       data: {
         repository: {
-          [`commit_${HASH_A}`]: { checkSuites: { nodes: [{ status: "COMPLETED", conclusion: "FAILURE" }] } },
+          [`commit_${HASH_A}`]: { statusCheckRollup: { state: "FAILURE" } },
           pullRequests: { nodes: [] },
         },
       },
@@ -33,11 +33,23 @@ describe("parseGithubResponse", () => {
     expect(parseGithubResponse(raw, [HASH_A])[HASH_A].ciStatus).toBe("failing");
   });
 
-  it("maps a running check suite", () => {
+  it("maps an ERROR rollup to failing", () => {
     const raw = {
       data: {
         repository: {
-          [`commit_${HASH_A}`]: { checkSuites: { nodes: [{ status: "IN_PROGRESS", conclusion: null }] } },
+          [`commit_${HASH_A}`]: { statusCheckRollup: { state: "ERROR" } },
+          pullRequests: { nodes: [] },
+        },
+      },
+    };
+    expect(parseGithubResponse(raw, [HASH_A])[HASH_A].ciStatus).toBe("failing");
+  });
+
+  it("maps a PENDING rollup to running", () => {
+    const raw = {
+      data: {
+        repository: {
+          [`commit_${HASH_A}`]: { statusCheckRollup: { state: "PENDING" } },
           pullRequests: { nodes: [] },
         },
       },
@@ -45,11 +57,23 @@ describe("parseGithubResponse", () => {
     expect(parseGithubResponse(raw, [HASH_A])[HASH_A].ciStatus).toBe("running");
   });
 
-  it("maps a commit with no check suite at all to 'none'", () => {
+  it("maps an EXPECTED rollup to running", () => {
     const raw = {
       data: {
         repository: {
-          [`commit_${HASH_A}`]: { checkSuites: { nodes: [] } },
+          [`commit_${HASH_A}`]: { statusCheckRollup: { state: "EXPECTED" } },
+          pullRequests: { nodes: [] },
+        },
+      },
+    };
+    expect(parseGithubResponse(raw, [HASH_A])[HASH_A].ciStatus).toBe("running");
+  });
+
+  it("maps a null rollup (no CI configured, or an unpushed local commit) to 'none'", () => {
+    const raw = {
+      data: {
+        repository: {
+          [`commit_${HASH_A}`]: { statusCheckRollup: null },
           pullRequests: { nodes: [] },
         },
       },
@@ -61,8 +85,8 @@ describe("parseGithubResponse", () => {
     const raw = {
       data: {
         repository: {
-          [`commit_${HASH_A}`]: { checkSuites: { nodes: [] } },
-          [`commit_${HASH_B}`]: { checkSuites: { nodes: [] } },
+          [`commit_${HASH_A}`]: { statusCheckRollup: null },
+          [`commit_${HASH_B}`]: { statusCheckRollup: null },
           pullRequests: {
             nodes: [
               { number: 10, headRefOid: HASH_A },
@@ -79,6 +103,19 @@ describe("parseGithubResponse", () => {
 
   it("omits a commit hash entirely when the GraphQL alias is missing from the response", () => {
     const raw = { data: { repository: { pullRequests: { nodes: [] } } } };
+    const result = parseGithubResponse(raw, [HASH_C]);
+    expect(result[HASH_C]).toBeUndefined();
+  });
+
+  it("omits a commit hash entirely when the alias value itself is null (force-pushed away)", () => {
+    const raw = {
+      data: {
+        repository: {
+          [`commit_${HASH_C}`]: null,
+          pullRequests: { nodes: [] },
+        },
+      },
+    };
     const result = parseGithubResponse(raw, [HASH_C]);
     expect(result[HASH_C]).toBeUndefined();
   });

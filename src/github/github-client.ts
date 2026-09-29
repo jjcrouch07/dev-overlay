@@ -1,10 +1,20 @@
 import { parseGithubResponse, type GithubStatusMap } from "./github-status";
 
+const REQUEST_TIMEOUT_MS = 8_000;
+
+// AbortSignal.timeout() isn't available on happy-dom's AbortSignal global
+// (the test environment), though it exists in Node/Electron — building the
+// signal from primitives works everywhere.
+function timeoutSignal(ms: number): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
 function buildQuery(owner: string, repo: string, commitHashes: string[]): string {
   const commitFields = commitHashes
     .map(
-      (hash) =>
-        `commit_${hash}: object(oid: "${hash}") { ... on Commit { checkSuites(last: 1) { nodes { status conclusion } } } }`
+      (hash) => `commit_${hash}: object(oid: "${hash}") { ... on Commit { statusCheckRollup { state } } }`
     )
     .join("\n    ");
 
@@ -34,6 +44,7 @@ export async function fetchGithubStatus(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ query: buildQuery(owner, repo, commitHashes) }),
+    signal: timeoutSignal(REQUEST_TIMEOUT_MS),
   });
 
   if (!response.ok) {
