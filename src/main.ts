@@ -20,7 +20,7 @@ export default class CodingDashboardPlugin extends Plugin {
           this.openRepoDetail(repo)
         )
     );
-    this.registerView(REPO_DETAIL_VIEW_TYPE, (leaf) => new RepoDetailView(leaf));
+    this.registerView(REPO_DETAIL_VIEW_TYPE, (leaf) => new RepoDetailView(leaf, this.settings.githubToken));
 
     this.addRibbonIcon("layout-grid", "Open Coding Dashboard", () => this.openDashboard());
     this.addCommand({

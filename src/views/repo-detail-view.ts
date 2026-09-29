@@ -8,6 +8,7 @@ import {
   pickTrunkBranch,
   getOriginTipHash,
   getAheadCount,
+  getGithubRemote,
 } from "../scanner/git-log";
 import { buildCommitGraph } from "../graph/build-graph";
 import { buildFileTree } from "../scanner/file-tree";
@@ -15,11 +16,14 @@ import { readFileForViewer } from "../scanner/file-content";
 import { listWorktrees } from "../scanner/repo-scanner";
 import { renderRepoDetail } from "./repo-detail-render";
 import { startClaudeCode } from "../actions/claude-launcher";
+import { fetchGithubStatus } from "../github/github-client";
+import type { GithubStatusMap } from "../github/github-status";
 import type { FileTreeNode, WorktreeInfo } from "../types";
 
 export const REPO_DETAIL_VIEW_TYPE = "coding-dashboard-repo-detail-view";
 
 const execFileAsync = promisify(execFile);
+const POLL_INTERVAL_MS = 15_000;
 
 interface RepoDetailViewState {
   repoName?: string;
@@ -31,6 +35,14 @@ export class RepoDetailView extends ItemView {
   private repoPath = "";
   private selectedWorktreePath = "";
   private isRefreshing = false;
+  private githubToken: string;
+  private githubStatus: GithubStatusMap | undefined;
+  private timer: number | null = null;
+
+  constructor(leaf: WorkspaceLeaf, githubToken: string) {
+    super(leaf);
+    this.githubToken = githubToken;
+  }
 
   getViewType(): string {
     return REPO_DETAIL_VIEW_TYPE;
@@ -53,12 +65,25 @@ export class RepoDetailView extends ItemView {
       this.repoPath = typed.repoPath;
       this.selectedWorktreePath = typed.repoPath;
       await this.refresh();
+      this.startPolling();
     }
     await super.setState(state, result);
   }
 
   async onOpen(): Promise<void> {
-    if (this.repoPath) await this.refresh();
+    if (this.repoPath) {
+      await this.refresh();
+      this.startPolling();
+    }
+  }
+
+  async onClose(): Promise<void> {
+    if (this.timer !== null) window.clearInterval(this.timer);
+  }
+
+  private startPolling(): void {
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = window.setInterval(() => void this.refresh(), POLL_INTERVAL_MS);
   }
 
   private async refresh(): Promise<void> {
@@ -93,6 +118,7 @@ export class RepoDetailView extends ItemView {
             fileTree,
             worktrees,
             selectedWorktreePath: worktreePath,
+            githubStatus: this.githubStatus,
           },
           this.callbacks()
         );
@@ -110,6 +136,19 @@ export class RepoDetailView extends ItemView {
       const ahead =
         originHash && trunkTip ? await getAheadCount(this.repoPath, originHash, trunkTip.tipHash) : 0;
 
+      if (this.githubToken) {
+        const remote = await getGithubRemote(this.repoPath);
+        if (remote) {
+          const hashes = graph.commits.map((c) => c.hash);
+          try {
+            this.githubStatus = await fetchGithubStatus(remote.owner, remote.repo, hashes, this.githubToken);
+          } catch (err) {
+            console.error(`GitHub status fetch failed for ${this.repoPath}:`, err);
+            // keep this.githubStatus at its last-known-good value — do not clear it
+          }
+        }
+      }
+
       renderRepoDetail(
         this.contentEl,
         {
@@ -121,6 +160,7 @@ export class RepoDetailView extends ItemView {
           fileTree,
           worktrees,
           selectedWorktreePath: worktreePath,
+          githubStatus: this.githubStatus,
         },
         this.callbacks()
       );

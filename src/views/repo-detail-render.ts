@@ -1,6 +1,7 @@
 import { layoutGraph } from "../graph/layout-graph";
 import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
+import type { GithubStatusMap } from "../github/github-status";
 
 export type { CommitGraph, FileTreeNode };
 
@@ -16,6 +17,7 @@ export interface RepoDetailData {
   /** Omit to hide the worktree panel entirely (e.g. a repo with just one worktree). */
   worktrees?: WorktreeInfo[];
   selectedWorktreePath?: string;
+  githubStatus?: GithubStatusMap;
 }
 
 export interface RepoDetailCallbacks {
