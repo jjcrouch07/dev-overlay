@@ -110,7 +110,11 @@
   padding: 12px;
   overflow-x: auto;
 }
-.cd-binary-message {
+.cd-binary-message,
+.cd-loading-message {
   color: var(--text-faint);
   font-style: italic;
+}
+.cd-load-error {
+  color: var(--text-error, var(--text-muted));
 }

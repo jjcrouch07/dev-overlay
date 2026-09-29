@@ -1,5 +1,5 @@
 // test/views/repo-detail-render.test.ts
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
 import type { CommitGraph, FileTreeNode, RepoDetailData } from "../../src/views/repo-detail-render";
 
@@ -156,5 +156,100 @@ describe("renderRepoDetail", () => {
       highlight: (c) => c,
     });
     expect(container.querySelector(".cd-ahead-edge")).not.toBeNull();
+  });
+
+  it("shows a loading indicator immediately on click, before loadFileContent resolves", async () => {
+    let resolveLoad!: (v: { isBinary: boolean; content: string }) => void;
+    const loadFileContent = () =>
+      new Promise<{ isBinary: boolean; content: string }>((resolve) => {
+        resolveLoad = resolve;
+      });
+    const container = document.createElement("div");
+    renderRepoDetail(container, data, { onStartClaudeCode: () => {}, loadFileContent, highlight: (c) => c });
+
+    const fileRow = Array.from(container.querySelectorAll(".cd-tree-row")).find(
+      (el) => el.textContent === "index.ts"
+    ) as HTMLElement;
+    fileRow.click();
+
+    expect(container.querySelector(".cd-content-panel")?.textContent).toContain("Loading");
+    resolveLoad({ isBinary: false, content: "done" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.querySelector(".cd-content-panel code")?.textContent).toBe("done");
+  });
+
+  it("shows an inline error instead of stale content when loadFileContent rejects", async () => {
+    const loadFileContent = vi.fn(async () => {
+      throw new Error("EACCES: permission denied");
+    });
+    const container = document.createElement("div");
+    renderRepoDetail(container, data, { onStartClaudeCode: () => {}, loadFileContent, highlight: (c) => c });
+
+    const fileRow = Array.from(container.querySelectorAll(".cd-tree-row")).find(
+      (el) => el.textContent === "index.ts"
+    ) as HTMLElement;
+    fileRow.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const errorEl = container.querySelector(".cd-load-error");
+    expect(errorEl?.textContent).toContain("EACCES: permission denied");
+  });
+
+  it("ignores a stale response when a second file is selected before the first one finishes loading", async () => {
+    const deferred: Record<string, (v: { isBinary: boolean; content: string }) => void> = {};
+    const loadFileContent = vi.fn(
+      (node: FileTreeNode) =>
+        new Promise<{ isBinary: boolean; content: string }>((resolve) => {
+          deferred[node.name] = resolve;
+        })
+    );
+    const twoFileTree: FileTreeNode[] = [
+      { name: "a.ts", path: "/repo/a.ts", relativePath: "a.ts", isDirectory: false },
+      { name: "b.ts", path: "/repo/b.ts", relativePath: "b.ts", isDirectory: false },
+    ];
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { ...data, fileTree: twoFileTree },
+      { onStartClaudeCode: () => {}, loadFileContent, highlight: (c) => c }
+    );
+
+    const rows = Array.from(container.querySelectorAll(".cd-tree-row"));
+    (rows.find((el) => el.textContent === "a.ts") as HTMLElement).click();
+    (rows.find((el) => el.textContent === "b.ts") as HTMLElement).click();
+
+    // b resolves first (fast), then the stale a resolves after (slow network, etc.)
+    deferred["b.ts"]({ isBinary: false, content: "content-b" });
+    await new Promise((r) => setTimeout(r, 0));
+    deferred["a.ts"]({ isBinary: false, content: "content-a" });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(container.querySelector(".cd-content-panel code")?.textContent).toBe("content-b");
+  });
+
+  describe("double-submit guard on Start Claude Code", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("disables the button immediately on click and re-enables it after a cooldown", () => {
+      const container = document.createElement("div");
+      const onStartClaudeCode = vi.fn();
+      renderRepoDetail(container, data, {
+        onStartClaudeCode,
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const button = container.querySelector(".cd-start-claude") as HTMLButtonElement;
+
+      button.click();
+      expect(onStartClaudeCode).toHaveBeenCalledTimes(1);
+      expect(button.disabled).toBe(true);
+
+      button.click();
+      expect(onStartClaudeCode).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(3000);
+      expect(button.disabled).toBe(false);
+    });
   });
 });

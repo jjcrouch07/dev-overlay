@@ -39,7 +39,14 @@ export function renderRepoDetail(
   const startButton = document.createElement("button");
   startButton.className = "cd-start-claude";
   startButton.textContent = "Start Claude Code";
-  startButton.addEventListener("click", () => callbacks.onStartClaudeCode(data.repoPath));
+  startButton.addEventListener("click", () => {
+    if (startButton.disabled) return;
+    startButton.disabled = true;
+    callbacks.onStartClaudeCode(data.repoPath);
+    setTimeout(() => {
+      startButton.disabled = false;
+    }, 3000);
+  });
   header.appendChild(startButton);
   container.appendChild(header);
 
@@ -162,6 +169,8 @@ export function renderRepoDetail(
   contentPanel.appendChild(contentHead);
   contentPanel.appendChild(preEl);
 
+  let currentSelectionToken = 0;
+
   function renderNode(node: FileTreeNode, parent: HTMLElement, depth: number): void {
     const row = document.createElement("div");
     row.className = "cd-tree-row";
@@ -169,17 +178,39 @@ export function renderRepoDetail(
     row.textContent = node.name;
     if (!node.isDirectory) {
       row.addEventListener("click", async () => {
+        const token = ++currentSelectionToken;
         contentHead.textContent = node.relativePath;
-        const result = await callbacks.loadFileContent(node);
         preEl.innerHTML = "";
-        if (result.isBinary) {
+        const loadingMsg = document.createElement("div");
+        loadingMsg.className = "cd-loading-message";
+        loadingMsg.textContent = "Loading…";
+        preEl.appendChild(loadingMsg);
+
+        let result: { isBinary: boolean; content: string } | undefined;
+        let error: Error | undefined;
+        try {
+          result = await callbacks.loadFileContent(node);
+        } catch (err) {
+          error = err as Error;
+        }
+
+        // a newer selection has already started loading — this response is stale
+        if (token !== currentSelectionToken) return;
+
+        preEl.innerHTML = "";
+        if (error) {
+          const errorEl = document.createElement("div");
+          errorEl.className = "cd-load-error";
+          errorEl.textContent = `Couldn't load ${node.relativePath}: ${error.message}`;
+          preEl.appendChild(errorEl);
+        } else if (result!.isBinary) {
           const msg = document.createElement("div");
           msg.className = "cd-binary-message";
           msg.textContent = "Binary file — preview not available";
           preEl.appendChild(msg);
         } else {
           const code = document.createElement("code");
-          code.innerHTML = callbacks.highlight(result.content, node.name);
+          code.innerHTML = callbacks.highlight(result!.content, node.name);
           preEl.appendChild(code);
         }
       });
