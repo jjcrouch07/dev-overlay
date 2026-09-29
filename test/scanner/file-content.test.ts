@@ -1,0 +1,33 @@
+// test/scanner/file-content.test.ts
+import { describe, it, expect } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isBinaryContent, readFileForViewer } from "../../src/scanner/file-content";
+
+describe("file-content", () => {
+  it("detects a buffer containing a null byte as binary", () => {
+    expect(isBinaryContent(Buffer.from([0x00, 0x01, 0x02]))).toBe(true);
+  });
+
+  it("treats plain text as non-binary", () => {
+    expect(isBinaryContent(Buffer.from("hello world", "utf-8"))).toBe(false);
+  });
+
+  it("reads a text file and reports isBinary false", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-content-"));
+    const filePath = join(dir, "sample.txt");
+    await writeFile(filePath, "const x = 1;");
+    expect(await readFileForViewer(filePath)).toEqual({ isBinary: false, content: "const x = 1;" });
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("reads a binary file and reports isBinary true without throwing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-content-"));
+    const filePath = join(dir, "sample.bin");
+    await writeFile(filePath, Buffer.from([0x00, 0xff, 0x10, 0x00]));
+    const result = await readFileForViewer(filePath);
+    expect(result.isBinary).toBe(true);
+    await rm(dir, { recursive: true, force: true });
+  });
+});
