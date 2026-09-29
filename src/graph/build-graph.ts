@@ -66,20 +66,27 @@ export function buildCommitGraph(
 
   const graphCommits: GraphCommit[] = [];
   for (const [laneIndex, hashes] of laneCommits) {
-    hashes.forEach((hash, i) => {
+    for (const hash of hashes) {
       const commit = byHash.get(hash);
-      if (!commit) return;
+      if (!commit) continue;
       graphCommits.push({
         hash,
         message: commit.message,
         authorDate: commit.authorDate,
         lane: laneIndex,
-        x: i,
+        x: 0, // placeholder, replaced below with a global chronological index
         isMerge: commit.parents.length > 1,
       });
-    });
+    }
   }
   graphCommits.sort((a, b) => a.authorDate.localeCompare(b.authorDate));
+  // x is the commit's position in overall chronological order, not an
+  // index within its own lane — a branch's commits must sit at the x
+  // position matching when they happened, after their branch point, not
+  // reset back to the left edge of the graph.
+  graphCommits.forEach((commit, i) => {
+    commit.x = i;
+  });
 
   return { lanes, commits: graphCommits };
 }

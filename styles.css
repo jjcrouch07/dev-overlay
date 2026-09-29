@@ -54,11 +54,25 @@
   padding: 12px;
 }
 .cd-graph-svg {
-  width: 1160px;
-  height: 320px;
+  display: block;
+  max-height: 60vh;
 }
 .cd-node {
   fill: var(--interactive-accent);
+}
+.cd-edge {
+  stroke: var(--text-faint);
+  stroke-width: 2;
+}
+.cd-branch-edge,
+.cd-merge-edge {
+  stroke: var(--interactive-accent);
+  stroke-width: 1.5;
+}
+.cd-ahead-edge {
+  stroke: var(--interactive-accent);
+  stroke-width: 2;
+  stroke-dasharray: 1 6;
 }
 .cd-origin-tick {
   stroke: var(--text-faint);

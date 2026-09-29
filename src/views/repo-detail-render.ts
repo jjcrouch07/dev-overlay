@@ -49,27 +49,100 @@ export function renderRepoDetail(
   svg.setAttribute("class", "cd-graph-svg");
   const laidOut = layoutGraph(data.graph);
 
+  const NODE_RADIUS = 6;
+  const PADDING = NODE_RADIUS + 20;
+  const xs = laidOut.map((c) => c.px);
+  const ys = laidOut.map((c) => c.py);
+  const minX = Math.min(0, ...xs) - PADDING;
+  const maxX = Math.max(0, ...xs) + PADDING;
+  const minY = Math.min(0, ...ys) - PADDING;
+  const maxY = Math.max(0, ...ys) + PADDING;
+  const width = maxX - minX;
+  const height = maxY - minY;
+  svg.setAttribute("viewBox", `${minX} ${minY} ${width} ${height}`);
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+
+  function drawEdge(
+    from: { px: number; py: number },
+    to: { px: number; py: number },
+    className: string
+  ): void {
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("class", className);
+    line.setAttribute("x1", String(from.px));
+    line.setAttribute("y1", String(from.py));
+    line.setAttribute("x2", String(to.px));
+    line.setAttribute("y2", String(to.py));
+    svg.appendChild(line);
+  }
+
+  const byLane = new Map<number, typeof laidOut>();
+  for (const commit of laidOut) {
+    if (!byLane.has(commit.lane)) byLane.set(commit.lane, []);
+    byLane.get(commit.lane)!.push(commit);
+  }
+  for (const laneCommits of byLane.values()) {
+    laneCommits.sort((a, b) => a.x - b.x);
+  }
+
+  // edges within each lane, oldest to newest
+  for (const [laneIndex, laneCommits] of byLane) {
+    for (let i = 1; i < laneCommits.length; i++) {
+      drawEdge(laneCommits[i - 1], laneCommits[i], `cd-edge cd-lane-${laneIndex}`);
+    }
+  }
+
+  // branch-off and merge-back edges connecting a lane to its parent lane
+  for (const lane of data.graph.lanes) {
+    if (lane.index === 0) continue;
+    const laneCommits = byLane.get(lane.index);
+    if (!laneCommits || laneCommits.length === 0) continue;
+    const first = laneCommits[0];
+    const last = laneCommits[laneCommits.length - 1];
+
+    if (lane.branchPointHash) {
+      const branchPoint = laidOut.find((c) => c.hash === lane.branchPointHash);
+      if (branchPoint) drawEdge(branchPoint, first, "cd-branch-edge");
+    }
+    if (lane.merged && lane.mergeCommitHash) {
+      const mergeCommit = laidOut.find((c) => c.hash === lane.mergeCommitHash);
+      if (mergeCommit) drawEdge(last, mergeCommit, "cd-merge-edge");
+    }
+  }
+
+  let originCommit: (typeof laidOut)[number] | undefined;
+  if (data.originHash) {
+    originCommit = laidOut.find((c) => c.hash === data.originHash);
+  }
+
+  // dashed segment from origin/<trunk> to local trunk tip, when local is ahead
+  if (originCommit && data.ahead > 0) {
+    const trunkCommits = byLane.get(0) ?? [];
+    const trunkTip = trunkCommits[trunkCommits.length - 1];
+    if (trunkTip && trunkTip.hash !== originCommit.hash) {
+      drawEdge(originCommit, trunkTip, "cd-ahead-edge");
+    }
+  }
+
   for (const commit of laidOut) {
     const circle = document.createElementNS(SVG_NS, "circle");
     circle.setAttribute("cx", String(commit.px));
     circle.setAttribute("cy", String(commit.py));
-    circle.setAttribute("r", "6");
+    circle.setAttribute("r", String(NODE_RADIUS));
     circle.setAttribute("class", `cd-node cd-lane-${commit.lane}`);
     circle.dataset.hash = commit.hash;
     svg.appendChild(circle);
   }
 
-  if (data.originHash) {
-    const originCommit = laidOut.find((c) => c.hash === data.originHash);
-    if (originCommit) {
-      const tick = document.createElementNS(SVG_NS, "line");
-      tick.setAttribute("class", "cd-origin-tick");
-      tick.setAttribute("x1", String(originCommit.px));
-      tick.setAttribute("x2", String(originCommit.px));
-      tick.setAttribute("y1", String(originCommit.py + 12));
-      tick.setAttribute("y2", String(originCommit.py + 36));
-      svg.appendChild(tick);
-    }
+  if (originCommit) {
+    const tick = document.createElementNS(SVG_NS, "line");
+    tick.setAttribute("class", "cd-origin-tick");
+    tick.setAttribute("x1", String(originCommit.px));
+    tick.setAttribute("x2", String(originCommit.px));
+    tick.setAttribute("y1", String(originCommit.py + NODE_RADIUS));
+    tick.setAttribute("y2", String(originCommit.py + NODE_RADIUS + 24));
+    svg.appendChild(tick);
   }
 
   graphContainer.appendChild(svg);

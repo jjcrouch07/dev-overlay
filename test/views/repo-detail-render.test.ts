@@ -91,4 +91,70 @@ describe("renderRepoDetail", () => {
     (container.querySelector(".cd-start-claude") as HTMLElement).click();
     expect(onStartClaudeCode).toHaveBeenCalledWith("/repo");
   });
+
+  it("sizes the SVG viewBox to fit every node, including lanes that lay out above or below the baseline", () => {
+    const multiLaneGraph: CommitGraph = {
+      lanes: [
+        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "b1", merged: false, branchPointHash: "c1", mergeCommitHash: null },
+        { index: 2, branchName: "b2", merged: false, branchPointHash: "c1", mergeCommitHash: null },
+        { index: 3, branchName: "b3", merged: false, branchPointHash: "c1", mergeCommitHash: null },
+      ],
+      commits: [
+        { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "b1c1", message: "b1 work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        { hash: "b2c1", message: "b2 work", authorDate: "2026-01-02T00:00:00Z", lane: 2, x: 2, isMerge: false },
+        { hash: "b3c1", message: "b3 work", authorDate: "2026-01-02T00:00:00Z", lane: 3, x: 3, isMerge: false },
+        { hash: "c20", message: "commit 20", authorDate: "2026-02-20T00:00:00Z", lane: 0, x: 20, isMerge: false },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: multiLaneGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+
+    const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+    const [minX, minY, width, height] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+    const nodes = Array.from(container.querySelectorAll(".cd-node"));
+    for (const node of nodes) {
+      const cx = Number(node.getAttribute("cx"));
+      const cy = Number(node.getAttribute("cy"));
+      expect(cx).toBeGreaterThanOrEqual(minX);
+      expect(cx).toBeLessThanOrEqual(minX + width);
+      expect(cy).toBeGreaterThanOrEqual(minY);
+      expect(cy).toBeLessThanOrEqual(minY + height);
+    }
+  });
+
+  it("draws a branch-point edge from the shared commit to the first commit of a child lane", () => {
+    const branchGraph: CommitGraph = {
+      lanes: [
+        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "feature", merged: false, branchPointHash: "c1", mergeCommitHash: null },
+      ],
+      commits: [
+        { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "f1", message: "feature work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: branchGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelector(".cd-branch-edge")).not.toBeNull();
+  });
+
+  it("draws a dashed ahead segment from the origin marker to the trunk tip when ahead > 0", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(container, data, {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c) => c,
+    });
+    expect(container.querySelector(".cd-ahead-edge")).not.toBeNull();
+  });
 });

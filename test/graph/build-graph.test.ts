@@ -51,4 +51,15 @@ describe("buildCommitGraph", () => {
     expect(wipLane?.merged).toBe(false);
     expect(wipLane?.mergeCommitHash).toBeNull();
   });
+
+  it("assigns x as a global chronological index, so a branch's commits sit after its branch point instead of at the left edge", () => {
+    const graph = buildCommitGraph(commits, branchTips, "main");
+    const byHash = new Map(graph.commits.map((c) => [c.hash, c]));
+    // f1 (2026-01-03) happens after c2 (branch point, 2026-01-02) chronologically,
+    // so its x must be greater than c2's x, not reset to 0.
+    expect(byHash.get("f1")!.x).toBeGreaterThan(byHash.get("c2")!.x);
+    // every commit gets a distinct x, and x is monotonic with authorDate
+    const sorted = [...graph.commits].sort((a, b) => a.authorDate.localeCompare(b.authorDate));
+    sorted.forEach((c, i) => expect(c.x).toBe(i));
+  });
 });
