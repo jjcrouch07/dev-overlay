@@ -36,3 +36,94 @@ describe("zoomT", () => {
     expect(zoomT(ZOOM_MAX)).toBe(1);
   });
 });
+
+describe("blendLayout", () => {
+  it("returns identical positions at t=0 and t=1 when there are no sessions (collapsed == expanded)", () => {
+    const graph: CommitGraph = {
+      lanes: [],
+      commits: [commit("a", 0, "2026-01-01T09:00:00Z"), commit("b", 0, "2026-03-01T09:00:00Z")],
+    };
+    const layout = layoutGraph(graph);
+    const atMin = blendLayout(layout, ZOOM_MIN);
+    const atMax = blendLayout(layout, ZOOM_MAX);
+    const byHash = (r: ReturnType<typeof blendLayout>) => new Map(r.commits.map((c) => [c.hash, c]));
+    expect(byHash(atMin).get("b")!.px).toBeCloseTo(byHash(atMax).get("b")!.px);
+    expect(atMin.capsules).toHaveLength(0);
+  });
+
+  it("blends a session member's position between its capsule center and its own expanded position", () => {
+    const graph: CommitGraph = {
+      lanes: [],
+      commits: [
+        commit("a", 0, "2026-01-01T09:00:00Z"),
+        commit("b", 0, "2026-01-01T09:05:00Z"),
+        commit("c", 0, "2026-01-01T09:10:00Z"),
+      ],
+    };
+    const layout = layoutGraph(graph);
+    const atMin = blendLayout(layout, ZOOM_MIN); // t=0: every member sits exactly at the capsule center
+    const capsuleCenterAtMin = atMin.capsules[0].centerPx;
+    for (const c of atMin.commits) expect(c.px).toBeCloseTo(capsuleCenterAtMin);
+
+    const atMax = blendLayout(layout, ZOOM_MAX); // t=1: members separate to their expanded positions
+    const expandedPxByHash = new Map(
+      (layout.expanded.nodes as { kind: string; hash?: string; px: number }[])
+        .filter((n) => n.kind === "commit")
+        .map((n) => [n.hash!, n.px])
+    );
+    for (const c of atMax.commits) expect(c.px).toBeCloseTo(expandedPxByHash.get(c.hash)!);
+  });
+
+  it("shows a capsule as bubble-only (showDots false) when its blended member gap is under the floor", () => {
+    const graph: CommitGraph = {
+      lanes: [],
+      commits: [
+        commit("a", 0, "2026-01-01T09:00:00Z"),
+        commit("b", 0, "2026-01-01T09:05:00Z"),
+        commit("c", 0, "2026-01-01T09:10:00Z"),
+      ],
+    };
+    const layout = layoutGraph(graph);
+    const result = blendLayout(layout, ZOOM_MIN); // t=0 -> zero spread -> well under the floor
+    expect(result.capsules[0].showDots).toBe(false);
+  });
+
+  it("shows a capsule's dots once its blended member gap clears the floor", () => {
+    const graph: CommitGraph = {
+      lanes: [],
+      commits: [
+        commit("a", 0, "2026-01-01T09:00:00Z"),
+        commit("b", 0, "2026-01-01T09:05:00Z"),
+        commit("c", 0, "2026-01-01T09:10:00Z"),
+      ],
+    };
+    const layout = layoutGraph(graph);
+    const result = blendLayout(layout, ZOOM_MAX); // t=1 -> full spread -> well over the floor
+    expect(result.capsules[0].showDots).toBe(true);
+  });
+
+  it("holds showDots=true via hysteresis even if minGap dips slightly below the floor, when previously showing dots", () => {
+    const graph: CommitGraph = {
+      lanes: [],
+      commits: [
+        commit("a", 0, "2026-01-01T09:00:00Z"),
+        commit("b", 0, "2026-01-01T09:05:00Z"),
+        commit("c", 0, "2026-01-01T09:10:00Z"),
+      ],
+    };
+    const layout = layoutGraph(graph);
+    // Find a zoom where minGap sits between (floor - hysteresis) and (floor + hysteresis) —
+    // binary search zoom itself, coarse, just for the test fixture.
+    let lo = ZOOM_MIN, hi = ZOOM_MAX;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      const sortedPx = [...blendLayout(layout, mid).commits.map((c) => c.px)].sort((x, y) => x - y);
+      const minGap = sortedPx[1] - sortedPx[0];
+      if (minGap < READABLE_GAP_PX) lo = mid; else hi = mid;
+    }
+    const boundaryZoom = hi; // just past the raw floor, inside the hysteresis band on entry
+    const capsuleId = "a,b,c";
+    const withHistory = blendLayout(layout, boundaryZoom, new Map([[capsuleId, true]])).capsules[0].showDots;
+    expect(withHistory).toBe(true);
+  });
+});
