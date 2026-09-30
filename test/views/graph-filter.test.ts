@@ -91,4 +91,22 @@ describe("renderGraphFilter", () => {
     expect(endInput.value).toBe("2026-01-02");
     expect(onRangeChange).not.toHaveBeenCalled();
   });
+
+  it("picking the same start and end date does not collapse the filter to zero width", () => {
+    const container = document.createElement("div");
+    const onRangeChange = vi.fn();
+    renderGraphFilter(
+      container,
+      { epochStartMs, epochEndMs, initialFilterStartMs: epochStartMs, initialFilterEndMs: epochEndMs },
+      { onRangeChange }
+    );
+    const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
+    const endInput = container.querySelector(".cd-filter-date-end") as HTMLInputElement;
+    startInput.value = "2026-01-10";
+    startInput.dispatchEvent(new Event("change"));
+    endInput.value = "2026-01-10";
+    endInput.dispatchEvent(new Event("change"));
+    const [finalStart, finalEnd] = onRangeChange.mock.calls[onRangeChange.mock.calls.length - 1];
+    expect(finalEnd).toBeGreaterThan(finalStart);
+  });
 });

@@ -1,6 +1,7 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 const BRUSH_WIDTH = 300;
 const BRUSH_HEIGHT = 16;
+const MIN_FILTER_RANGE_MS = 60_000; // ~1 minute — matches the render's practical zoom-in floor
 
 export interface GraphFilterOptions {
   epochStartMs: number;
@@ -106,8 +107,16 @@ export function renderGraphFilter(
   syncUI();
 
   function applyRange(newStartMs: number, newEndMs: number): void {
-    filterStartMs = Math.max(epochStartMs, Math.min(newStartMs, newEndMs));
-    filterEndMs = Math.min(epochEndMs, Math.max(newStartMs, newEndMs));
+    let s = Math.max(epochStartMs, Math.min(newStartMs, newEndMs));
+    let e = Math.min(epochEndMs, Math.max(newStartMs, newEndMs));
+    if (e - s < MIN_FILTER_RANGE_MS) {
+      const mid = (s + e) / 2;
+      s = Math.max(epochStartMs, mid - MIN_FILTER_RANGE_MS / 2);
+      e = Math.min(epochEndMs, s + MIN_FILTER_RANGE_MS);
+      s = Math.max(epochStartMs, e - MIN_FILTER_RANGE_MS); // reclamp if e got capped by epochEndMs
+    }
+    filterStartMs = s;
+    filterEndMs = e;
     syncUI();
     callbacks.onRangeChange(filterStartMs, filterEndMs);
   }

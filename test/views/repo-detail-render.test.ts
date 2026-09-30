@@ -1256,4 +1256,28 @@ describe("date-range filter", () => {
     expect(container.querySelector('[data-hash="jan"]')).toBeNull(); // no longer in the filtered range
     expect(container.querySelector('[data-hash="mar"]')).not.toBeNull();
   });
+
+  it("a single-commit repo's filter stays non-degenerate (Reset doesn't blank the graph)", () => {
+    // layout.epochStartMs === layout.epochEndMs for one commit — the render pads filterStartMs/
+    // filterEndMs to a ±1 day window, but the filter UI must be built from that padded window,
+    // not the raw (zero-width) epoch, or its Reset (and any date-input change) collapses the
+    // filter back to zero width and blanks the graph.
+    const container = document.createElement("div");
+    const oneCommitGraph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [{ hash: "only", message: "only", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false }],
+    };
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: oneCommitGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelector('[data-hash="only"]')).not.toBeNull();
+    (container.querySelector(".cd-filter-reset") as HTMLElement).click();
+    expect(container.querySelector('[data-hash="only"]')).not.toBeNull();
+    expect(container.querySelector(".cd-graph-empty-state")).toBeNull();
+    const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
+    const endInput = container.querySelector(".cd-filter-date-end") as HTMLInputElement;
+    expect(startInput.value).not.toBe(endInput.value); // filter range stays non-degenerate
+  });
 });

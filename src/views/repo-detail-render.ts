@@ -707,7 +707,11 @@ export function renderRepoDetail(
 
   renderGraphFilter(
     filterContainer,
-    { epochStartMs: layout.epochStartMs, epochEndMs: layout.epochEndMs, initialFilterStartMs: filterStartMs, initialFilterEndMs: filterEndMs },
+    // Use the padded filterStartMs/filterEndMs, not the raw layout.epochStartMs/epochEndMs — for
+    // a single-commit repo those are equal, and using them here would give the filter its own
+    // zero-width epoch: Reset (and the brush's initial handle placement) would collapse back to
+    // a degenerate range instead of the ±1 day window the render itself already established.
+    { epochStartMs: filterStartMs, epochEndMs: filterEndMs, initialFilterStartMs: filterStartMs, initialFilterEndMs: filterEndMs },
     {
       onRangeChange: (newFilterStartMs, newFilterEndMs) => {
         filterStartMs = newFilterStartMs;
