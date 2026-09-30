@@ -776,6 +776,39 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // proof the window narrowed
     });
 
+    it("wheel-zoom holds an OFF-CENTER cursor position across REPEATED steps (a naive center-anchored zoom would drift)", () => {
+      // off sits at 20% of the full epoch (t=200min of 0..1000min), so the cursor lands at
+      // clientX=160 (20% of the 800px fallback width) — a center-anchored implementation would
+      // pass a single center-cursor test but drift "off" away from the cursor here.
+      const offCenterGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "off", message: "off", authorDate: "2026-01-01T03:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: offCenterGraph, originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const offBefore = container.querySelector('[data-hash="off"]') as SVGCircleElement;
+      const cxBefore = Number(offBefore.getAttribute("cx"));
+
+      for (let i = 0; i < 5; i++) {
+        const event = ctrlWheelEvent(-50);
+        Object.defineProperty(event, "clientX", { value: 160, configurable: true });
+        svg.dispatchEvent(event);
+      }
+
+      const offAfter = container.querySelector('[data-hash="off"]') as SVGCircleElement;
+      const cxAfter = Number(offAfter.getAttribute("cx"));
+      expect(cxAfter).toBeCloseTo(cxBefore, 0);
+    });
+
     it("wheel-zoom without ctrlKey is ignored (plain scroll still works)", () => {
       const container = document.createElement("div");
       renderRepoDetail(
