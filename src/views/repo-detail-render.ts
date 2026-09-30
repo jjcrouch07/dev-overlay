@@ -9,7 +9,7 @@ import {
 import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { renderGraphFilter } from "./graph-filter";
-import { formatRelativeTime, shortHash, truncate } from "../format";
+import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 
@@ -770,7 +770,7 @@ export function renderRepoDetail(
       metaText.setAttribute("x", String(commit.px));
       metaText.setAttribute("y", String(commit.py + NODE_RADIUS + 30));
       metaText.setAttribute("text-anchor", "middle");
-      metaText.textContent = `${formatRelativeTime(commit.authorDate, now)} · ${shortHash(commit.hash)}`;
+      metaText.textContent = `${formatCommitDate(commit.authorDate)} · ${shortHash(commit.hash)}`;
       svg.appendChild(metaText);
 
       const status = data.githubStatus?.[commit.hash];

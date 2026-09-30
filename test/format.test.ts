@@ -1,6 +1,6 @@
 // test/format.test.ts
 import { describe, it, expect } from "vitest";
-import { formatRelativeTime, shortHash, truncate } from "../src/format";
+import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../src/format";
 
 describe("formatRelativeTime", () => {
   const now = new Date("2026-01-10T12:00:00Z").getTime();
@@ -31,6 +31,20 @@ describe("formatRelativeTime", () => {
 
   it("returns empty string for an empty date", () => {
     expect(formatRelativeTime("", now)).toBe("");
+  });
+});
+
+describe("formatCommitDate", () => {
+  it("formats an ISO date as an absolute 'Mon D, YYYY' date, not relative time", () => {
+    expect(formatCommitDate("2026-01-10T12:00:00Z")).toBe("Jan 10, 2026");
+  });
+
+  it("formats a different month/day/year correctly", () => {
+    expect(formatCommitDate("2025-12-25T12:00:00Z")).toBe("Dec 25, 2025");
+  });
+
+  it("returns empty string for an empty date", () => {
+    expect(formatCommitDate("")).toBe("");
   });
 });
 

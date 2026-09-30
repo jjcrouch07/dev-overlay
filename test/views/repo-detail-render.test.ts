@@ -245,7 +245,7 @@ describe("renderRepoDetail", () => {
     expect(mergeEdge!.classList.contains("cd-lane-1")).toBe(true); // matches lane 1's legend color, not always the accent color
   });
 
-  it("labels each commit with a truncated message and relative time + short hash", () => {
+  it("labels each commit with a truncated message and an absolute date + short hash", () => {
     const container = document.createElement("div");
     renderRepoDetail(
       container,
@@ -263,7 +263,15 @@ describe("renderRepoDetail", () => {
     const metas = Array.from(container.querySelectorAll(".cd-node-meta"));
     expect(metas).toHaveLength(2);
     expect(metas[1].textContent).toContain("c2"); // short hash of the second commit
-    expect(metas[1].textContent).toContain("1d ago");
+    // An absolute date, not relative time ("1d ago") — easier to scan when comparing commits
+    // across different zoom levels instead of mentally converting "3mo ago" against "now".
+    // Computed via the same local-time getters the implementation uses, so this isn't sensitive
+    // to the test runner's own timezone offset from the fixture's UTC midnight timestamp.
+    const c2Date = new Date("2026-01-02T00:00:00Z");
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const expectedDate = `${monthNames[c2Date.getMonth()]} ${c2Date.getDate()}, ${c2Date.getFullYear()}`;
+    expect(metas[1].textContent).toContain(expectedDate);
+    expect(metas[1].textContent).not.toContain("ago");
   });
 
   it("truncates a long commit message in the label, but the tooltip shows the full text", () => {

@@ -18,6 +18,15 @@ export function formatRelativeTime(isoDate: string, now: number = Date.now()): s
   return `${Math.round(diffMs / YEAR)}y ago`;
 }
 
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatCommitDate(isoDate: string): string {
+  if (!isoDate) return "";
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${MONTH_NAMES[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
 export function shortHash(hash: string): string {
   return hash.slice(0, 7);
 }
