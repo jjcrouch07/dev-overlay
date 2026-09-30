@@ -1165,19 +1165,63 @@ describe("GitHub status on a capsule", () => {
   });
 });
 
-describe("empty filter range", () => {
-  it("shows an explanatory empty state instead of a blank SVG when the filter matches zero commits", () => {
-    // Task 9 wires the filter UI; this placeholder exercises the render-side guard's baseline —
-    // a normal render always has either nodes or (once Task 9 lands) an empty-state message.
+describe("date-range filter", () => {
+  function twoMonthGraph(): CommitGraph {
+    return {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        { hash: "jan", message: "jan", authorDate: "2026-01-15T00:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "mar", message: "mar", authorDate: "2026-03-15T00:00:00Z", lane: 0, x: 1, isMerge: false },
+      ],
+    };
+  }
+
+  it("typing a filter range that excludes all commits shows the empty state, not a blank SVG", () => {
     const container = document.createElement("div");
-    renderRepoDetail(container, data, {
-      onStartClaudeCode: () => {},
-      loadFileContent: async () => ({ isBinary: false, content: "" }),
-      highlight: (c) => c,
-    });
-    const hasNodesOrMessage =
-      container.querySelectorAll(".cd-node, .cd-capsule").length > 0 ||
-      container.querySelector(".cd-graph-empty-state") !== null;
-    expect(hasNodesOrMessage).toBe(true);
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
+    const endInput = container.querySelector(".cd-filter-date-end") as HTMLInputElement;
+    startInput.value = "2026-02-01";
+    startInput.dispatchEvent(new Event("change"));
+    endInput.value = "2026-02-15";
+    endInput.dispatchEvent(new Event("change"));
+    expect(container.querySelectorAll(".cd-node, .cd-capsule")).toHaveLength(0);
+    expect(container.querySelector(".cd-graph-empty-state")).not.toBeNull();
+    expect(container.querySelector(".cd-graph-empty-state")!.hidden).toBe(false);
+  });
+
+  it("Reset after an empty-matching filter brings commits back and hides the empty state", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
+    startInput.value = "2026-02-01";
+    startInput.dispatchEvent(new Event("change"));
+    (container.querySelector(".cd-filter-reset") as HTMLElement).click();
+    expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBeGreaterThan(0);
+    const emptyState = container.querySelector(".cd-graph-empty-state") as HTMLElement | null;
+    expect(emptyState === null || emptyState.hidden).toBe(true);
+  });
+
+  it("narrowing the filter auto-fits the visible range to the new bounds", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
+    startInput.value = "2026-03-01";
+    startInput.dispatchEvent(new Event("change"));
+    const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+    const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
+    expect(vb[0]).toBeGreaterThan(0); // no longer starts at the January commit
   });
 });

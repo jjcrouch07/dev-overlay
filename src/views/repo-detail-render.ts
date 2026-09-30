@@ -6,6 +6,7 @@ import {
   type LaidOutCommit,
 } from "../graph/layout-graph";
 import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
+import { renderGraphFilter } from "./graph-filter";
 import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
@@ -216,6 +217,9 @@ export function renderRepoDetail(
   zoomBar.append(zoomOutButton, zoomResetButton, zoomInButton);
   graphContainer.appendChild(zoomBar);
 
+  const filterContainer = document.createElement("div");
+  graphContainer.appendChild(filterContainer);
+
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
   const layout = layoutTimeline(data.graph);
@@ -417,6 +421,27 @@ export function renderRepoDetail(
     const containerWidth = currentContainerWidth();
     const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
     const pxPerMinute = rangeMinutes > 0 ? containerWidth / rangeMinutes : containerWidth;
+
+    const hasAnyCommitsInFilter = layout.commits.some(
+      (c) => Date.parse(c.authorDate) >= filterStartMs && Date.parse(c.authorDate) <= filterEndMs
+    );
+    if (!hasAnyCommitsInFilter && layout.commits.length > 0) {
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      svg.setAttribute("viewBox", "0 0 1 1");
+      svg.setAttribute("width", "1");
+      svg.setAttribute("height", "1");
+      let emptyState = graphContainer.querySelector(".cd-graph-empty-state") as HTMLElement | null;
+      if (!emptyState) {
+        emptyState = document.createElement("div");
+        emptyState.className = "cd-graph-empty-state";
+        graphContainer.appendChild(emptyState);
+      }
+      emptyState.textContent = "No commits in the selected date range.";
+      emptyState.hidden = false;
+      return;
+    }
+    const existingEmptyState = graphContainer.querySelector(".cd-graph-empty-state") as HTMLElement | null;
+    if (existingEmptyState) existingEmptyState.hidden = true;
 
     const minX = (visibleStartMs - layout.epochStartMs) / 60000;
     const maxX = (visibleEndMs - layout.epochStartMs) / 60000;
@@ -658,6 +683,18 @@ export function renderRepoDetail(
       svg.appendChild(tick);
     }
   }
+
+  renderGraphFilter(
+    filterContainer,
+    { epochStartMs: layout.epochStartMs, epochEndMs: layout.epochEndMs, initialFilterStartMs: filterStartMs, initialFilterEndMs: filterEndMs },
+    {
+      onRangeChange: (newFilterStartMs, newFilterEndMs) => {
+        filterStartMs = newFilterStartMs;
+        filterEndMs = newFilterEndMs;
+        setVisibleRange(filterStartMs, filterEndMs); // auto-fit per the brainstorming decision
+      },
+    }
+  );
 
   renderGraphContent();
 
