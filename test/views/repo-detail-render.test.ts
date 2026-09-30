@@ -1332,7 +1332,10 @@ describe("renderRepoDetail", () => {
       // px from the visible node it connects to, producing a long, dominant sweep across most of
       // the viewport instead of a short "continues off-screen" indicator — the stub's distance
       // must be short RELATIVE TO the on-screen endpoint it actually connects to, not just
-      // bounded in absolute terms.
+      // bounded in absolute terms. It's no longer a flat 36px regardless of lane gap, though (see
+      // the loop-prevention test below) — root (lane 0, y=110) and f1 (lane 1, y=40) are 70px
+      // apart, and the stub must reach at least that far to keep drawCurve's control points from
+      // crossing, so 70px here is the correct bounded distance, not the old fixed 36.
       const f1Node = container.querySelector('[data-hash="f1"]')!;
       // f1 is also the worktree tip here, so it renders as a <rect> diamond (no cx) rather
       // than a <circle> — derive its center either way.
@@ -1340,7 +1343,7 @@ describe("renderRepoDetail", () => {
         f1Node.getAttribute("cx") !== null
           ? Number(f1Node.getAttribute("cx"))
           : Number(f1Node.getAttribute("x")) + Number(f1Node.getAttribute("width")) / 2;
-      expect(Math.abs(startX - f1X)).toBeLessThan(60);
+      expect(Math.abs(startX - f1X)).toBeLessThan(100);
     });
 
     it("doesn't kink into a tight hook when an off-screen branch point's lane sits far away vertically", () => {
@@ -1380,6 +1383,46 @@ describe("renderRepoDetail", () => {
       // just the (here, tiny) horizontal one — otherwise the curve kinks into a hook.
       expect(reach).toBeGreaterThanOrEqual(dy / 2 - 1);
       void toX;
+    });
+
+    it("never draws a self-intersecting loop for an off-screen branch point (the common case, any lane gap)", () => {
+      // drawCurve's bezier control points are c1 = from + reach (toward `to`) and
+      // c2 = to - reach (back toward `from`). If reach exceeds half of the real horizontal gap
+      // between the endpoints, c1 ends up PAST c2 in the direction of travel — the curve
+      // overshoots forward, doubles back past its own start, then continues to the end. That's
+      // not a kink, it's a self-intersecting loop. The off-screen stub's horizontal distance is a
+      // fixed 36px (CURVE_STUB_LENGTH_PX) by design (to avoid a dominant sweep), which is already
+      // less than 2×MIN_CURVE_REACH_PX (48) — so BEFORE any lane-gap widening, and for literally
+      // every off-screen branch/merge curve regardless of lane gap, the control points already
+      // cross. This must never happen: the stub's own horizontal distance has to grow to stay
+      // ahead of whatever reach drawCurve computes for it.
+      const graph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: false, branchPointHash: "root", mergeCommitHash: null },
+          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "root", message: "root", authorDate: "2010-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
+      const branchEdge = container.querySelector(".cd-branch-edge")!;
+      const d = branchEdge.getAttribute("d") ?? "";
+      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+)/);
+      if (!match) throw new Error(`unexpected curve path: ${d}`);
+      const [, fromX, , c1x, , c2x] = match.map(Number);
+      // fromX -> f1's on-screen x is left-to-right (dx > 0 here), so a non-crossing curve must
+      // have c1x <= c2x. If the curve instead ran right-to-left, the inequality would flip —
+      // this fixture is constructed so the direction is known (root is chronologically first).
+      expect(c1x).toBeLessThanOrEqual(c2x);
+      void fromX;
     });
   });
 
