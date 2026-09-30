@@ -1201,7 +1201,7 @@ describe("date-range filter", () => {
       lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
       commits: [
         { hash: "jan", message: "jan", authorDate: "2026-01-15T00:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "mar", message: "mar", authorDate: "2026-03-15T00:00:00Z", lane: 0, x: 1, isMerge: false },
+        { hash: "mar", message: "mar", authorDate: "2026-03-15T18:00:00Z", lane: 0, x: 1, isMerge: false },
       ],
     };
   }
@@ -1279,5 +1279,20 @@ describe("date-range filter", () => {
     const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
     const endInput = container.querySelector(".cd-filter-date-end") as HTMLInputElement;
     expect(startInput.value).not.toBe(endInput.value); // filter range stays non-degenerate
+  });
+
+  it("picking an end date includes commits made on that day, not just before its midnight", () => {
+    // Date.parse("YYYY-MM-DD") gives UTC midnight at the START of that day — treating the
+    // picked end date as that exact instant excludes every commit actually made on it.
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const endInput = container.querySelector(".cd-filter-date-end") as HTMLInputElement;
+    endInput.value = "2026-03-15"; // the exact day the "mar" commit was made
+    endInput.dispatchEvent(new Event("change"));
+    expect(container.querySelector('[data-hash="mar"]')).not.toBeNull();
   });
 });

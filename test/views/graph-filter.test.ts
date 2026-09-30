@@ -43,7 +43,12 @@ describe("renderGraphFilter", () => {
     const endInput = container.querySelector(".cd-filter-date-end") as HTMLInputElement;
     endInput.value = "2026-01-20";
     endInput.dispatchEvent(new Event("change"));
-    expect(onRangeChange).toHaveBeenCalledWith(epochStartMs, Date.parse("2026-01-20T00:00:00.000Z"));
+    // Inclusive of the whole picked day — just before the next day's UTC midnight — so a
+    // commit made later on Jan 20 isn't silently excluded.
+    expect(onRangeChange).toHaveBeenCalledWith(
+      epochStartMs,
+      Date.parse("2026-01-20T00:00:00.000Z") + 24 * 60 * 60 * 1000 - 1
+    );
   });
 
   it("dragging the start handle updates the range and calls onRangeChange", () => {
