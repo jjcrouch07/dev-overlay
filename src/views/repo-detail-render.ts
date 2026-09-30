@@ -522,7 +522,7 @@ export function renderRepoDetail(
       label.setAttribute("y", String(capsule.py + 4));
       label.setAttribute("text-anchor", "middle");
       label.textContent = `${capsule.count} commits`;
-      rect.appendChild(label);
+      svg.appendChild(label);
     }
 
     if (originPoint) {

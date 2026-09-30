@@ -960,7 +960,7 @@ describe("session clustering + zoom expand", () => {
     const container = renderSession();
     const capsules = container.querySelectorAll(".cd-capsule");
     expect(capsules).toHaveLength(1);
-    expect(capsules[0].querySelector(".cd-capsule-label")?.textContent).toBe("3 commits");
+    expect(container.querySelector(".cd-capsule-label")?.textContent).toBe("3 commits");
     expect(container.querySelectorAll(".cd-node")).toHaveLength(0);
   });
 
