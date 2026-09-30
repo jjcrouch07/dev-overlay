@@ -91,6 +91,31 @@ describe("clusterVisible", () => {
     expect(nodes).toEqual([]);
   });
 
+  it("a run's count reflects its true full chain, not just the margin-windowed slice of it", () => {
+    // Five commits, 1 minute apart, all mutually mergeable at this pxPerMinute (gap*pxPerMinute
+    // < MIN_DOT_GAP_PX for every adjacent pair) — one continuous logical run. The visible window
+    // only strictly covers the first three members, with a margin just wide enough to reach a
+    // fourth — a naive "only chain within the margin-extended window" implementation truncates
+    // the run there and reports 4, undercounting the real 5-member chain (whose true center still
+    // falls inside the strict visible range).
+    const graph = graphWith([
+      { hash: "m0", authorDate: "2026-01-01T00:00:00Z", lane: 0 },
+      { hash: "m1", authorDate: "2026-01-01T00:01:00Z", lane: 0 },
+      { hash: "m2", authorDate: "2026-01-01T00:02:00Z", lane: 0 },
+      { hash: "m3", authorDate: "2026-01-01T00:03:00Z", lane: 0 },
+      { hash: "m4", authorDate: "2026-01-01T00:04:00Z", lane: 0 },
+    ]);
+    const layout = layoutTimeline(graph);
+    const pxPerMinute = 19; // 1min gap * 19 = 19px < MIN_DOT_GAP_PX(20) — every adjacent pair merges
+    const visibleStartMs = layout.epochStartMs;
+    const visibleEndMs = layout.epochStartMs + 2.5 * 60000; // strictly covers m0..m2 only
+    const nodes = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs);
+    expect(nodes).toHaveLength(1);
+    const bubble = nodes[0] as { kind: "bubble"; hashes: string[]; count: number };
+    expect(bubble.count).toBe(5);
+    expect(bubble.hashes).toEqual(["m0", "m1", "m2", "m3", "m4"]);
+  });
+
   it("clusters independently per lane — commits on different lanes never merge", () => {
     const graph = graphWith([
       { hash: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0 },

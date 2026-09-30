@@ -27,19 +27,16 @@ export function clusterVisible(
   visibleStartMs: number,
   visibleEndMs: number
 ): VisibleNode[] {
-  // A run merges when its screen gap is under MIN_DOT_GAP_PX — invert that threshold into an
-  // x-space margin so a commit just outside the strict visible window, but close enough to
-  // affect whether an on-screen commit clusters, is still considered when building runs.
-  const marginX = pxPerMinute > 0 ? (MIN_DOT_GAP_PX / pxPerMinute) * PX_PER_MINUTE_BASE : 0;
-  const visStartX = msToX(visibleStartMs, layout.epochStartMs) - marginX;
-  const visEndX = msToX(visibleEndMs, layout.epochStartMs) + marginX;
   const strictStartX = msToX(visibleStartMs, layout.epochStartMs);
   const strictEndX = msToX(visibleEndMs, layout.epochStartMs);
 
-  const candidates = layout.commits.filter((c) => c.x >= visStartX && c.x <= visEndX);
-
+  // Runs are built over every commit in a lane, not just ones within a margin of the visible
+  // window — a chain of mergeable gaps can legitimately extend further than any fixed margin
+  // (e.g. a long dense burst), and windowing candidates by margin truncates that chain, reporting
+  // a smaller "count" than the run actually holds and making it drift/change as you pan. Only the
+  // *output* (a dot's own x, or a bubble's mean x) is filtered to the strict visible range below.
   const byLane = new Map<number, LaidOutCommit[]>();
-  for (const commit of candidates) {
+  for (const commit of layout.commits) {
     if (!byLane.has(commit.lane)) byLane.set(commit.lane, []);
     byLane.get(commit.lane)!.push(commit);
   }
