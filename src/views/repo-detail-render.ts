@@ -1,6 +1,7 @@
 import { layoutGraph, type LaidOutCommit, type LaidOutCapsule } from "../graph/layout-graph";
 import {
   blendLayout,
+  findZoomForCapsule,
   ZOOM_MIN,
   ZOOM_MAX,
   type BlendResult,
@@ -260,11 +261,19 @@ export function renderRepoDetail(
     applyZoom();
   });
 
+  function forceExpand(hash: string): void {
+    const capsule = currentBlend().capsules.find((c) => c.hashes.includes(hash) && !c.showDots);
+    if (!capsule) return; // already visible as a dot, or not in any capsule
+    zoom = Math.min(ZOOM_MAX, findZoomForCapsule(layout, capsule.hashes, zoom));
+    renderGraphContent();
+  }
+
   // Scrolls the graph so the given commit is centered, and flashes an
   // expanding ring at it. Used both by an immediate worktree-row click and
   // by data.scrollToHash on a fresh render (a worktree switch tears the
   // previous render's DOM down before the click's own scroll would land).
   function jumpToCommitHash(hash: string): void {
+    forceExpand(hash);
     const target = currentBlend().commits.find((n) => n.hash === hash);
     if (!target) return;
     const targetScrollLeft = (target.px - layout.expanded.viewBox.minX) * zoom - graphContainer.clientWidth / 2;

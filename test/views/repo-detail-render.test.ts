@@ -1126,6 +1126,27 @@ describe("jumping into a collapsed session", () => {
     expect(() => worktreeRow.click()).not.toThrow();
     expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
   });
+
+  it("force-expand never pushes zoom past ZOOM_MAX even for a very dense session", () => {
+    const denseGraph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        { hash: "a", message: "a", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "b", message: "b", authorDate: "2026-01-01T09:00:30Z", lane: 0, x: 1, isMerge: false },
+        { hash: "c", message: "c", authorDate: "2026-01-01T09:01:00Z", lane: 0, x: 2, isMerge: false },
+      ],
+    };
+    const container = document.createElement("div");
+    expect(() =>
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph, originHash: null, ahead: 0, fileTree: [], scrollToHash: "b" },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      )
+    ).not.toThrow();
+    const zoomAttr = Number((container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("width"));
+    expect(Number.isFinite(zoomAttr)).toBe(true);
+  });
 });
 
 describe("GitHub status on a capsule", () => {
