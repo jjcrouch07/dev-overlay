@@ -1069,6 +1069,47 @@ describe("renderRepoDetail", () => {
     });
   });
 
+  describe("branch/merge curve smoothness", () => {
+    function curveControlPoints(
+      path: Element
+    ): { start: { x: number; y: number }; c1: { x: number; y: number }; c2: { x: number; y: number }; end: { x: number; y: number } } {
+      const d = path.getAttribute("d") ?? "";
+      const num = "(-?[\\d.]+)";
+      const match = d.match(new RegExp(`^M ${num} ${num} C ${num} ${num}, ${num} ${num}, ${num} ${num}$`));
+      if (!match) throw new Error(`unexpected curve path: ${d}`);
+      const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = match.slice(1).map(Number);
+      return { start: { x: x0, y: y0 }, c1: { x: c1x, y: c1y }, c2: { x: c2x, y: c2y }, end: { x: x1, y: y1 } };
+    }
+
+    it("keeps a minimum horizontal reach on the curve's control points, even when the branch point and the branch's first commit are chronologically close", () => {
+      // A wide epoch (a far anchor commit) makes a 30-second real gap map to a near-zero screen
+      // distance at full-history zoom, while the lanes are still ~70px apart vertically. A curve
+      // whose control points sit at the exact horizontal midpoint of two endpoints that are
+      // almost the same x collapses toward a sharp near-vertical kink instead of a smooth S.
+      const graph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "anchor", message: "anchor", authorDate: "2020-01-01T00:00:00Z", lane: 0, x: -1, isMerge: false },
+          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:30Z", lane: 1, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      const branchEdge = container.querySelector(".cd-branch-edge")!;
+      const { start, c1 } = curveControlPoints(branchEdge);
+      const MIN_REACH_PX = 15; // generous lower bound under the implementation's own floor
+      expect(Math.abs(c1.x - start.x)).toBeGreaterThanOrEqual(MIN_REACH_PX);
+    });
+  });
+
   describe("merge commit marker", () => {
     it("marks a merge commit's node distinctly from a regular commit", () => {
       const mergeGraph: CommitGraph = {

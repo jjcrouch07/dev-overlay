@@ -419,16 +419,26 @@ export function renderRepoDetail(
   // curved connector for edges that cross lanes (branch-off, merge-back) —
   // a straight line reads fine within a lane, but jars when it also jumps
   // vertically, so those get an S-curve instead
+  // A minimum horizontal reach for each control point, so a curve whose endpoints are close
+  // together in time (but on different lanes, so still far apart vertically) doesn't collapse
+  // toward a sharp near-vertical kink — a branch made seconds after its branch point is a normal,
+  // real case once position is purely time-based, not an edge case to leave looking broken.
+  const MIN_CURVE_REACH_PX = 24;
+
   function drawCurve(
     from: { px: number; py: number },
     to: { px: number; py: number },
     className: string
   ): void {
     const path = document.createElementNS(SVG_NS, "path");
-    const midX = (from.px + to.px) / 2;
+    const dx = to.px - from.px;
+    const reach = Math.max(MIN_CURVE_REACH_PX, Math.abs(dx) / 2);
+    const direction = dx >= 0 ? 1 : -1;
+    const c1x = from.px + direction * reach;
+    const c2x = to.px - direction * reach;
     path.setAttribute(
       "d",
-      `M ${from.px} ${from.py} C ${midX} ${from.py}, ${midX} ${to.py}, ${to.px} ${to.py}`
+      `M ${from.px} ${from.py} C ${c1x} ${from.py}, ${c2x} ${to.py}, ${to.px} ${to.py}`
     );
     path.setAttribute("class", className);
     svg.appendChild(path);
