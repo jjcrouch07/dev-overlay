@@ -432,7 +432,12 @@ export function renderRepoDetail(
   ): void {
     const path = document.createElementNS(SVG_NS, "path");
     const dx = to.px - from.px;
-    const reach = Math.max(MIN_CURVE_REACH_PX, Math.abs(dx) / 2);
+    const dy = to.py - from.py;
+    // Reach must scale with the vertical gap too, not just the horizontal one — an off-screen
+    // branch-point stub deliberately keeps dx tiny (CURVE_STUB_LENGTH_PX) to avoid a dominant
+    // sweep, but its real lane can still sit well away in y. Sizing reach from dx alone squeezes
+    // that vertical gap into a narrow S and kinks it into a tight hook.
+    const reach = Math.max(MIN_CURVE_REACH_PX, Math.abs(dx) / 2, Math.abs(dy) / 2);
     const direction = dx >= 0 ? 1 : -1;
     const c1x = from.px + direction * reach;
     const c2x = to.px - direction * reach;
