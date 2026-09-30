@@ -542,6 +542,22 @@ export function renderRepoDetail(
       label.setAttribute("text-anchor", "middle");
       label.textContent = tick.label;
       svg.appendChild(label);
+
+      // A gridline spans the full graph height, but its only label used to live down in the
+      // ruler band — scroll (or pan a tall graph) away from the ruler and a major gridline reads
+      // as an unexplained bare vertical line. Mirroring the label near the top too (same pattern
+      // as the "now"/"Start" indicators below) keeps it self-explanatory regardless of scroll
+      // position. Minor ticks are left alone — repeating all of them here would clutter the top
+      // of the graph without adding much (they're already spaced closely together).
+      if (tick.major) {
+        const topLabel = document.createElementNS(SVG_NS, "text");
+        topLabel.setAttribute("class", "cd-grid-label-top");
+        topLabel.setAttribute("x", String(tickX));
+        topLabel.setAttribute("y", String(minY + 10));
+        topLabel.setAttribute("text-anchor", "middle");
+        topLabel.textContent = tick.label;
+        svg.appendChild(topLabel);
+      }
     }
 
     // "now" — highlights the current moment when it's within the visible window, so it's always

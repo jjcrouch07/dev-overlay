@@ -360,6 +360,11 @@
   fill: var(--text-normal);
   font-weight: 600;
 }
+.cd-grid-label-top {
+  fill: var(--text-faint);
+  font-family: var(--font-monospace);
+  font-size: 9px;
+}
 .cd-now-line {
   stroke: var(--text-error);
   stroke-width: 1.5;

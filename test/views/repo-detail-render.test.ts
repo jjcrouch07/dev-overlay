@@ -1031,6 +1031,32 @@ describe("renderRepoDetail", () => {
       expect(lastGridLineIndex).toBeLessThan(firstContentIndex);
     });
 
+    it("repeats each major gridline's tick label near the top of the graph, not only in the bottom ruler", () => {
+      // A gridline spans the full graph height, but its only label used to live in the ruler
+      // band at the very bottom — scroll away from the ruler (a tall graph, a short pane) and
+      // you see a bare, unexplained vertical line. Mirroring the major tick's label near the top
+      // (same pattern as the "now"/"Start" indicators) keeps every gridline self-explanatory
+      // regardless of scroll position.
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const topLabels = container.querySelectorAll(".cd-grid-label-top");
+      const majorGridLines = container.querySelectorAll(".cd-grid-line-major");
+      expect(topLabels.length).toBe(majorGridLines.length);
+      expect(topLabels.length).toBeGreaterThan(0);
+
+      const nodeYs = Array.from(container.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy")));
+      const topLabelY = Number(topLabels[0].getAttribute("y"));
+      expect(topLabelY).toBeLessThan(Math.min(...nodeYs)); // sits above the graph content, near minY
+
+      const firstMajorX = majorGridLines[0].getAttribute("x1");
+      expect(topLabels[0].getAttribute("x")).toBe(firstMajorX); // aligned with its own gridline
+      expect(topLabels[0].textContent!.length).toBeGreaterThan(0);
+    });
+
     it("shows a 'now' indicator when the current moment is within the visible range", () => {
       const container = document.createElement("div");
       const nowMs = Date.parse("2026-01-01T12:00:00Z");
