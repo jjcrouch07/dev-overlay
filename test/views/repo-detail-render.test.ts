@@ -516,6 +516,40 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector(".cd-node-jump-flash")).not.toBeNull();
     });
 
+    it("honors data.scrollToHash to scroll/flash a commit on a fresh render, surviving the full re-render a worktree switch causes", () => {
+      // Simulates the real flow: clicking a worktree row changes
+      // selectedWorktreePath, which repo-detail-view.ts's refresh() detects
+      // as a key change and re-renders from scratch — any scroll position
+      // set by a click handler on the *previous* render's DOM is gone by
+      // then. The render must be able to apply the scroll/flash itself,
+      // driven by data, not by a click handler that's about to be torn down.
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, worktrees, selectedWorktreePath: "/repo" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree: () => {},
+        }
+      );
+      // second render — the "post worktree-switch" re-render, a fresh DOM
+      renderRepoDetail(
+        container,
+        { ...data, worktrees, selectedWorktreePath: "/repo/.claude/worktrees/feat-x", scrollToHash: "c2" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree: () => {},
+        }
+      );
+      const graphContainer = container.querySelector(".cd-graph") as HTMLElement;
+      expect(graphContainer.scrollLeft).toBeGreaterThan(0);
+      expect(container.querySelector(".cd-node-jump-flash")).not.toBeNull();
+    });
+
     it("clicking a worktree row whose tip commit isn't in the visible graph does not throw or scroll", () => {
       const offGraphWorktrees: WorktreeInfo[] = [
         { path: "/repo/wt", branch: "elsewhere", isMain: false, lastCommitHash: "not-in-graph", lastCommitMessage: "", lastCommitDate: "" },
@@ -848,6 +882,12 @@ describe("repoDetailRenderKey", () => {
   it("produces the same key for identical data regardless of the 'now' field (a poll tick with no real change must not force a re-render)", () => {
     const keyA = repoDetailRenderKey({ ...data, now: 1000 });
     const keyB = repoDetailRenderKey({ ...data, now: 2000 });
+    expect(keyA).toBe(keyB);
+  });
+
+  it("produces the same key regardless of scrollToHash (a one-shot render instruction, not diffable state)", () => {
+    const keyA = repoDetailRenderKey({ ...data, scrollToHash: "c1" });
+    const keyB = repoDetailRenderKey({ ...data, scrollToHash: "c2" });
     expect(keyA).toBe(keyB);
   });
 

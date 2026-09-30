@@ -24,6 +24,16 @@ export interface RepoDetailData {
   selectedWorktreePath?: string;
   githubStatus?: GithubStatusMap;
   githubSyncStatus?: GithubSyncStatus;
+  /**
+   * One-shot instruction: scroll to and flash this commit hash on this
+   * render. Set by the caller right after a worktree-switch click, which
+   * causes a full re-render (selectedWorktreePath changed) that would
+   * otherwise wipe out any scroll position a click handler set on the
+   * previous render's now-destroyed DOM. Deliberately excluded from
+   * repoDetailRenderKey — it's an action for this render, not state to
+   * diff on.
+   */
+  scrollToHash?: string;
 }
 
 /**
@@ -229,6 +239,25 @@ export function renderRepoDetail(
     zoom = 1;
     applyZoom();
   });
+
+  // Scrolls the graph so the given commit is centered, and flashes an
+  // expanding ring at it. Used both by an immediate worktree-row click and
+  // by data.scrollToHash on a fresh render (a worktree switch tears the
+  // previous render's DOM down before the click's own scroll would land).
+  function jumpToCommitHash(hash: string): void {
+    const target = laidOut.find((c) => c.hash === hash);
+    if (!target) return;
+    const targetScrollLeft = (target.px - minX) * zoom - graphContainer.clientWidth / 2;
+    graphContainer.scrollLeft = Math.max(0, targetScrollLeft);
+
+    const flash = document.createElementNS(SVG_NS, "circle");
+    flash.setAttribute("cx", String(target.px));
+    flash.setAttribute("cy", String(target.py));
+    flash.setAttribute("r", String(NODE_RADIUS));
+    flash.setAttribute("class", "cd-node-jump-flash");
+    flash.addEventListener("animationend", () => flash.remove());
+    svg.appendChild(flash);
+  }
 
   // Trackpad pinch reaches the page as a `wheel` event with ctrlKey set
   // (the Chromium/Electron convention this desktop app runs on) — negative
@@ -442,18 +471,7 @@ export function renderRepoDetail(
       row.textContent = branchLabel;
       row.addEventListener("click", () => {
         callbacks.onSelectWorktree?.(wt.path);
-        const target = wt.lastCommitHash ? laidOut.find((c) => c.hash === wt.lastCommitHash) : undefined;
-        if (!target) return;
-        const targetScrollLeft = (target.px - minX) * zoom - graphContainer.clientWidth / 2;
-        graphContainer.scrollLeft = Math.max(0, targetScrollLeft);
-
-        const flash = document.createElementNS(SVG_NS, "circle");
-        flash.setAttribute("cx", String(target.px));
-        flash.setAttribute("cy", String(target.py));
-        flash.setAttribute("r", String(NODE_RADIUS));
-        flash.setAttribute("class", "cd-node-jump-flash");
-        flash.addEventListener("animationend", () => flash.remove());
-        svg.appendChild(flash);
+        if (wt.lastCommitHash) jumpToCommitHash(wt.lastCommitHash);
       });
       worktreePanel.appendChild(row);
     }
@@ -546,4 +564,6 @@ export function renderRepoDetail(
   layout.appendChild(treePanel);
   layout.appendChild(contentPanel);
   container.appendChild(layout);
+
+  if (data.scrollToHash) jumpToCommitHash(data.scrollToHash);
 }

@@ -49,6 +49,13 @@ export class RepoDetailView extends ItemView {
   private timer: number | null = null;
   private lastRenderedKey: string | null = null;
   private lastLocalData: Omit<RepoDetailData, "githubStatus" | "githubSyncStatus"> | null = null;
+  // Set right after a worktree-row click, consumed by the very next
+  // refresh()'s render calls, then cleared — a worktree switch changes
+  // selectedWorktreePath, which is part of repoDetailRenderKey, so it
+  // forces a full re-render that would otherwise wipe out any scroll
+  // position the click handler set on the previous render's now-destroyed
+  // DOM. One-shot: never carried into a later, unrelated re-render.
+  private pendingScrollToHash: string | undefined;
 
   constructor(leaf: WorkspaceLeaf, githubToken: string) {
     super(leaf);
@@ -148,7 +155,9 @@ export class RepoDetailView extends ItemView {
           ...this.lastLocalData,
           githubStatus: this.githubStatus,
           githubSyncStatus: this.githubSyncStatus,
+          scrollToHash: this.pendingScrollToHash,
         });
+        this.pendingScrollToHash = undefined;
         return;
       }
 
@@ -182,7 +191,9 @@ export class RepoDetailView extends ItemView {
         ...this.lastLocalData,
         githubStatus: this.githubStatus,
         githubSyncStatus: this.githubSyncStatus,
+        scrollToHash: this.pendingScrollToHash,
       });
+      this.pendingScrollToHash = undefined;
 
       void this.refreshGithubStatus(graph);
     } catch (err) {
@@ -246,6 +257,7 @@ export class RepoDetailView extends ItemView {
       },
       onSelectWorktree: (path: string) => {
         this.selectedWorktreePath = path;
+        this.pendingScrollToHash = this.lastLocalData?.worktrees?.find((wt) => wt.path === path)?.lastCommitHash;
         void this.refresh();
       },
     };
