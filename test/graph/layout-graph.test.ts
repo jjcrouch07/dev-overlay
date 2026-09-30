@@ -332,7 +332,7 @@ describe("layoutGraph", () => {
     it("pushes a capsule merge target right to clear the merging lane's exit (exitPx - unitWidth path)", () => {
       // Distinct from "places a plain merge commit no further left..." above: there the merge
       // TARGET is a plain commit. Here the target is itself a capsule (a session), which exercises
-      // the fix's `px = max(candidate, exitPx - unitWidth)` branch with unitWidth = CAPSULE_WIDTH_PX,
+      // the fix's `px = max(candidate, exitPx - unitWidth)` branch with unitWidth = BUBBLE_RADIUS_PX * 2,
       // and the push is genuinely non-zero (not a no-op): without it the target capsule would land
       // at its span's base px (0), left of where the merging lane's own exit requires it.
       //
