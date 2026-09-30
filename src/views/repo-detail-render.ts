@@ -673,6 +673,19 @@ export function renderRepoDetail(
       }
     }
 
+    // A curve toward an off-screen endpoint uses a short stub relative to the on-screen anchor it
+    // actually connects to, not the (bounded, but still possibly distant) clamped real position —
+    // otherwise the curve's control points, which scale with the endpoint distance, produce a
+    // long sweep dominating the viewport instead of a compact "continues off-screen" indicator.
+    const CURVE_STUB_LENGTH_PX = 36;
+    function curveEndpointFor(hash: string, anchor: { px: number; py: number }): { px: number; py: number } | undefined {
+      const resolved = resolveAnyPoint(hash);
+      if (!resolved) return undefined;
+      if (pointsByHash.has(hash)) return resolved; // on-screen — use its real point as-is
+      const direction = resolved.px < anchor.px ? -1 : 1;
+      return { px: anchor.px + direction * CURVE_STUB_LENGTH_PX, py: resolved.py };
+    }
+
     // branch-off and merge-back edges connecting a lane to its parent lane
     for (const lane of data.graph.lanes) {
       if (lane.index === 0) continue;
@@ -682,11 +695,11 @@ export function renderRepoDetail(
       const last = laneItems[laneItems.length - 1];
 
       if (lane.branchPointHash) {
-        const branchPoint = resolveAnyPoint(lane.branchPointHash);
+        const branchPoint = curveEndpointFor(lane.branchPointHash, first);
         if (branchPoint) drawCurve(branchPoint, { px: first.px, py: first.py }, `cd-branch-edge cd-lane-${lane.index}`);
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const mergeCommit = resolveAnyPoint(lane.mergeCommitHash);
+        const mergeCommit = curveEndpointFor(lane.mergeCommitHash, last);
         if (mergeCommit) drawCurve({ px: last.px, py: last.py }, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
       }
     }

@@ -1201,9 +1201,19 @@ describe("renderRepoDetail", () => {
       const match = d.match(/^M (-?[\d.]+) /);
       if (!match) throw new Error(`unexpected curve path: ${d}`);
       const startX = Number(match[1]);
-      // Unclamped, this would be on the order of hundreds of thousands to millions of px (16
-      // years at typical pxPerMinute). A bounded stub stays within a few hundred px of the edge.
-      expect(Math.abs(startX)).toBeLessThan(2000);
+      // A stub that merely clamps to "somewhere past the viewport edge" can still be hundreds of
+      // px from the visible node it connects to, producing a long, dominant sweep across most of
+      // the viewport instead of a short "continues off-screen" indicator — the stub's distance
+      // must be short RELATIVE TO the on-screen endpoint it actually connects to, not just
+      // bounded in absolute terms.
+      const f1Node = container.querySelector('[data-hash="f1"]')!;
+      // f1 is also the worktree tip here, so it renders as a <rect> diamond (no cx) rather
+      // than a <circle> — derive its center either way.
+      const f1X =
+        f1Node.getAttribute("cx") !== null
+          ? Number(f1Node.getAttribute("cx"))
+          : Number(f1Node.getAttribute("x")) + Number(f1Node.getAttribute("width")) / 2;
+      expect(Math.abs(startX - f1X)).toBeLessThan(60);
     });
   });
 
