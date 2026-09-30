@@ -287,11 +287,11 @@ export function renderRepoDetail(
 
     if (lane.branchPointHash) {
       const branchPoint = laidOut.find((c) => c.hash === lane.branchPointHash);
-      if (branchPoint) drawCurve(branchPoint, first, "cd-branch-edge");
+      if (branchPoint) drawCurve(branchPoint, first, `cd-branch-edge cd-lane-${lane.index}`);
     }
     if (lane.merged && lane.mergeCommitHash) {
       const mergeCommit = laidOut.find((c) => c.hash === lane.mergeCommitHash);
-      if (mergeCommit) drawCurve(last, mergeCommit, "cd-merge-edge");
+      if (mergeCommit) drawCurve(last, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
     }
   }
 

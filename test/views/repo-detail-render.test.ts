@@ -218,6 +218,7 @@ describe("renderRepoDetail", () => {
     const branchEdge = container.querySelector(".cd-branch-edge");
     expect(branchEdge).not.toBeNull();
     expect(branchEdge!.tagName.toLowerCase()).toBe("path"); // curved, not a straight line
+    expect(branchEdge!.classList.contains("cd-lane-1")).toBe(true); // matches lane 1's legend color, not always the accent color
   });
 
   it("draws a merge-back edge as a curved path too", () => {
@@ -241,6 +242,7 @@ describe("renderRepoDetail", () => {
     const mergeEdge = container.querySelector(".cd-merge-edge");
     expect(mergeEdge).not.toBeNull();
     expect(mergeEdge!.tagName.toLowerCase()).toBe("path");
+    expect(mergeEdge!.classList.contains("cd-lane-1")).toBe(true); // matches lane 1's legend color, not always the accent color
   });
 
   it("labels each commit with a truncated message and relative time + short hash", () => {
