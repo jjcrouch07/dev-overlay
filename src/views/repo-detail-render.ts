@@ -562,12 +562,23 @@ export function renderRepoDetail(
     // only covers what clusterVisible decided to actually render) — an edge whose target has
     // panned out of view should still point toward its real position and get clipped by the SVG's
     // own viewBox, not vanish outright.
+    // An off-screen commit's real position can be arbitrarily far away (years, at typical zoom) —
+    // clamping keeps the stub a bounded distance past the viewport edge instead of the literal
+    // real gap. A curve whose control points scale proportionally to the real distance is mostly
+    // a flat near-horizontal line for its entire visible portion, since the S-curve's actual bend
+    // happens far off-canvas; clamping keeps every off-screen stub a compact, natural-looking arc.
+    const OFFSCREEN_STUB_MARGIN_PX = 60;
     function resolveAnyPoint(hash: string): { px: number; py: number } | undefined {
       const visible = pointsByHash.get(hash);
       if (visible) return visible;
       const commit = layoutCommitsByHash.get(hash);
       if (!commit) return undefined;
-      return { px: screenXFromLayoutX(commit.x), py: commit.y };
+      const realPx = screenXFromLayoutX(commit.x);
+      const clampedPx = Math.min(
+        Math.max(realPx, -OFFSCREEN_STUB_MARGIN_PX),
+        containerWidth + OFFSCREEN_STUB_MARGIN_PX
+      );
+      return { px: clampedPx, py: commit.y };
     }
 
     const visibleCommitNodes: (GraphCommit & { px: number; py: number })[] = [];

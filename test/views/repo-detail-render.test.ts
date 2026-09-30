@@ -1172,6 +1172,39 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector('[data-hash="root"]')).toBeNull(); // off-screen, 5 months away
       expect(container.querySelector(".cd-branch-edge")).not.toBeNull();
     });
+
+    it("bounds how far off-screen a curve reaches toward, instead of scaling with the real distance", () => {
+      // A branch point YEARS before its on-screen branch commit has a real position millions of
+      // screen-px off to the left at any reasonable zoom. A curve whose control points scale
+      // proportionally to that real distance is mostly a flat near-horizontal line for its
+      // entire visible portion (the S-curve's actual bend happens far off-canvas) — the stub
+      // must be clamped to a bounded distance past the viewport edge, not the literal real gap.
+      const graph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "root", message: "root", authorDate: "2010-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
+      const branchEdge = container.querySelector(".cd-branch-edge")!;
+      const d = branchEdge.getAttribute("d") ?? "";
+      const match = d.match(/^M (-?[\d.]+) /);
+      if (!match) throw new Error(`unexpected curve path: ${d}`);
+      const startX = Number(match[1]);
+      // Unclamped, this would be on the order of hundreds of thousands to millions of px (16
+      // years at typical pxPerMinute). A bounded stub stays within a few hundred px of the edge.
+      expect(Math.abs(startX)).toBeLessThan(2000);
+    });
   });
 
   describe("merge commit marker", () => {
