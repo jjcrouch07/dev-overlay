@@ -1,10 +1,12 @@
+import { layoutGraph, type LaidOutCommit, type LaidOutCapsule } from "../graph/layout-graph";
 import {
-  layoutGraph,
-  ZOOM_EXPAND_THRESHOLD,
-  type LaidOutCommit,
-  type LaidOutCapsule,
-  type GraphLayout,
-} from "../graph/layout-graph";
+  blendLayout,
+  ZOOM_MIN,
+  ZOOM_MAX,
+  type BlendResult,
+  type BlendedCommit,
+  type BlendedCapsule,
+} from "../graph/blend-layout";
 import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
@@ -220,36 +222,28 @@ export function renderRepoDetail(
   const layout = layoutGraph(data.graph);
 
   const NODE_RADIUS = 6;
-  const CAPSULE_HEIGHT = 28;
+  const BUBBLE_RADIUS = 14; // matches BUBBLE_RADIUS_PX in layout-graph.ts — render-side constant, not imported to keep this file decoupled from the layout algorithm's internals
   const ZOOM_STEP = 0.2;
-  const ZOOM_MIN = 0.4;
-  const ZOOM_MAX = 3;
   let zoom = 1;
-  let usingExpanded = zoom >= ZOOM_EXPAND_THRESHOLD;
+  let capsuleShowDotsState = new Map<string, boolean>();
 
-  function activeLayout(): GraphLayout {
-    return usingExpanded ? layout.expanded : layout.collapsed;
+  function currentBlend(): BlendResult {
+    return blendLayout(layout, zoom, capsuleShowDotsState);
   }
 
   function setSvgSize(): void {
-    const vb = activeLayout().viewBox;
+    // The viewBox tracks the expanded layout's extent — the widest the graph can ever be —
+    // so blended positions (which range between collapsed and expanded) never exceed it.
+    const vb = layout.expanded.viewBox;
     svg.setAttribute("viewBox", `${vb.minX} ${vb.minY} ${vb.width} ${vb.height}`);
     svg.setAttribute("width", String(vb.width * zoom));
     svg.setAttribute("height", String(vb.height * zoom));
   }
 
   function applyZoom(): void {
-    const wasExpanded = usingExpanded;
-    usingExpanded = zoom >= ZOOM_EXPAND_THRESHOLD;
-    if (usingExpanded !== wasExpanded) {
-      renderGraphContent();
-    } else {
-      setSvgSize();
-    }
+    renderGraphContent();
   }
-  // Rounds to avoid binary floating-point drift (e.g. 1 + 0.2*5 landing on
-  // 1.9999999999999998 instead of exactly 2) so repeated zoom steps land
-  // exactly on ZOOM_EXPAND_THRESHOLD instead of narrowly missing it.
+  // Rounds to avoid binary floating-point drift on repeated zoom steps.
   function roundZoom(z: number): number {
     return Math.round(z * 100) / 100;
   }
@@ -266,29 +260,14 @@ export function renderRepoDetail(
     applyZoom();
   });
 
-  function forceExpand(): void {
-    if (usingExpanded) return;
-    zoom = Math.max(zoom, ZOOM_EXPAND_THRESHOLD);
-    usingExpanded = true;
-    renderGraphContent();
-  }
-
   // Scrolls the graph so the given commit is centered, and flashes an
   // expanding ring at it. Used both by an immediate worktree-row click and
   // by data.scrollToHash on a fresh render (a worktree switch tears the
   // previous render's DOM down before the click's own scroll would land).
   function jumpToCommitHash(hash: string): void {
-    if (!usingExpanded) {
-      const capsule = layout.collapsed.nodes.find(
-        (n): n is LaidOutCapsule => n.kind === "capsule" && n.hashes.includes(hash)
-      );
-      if (capsule) forceExpand();
-    }
-    const target = activeLayout().nodes.find(
-      (n): n is LaidOutCommit => n.kind === "commit" && n.hash === hash
-    );
+    const target = currentBlend().commits.find((n) => n.hash === hash);
     if (!target) return;
-    const targetScrollLeft = (target.px - activeLayout().viewBox.minX) * zoom - graphContainer.clientWidth / 2;
+    const targetScrollLeft = (target.px - layout.expanded.viewBox.minX) * zoom - graphContainer.clientWidth / 2;
     graphContainer.scrollLeft = Math.max(0, targetScrollLeft);
 
     const flash = document.createElementNS(SVG_NS, "circle");
@@ -348,40 +327,16 @@ export function renderRepoDetail(
     svg.appendChild(path);
   }
 
-  function capsuleContaining(hash: string, capsules: LaidOutCapsule[]): LaidOutCapsule | undefined {
-    return capsules.find((c) => c.hashes.includes(hash));
-  }
-
-  // Resolves a commit hash to a drawable point for an edge endpoint. `edge` picks which side of
-  // a capsule to use when the hash is hidden inside one: "right" for a point flow exits from
-  // (already happened — a branch point, a branch's own last commit), "left" for a point flow
-  // enters (a branch's first commit, a merge target). Ignored for a plain commit node.
-  //
-  // `otherPx` is the curve's opposite endpoint, when there is one. The layout aligns units that
-  // overlap in time to the same x-span, so the other endpoint can sit *inside* this capsule's
-  // span (e.g. a feature branch that lived entirely within a trunk session). There the
-  // preferred edge would draw the curve backward, so it flips to the capsule's other edge: a
-  // source exits from its left edge when the target isn't past its right edge, and a target is
-  // entered at its right edge when the source isn't strictly before its left edge.
-  function resolveEdgePoint(
+  function resolvePoint(
     hash: string,
-    commitsByHash: Map<string, LaidOutCommit>,
-    capsules: LaidOutCapsule[],
-    edge: "left" | "right",
-    otherPx?: number
+    commitsByHash: Map<string, BlendedCommit>,
+    capsulesByMemberHash: Map<string, BlendedCapsule>
   ): { px: number; py: number } | undefined {
     const commit = commitsByHash.get(hash);
     if (commit) return { px: commit.px, py: commit.py };
-    const capsule = capsuleContaining(hash, capsules);
+    const capsule = capsulesByMemberHash.get(hash);
     if (!capsule) return undefined;
-    const left = capsule.px;
-    const right = capsule.px + capsule.width;
-    let px = edge === "left" ? left : right;
-    if (otherPx !== undefined) {
-      if (edge === "right" && otherPx < right) px = left;
-      if (edge === "left" && otherPx >= left) px = right;
-    }
-    return { px, py: capsule.py };
+    return { px: capsule.centerPx, py: capsule.centerPy };
   }
 
   function renderGraphContent(): void {
@@ -405,10 +360,32 @@ export function renderRepoDetail(
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
-    const { nodes } = activeLayout();
-    const commitNodes = nodes.filter((n): n is LaidOutCommit => n.kind === "commit");
-    const capsuleNodes = nodes.filter((n): n is LaidOutCapsule => n.kind === "capsule");
-    const commitsByHash = new Map(commitNodes.map((c) => [c.hash, c]));
+    const blendResult = currentBlend();
+    capsuleShowDotsState = new Map(blendResult.capsules.map((c) => [c.hashes.join(","), c.showDots]));
+
+    const graphCommitsByHash = new Map(data.graph.commits.map((c) => [c.hash, c]));
+    const blendedByHash = new Map(blendResult.commits.map((c) => [c.hash, c]));
+
+    // A commit renders as its own node if it isn't a session member at all, or if it is and
+    // its capsule is currently showing dots.
+    const memberOfCapsule = new Map<string, BlendedCapsule>();
+    for (const capsule of blendResult.capsules) {
+      if (!capsule.showDots) for (const h of capsule.hashes) memberOfCapsule.set(h, capsule);
+    }
+    const visibleCommitNodes: (LaidOutCommit & { px: number; py: number })[] = [];
+    for (const [hash, blended] of blendedByHash) {
+      if (memberOfCapsule.has(hash)) continue;
+      const raw = graphCommitsByHash.get(hash);
+      if (!raw) continue;
+      visibleCommitNodes.push({ ...raw, kind: "commit", px: blended.px, py: blended.py });
+    }
+    const visibleCapsules = blendResult.capsules.filter((c) => !c.showDots);
+
+    const commitsByHash = new Map(visibleCommitNodes.map((c) => [c.hash, blendedByHash.get(c.hash)!]));
+    const capsulesByMemberHash = new Map<string, BlendedCapsule>();
+    for (const capsule of visibleCapsules) {
+      for (const h of capsule.hashes) capsulesByMemberHash.set(h, capsule);
+    }
 
     function ciGlyphFor(ciStatus: string): string {
       return ciStatus === "passing" ? "✓" : ciStatus === "failing" ? "✗" : "◐";
@@ -424,26 +401,31 @@ export function renderRepoDetail(
       svg.appendChild(element);
     }
 
-    function laneOf(n: LaidOutCommit | LaidOutCapsule): number {
-      return n.kind === "commit" ? n.lane : n.laneIndex;
-    }
-    const byLane = new Map<number, (LaidOutCommit | LaidOutCapsule)[]>();
-    for (const n of [...commitNodes, ...capsuleNodes]) {
-      const lane = laneOf(n);
+    type LaneItem = { hash: string; kind: "commit" | "capsule"; px: number; py: number };
+    const byLane = new Map<number, LaneItem[]>();
+    for (const node of visibleCommitNodes) {
+      const lane = node.lane;
       if (!byLane.has(lane)) byLane.set(lane, []);
-      byLane.get(lane)!.push(n);
+      byLane.get(lane)!.push({ hash: node.hash, kind: "commit", px: node.px, py: node.py });
+    }
+    for (const capsule of visibleCapsules) {
+      const lane = capsule.laneIndex;
+      if (!byLane.has(lane)) byLane.set(lane, []);
+      byLane.get(lane)!.push({
+        hash: capsule.hashes.join(","),
+        kind: "capsule",
+        px: capsule.centerPx,
+        py: capsule.centerPy,
+      });
     }
     for (const laneItems of byLane.values()) laneItems.sort((a, b) => a.px - b.px);
 
-    // edges within each lane, oldest to newest — capsule ends use their edge, not their center
+    // edges within each lane, oldest to newest — capsules now resolve to a single center point
     for (const [laneIndex, laneItems] of byLane) {
       for (let i = 1; i < laneItems.length; i++) {
         const from = laneItems[i - 1];
         const to = laneItems[i];
-        const fromPoint = { px: from.kind === "capsule" ? from.px + from.width : from.px, py: from.py };
-        // entering a capsule always uses its left edge, which is just `to.px` either way
-        const toPoint = { px: to.px, py: to.py };
-        drawEdge(fromPoint, toPoint, `cd-edge cd-lane-${laneIndex}`);
+        drawEdge({ px: from.px, py: from.py }, { px: to.px, py: to.py }, `cd-edge cd-lane-${laneIndex}`);
       }
     }
 
@@ -454,37 +436,34 @@ export function renderRepoDetail(
       if (!laneItems || laneItems.length === 0) continue;
       const first = laneItems[0];
       const last = laneItems[laneItems.length - 1];
-      const firstEntry = { px: first.px, py: first.py }; // entering a capsule uses its left edge (= px) either way
-      const lastExit = { px: last.kind === "capsule" ? last.px + last.width : last.px, py: last.py };
 
       if (lane.branchPointHash) {
-        const branchPoint = resolveEdgePoint(lane.branchPointHash, commitsByHash, capsuleNodes, "right", firstEntry.px);
-        if (branchPoint) drawCurve(branchPoint, firstEntry, `cd-branch-edge cd-lane-${lane.index}`);
+        const branchPoint = resolvePoint(lane.branchPointHash, commitsByHash, capsulesByMemberHash);
+        if (branchPoint) drawCurve(branchPoint, { px: first.px, py: first.py }, `cd-branch-edge cd-lane-${lane.index}`);
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const mergeCommit = resolveEdgePoint(lane.mergeCommitHash, commitsByHash, capsuleNodes, "left", lastExit.px);
-        if (mergeCommit) drawCurve(lastExit, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
+        const mergeCommit = resolvePoint(lane.mergeCommitHash, commitsByHash, capsulesByMemberHash);
+        if (mergeCommit) drawCurve({ px: last.px, py: last.py }, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
       }
     }
 
     let originPoint: { px: number; py: number } | undefined;
     if (data.originHash) {
-      originPoint = resolveEdgePoint(data.originHash, commitsByHash, capsuleNodes, "right");
+      originPoint = resolvePoint(data.originHash, commitsByHash, capsulesByMemberHash);
     }
     if (originPoint && data.ahead > 0) {
       const trunkItems = byLane.get(0) ?? [];
       const trunkTip = trunkItems[trunkItems.length - 1];
       if (trunkTip) {
         const trunkTipHash = trunkTip.kind === "commit" ? trunkTip.hash : undefined;
-        // the trunk's current tip is its rightmost point — a capsule's right edge, not its left
-        const tipPoint = { px: trunkTip.kind === "capsule" ? trunkTip.px + trunkTip.width : trunkTip.px, py: trunkTip.py };
+        const tipPoint = { px: trunkTip.px, py: trunkTip.py };
         if (trunkTipHash !== data.originHash) drawEdge(originPoint, tipPoint, "cd-ahead-edge");
       }
     }
 
     const MAX_MESSAGE_CHARS = 20;
 
-    for (const commit of commitNodes) {
+    for (const commit of visibleCommitNodes) {
       const isWorktreeTip = worktreeTipsByHash.has(commit.hash);
       const nodeClass = commit.isMerge
         ? `cd-node cd-node-merge cd-lane-${commit.lane}`
@@ -548,32 +527,30 @@ export function renderRepoDetail(
       }
     }
 
-    for (const capsule of capsuleNodes) {
-      const rect = document.createElementNS(SVG_NS, "rect");
-      rect.setAttribute("class", `cd-capsule cd-lane-${capsule.laneIndex}`);
-      rect.setAttribute("x", String(capsule.px));
-      rect.setAttribute("y", String(capsule.py - CAPSULE_HEIGHT / 2));
-      rect.setAttribute("width", String(capsule.width));
-      rect.setAttribute("height", String(CAPSULE_HEIGHT));
-      rect.setAttribute("rx", String(CAPSULE_HEIGHT / 2));
+    for (const capsule of visibleCapsules) {
+      const circle = document.createElementNS(SVG_NS, "circle");
+      circle.setAttribute("class", `cd-capsule cd-lane-${capsule.laneIndex}`);
+      circle.setAttribute("cx", String(capsule.centerPx));
+      circle.setAttribute("cy", String(capsule.centerPy));
+      circle.setAttribute("r", String(BUBBLE_RADIUS));
       const tooltipText = `${capsule.count} commits on ${data.graph.lanes.find((l) => l.index === capsule.laneIndex)?.branchName ?? "this branch"}`;
-      rect.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, tooltipText));
-      rect.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, tooltipText));
-      rect.addEventListener("mouseleave", hideTooltip);
-      svg.appendChild(rect);
+      circle.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, tooltipText));
+      circle.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, tooltipText));
+      circle.addEventListener("mouseleave", hideTooltip);
+      svg.appendChild(circle);
 
       const label = document.createElementNS(SVG_NS, "text");
       label.setAttribute("class", "cd-capsule-label");
-      label.setAttribute("x", String(capsule.px + capsule.width / 2));
-      label.setAttribute("y", String(capsule.py + 4));
+      label.setAttribute("x", String(capsule.centerPx));
+      label.setAttribute("y", String(capsule.centerPy + 4));
       label.setAttribute("text-anchor", "middle");
       label.textContent = `${capsule.count} commits`;
       svg.appendChild(label);
 
       if (capsule.hashes.some((h) => worktreeTipsByHash.has(h))) {
         const side = 8;
-        const cx = capsule.px + capsule.width - side / 2 - 4;
-        const cy = capsule.py - CAPSULE_HEIGHT / 2 + side / 2 + 4;
+        const cx = capsule.centerPx + BUBBLE_RADIUS - side / 2 - 2;
+        const cy = capsule.centerPy - BUBBLE_RADIUS + side / 2 + 2;
         const marker = document.createElementNS(SVG_NS, "rect");
         marker.setAttribute("x", String(cx - side / 2));
         marker.setAttribute("y", String(cy - side / 2));
@@ -594,10 +571,10 @@ export function renderRepoDetail(
         if (status.prNumber !== undefined && prNumber === undefined) prNumber = status.prNumber;
       }
       if (worstCi !== "none") {
-        appendSvgText("cd-node-ci", capsule.px + capsule.width / 2, capsule.py + CAPSULE_HEIGHT / 2 + 16, ciGlyphFor(worstCi));
+        appendSvgText("cd-node-ci", capsule.centerPx, capsule.centerPy + BUBBLE_RADIUS + 16, ciGlyphFor(worstCi));
       }
       if (prNumber !== undefined) {
-        appendSvgText("cd-node-pr", capsule.px + capsule.width / 2, capsule.py - CAPSULE_HEIGHT / 2 - 8, `#${prNumber}`);
+        appendSvgText("cd-node-pr", capsule.centerPx, capsule.centerPy - BUBBLE_RADIUS - 8, `#${prNumber}`);
       }
     }
 

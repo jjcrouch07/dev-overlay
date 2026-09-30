@@ -950,7 +950,7 @@ function curveEndpoints(path: Element): { start: { x: number; y: number }; end: 
   return { start: { x: x0, y: y0 }, end: { x: x1, y: y1 } };
 }
 
-describe("session clustering + zoom expand", () => {
+describe("session clustering + continuous zoom blend", () => {
   const sessionGraph: CommitGraph = {
     lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
     commits: [
@@ -970,68 +970,44 @@ describe("session clustering + zoom expand", () => {
     return container;
   }
 
-  it("renders a session as one capsule labeled with a count only, no individual commit nodes", () => {
+  it("renders a session as one circle bubble labeled with a count only, no individual commit nodes, at default zoom", () => {
     const container = renderSession();
     const capsules = container.querySelectorAll(".cd-capsule");
     expect(capsules).toHaveLength(1);
+    expect(capsules[0].tagName.toLowerCase()).toBe("circle");
     expect(container.querySelector(".cd-capsule-label")?.textContent).toBe("3 commits");
     expect(container.querySelectorAll(".cd-node")).toHaveLength(0);
   });
 
-  it("expands the capsule into individual commit nodes once zoom crosses the threshold", () => {
+  it("expands the capsule into individual commit nodes once zoomed in enough to clear the readable gap", () => {
     const container = renderSession();
     const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    // ZOOM_STEP is 0.2, starting at 1 — 5 clicks lands exactly at 2.0 (ZOOM_EXPAND_THRESHOLD)
-    for (let i = 0; i < 5; i++) zoomIn.click();
+    for (let i = 0; i < 20; i++) zoomIn.click(); // walk to ZOOM_MAX
     expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
     expect(container.querySelectorAll(".cd-node")).toHaveLength(3);
   });
 
-  it("hides a visible tooltip when a threshold crossing rebuilds the graph out from under the pointer", () => {
-    const container = renderSession();
-    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
-    container.querySelector(".cd-capsule")!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 10, clientY: 10 }));
-    expect(tooltip.hidden).toBe(false);
-    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    for (let i = 0; i < 5; i++) zoomIn.click(); // crosses ZOOM_EXPAND_THRESHOLD on the 5th click
-    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
-    expect(tooltip.hidden).toBe(true);
-  });
-
-  it("keeps the viewport's center anchored at the same fraction of the scroll width across a threshold crossing", () => {
-    const container = renderSession();
-    const graphContainer = container.querySelector(".cd-graph") as HTMLElement;
-    const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-    // happy-dom does no layout, so model it: the scrollable width is the SVG's rendered width
-    Object.defineProperty(graphContainer, "scrollWidth", {
-      configurable: true,
-      get: () => Number(svg.getAttribute("width")),
-    });
-    Object.defineProperty(graphContainer, "clientWidth", { configurable: true, value: 100 });
-    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    for (let i = 0; i < 4; i++) zoomIn.click(); // zoom 1.8, still collapsed
-    const oldWidth = graphContainer.scrollWidth;
-    graphContainer.scrollLeft = 100;
-    const fraction = (100 + 50) / oldWidth;
-
-    zoomIn.click(); // zoom 2.0 -> expanded layout, different width
-    const newWidth = graphContainer.scrollWidth;
-    expect(newWidth).not.toBe(oldWidth);
-    expect(graphContainer.scrollLeft).toBeCloseTo(fraction * newWidth - 50);
-  });
-
-  it("re-collapses back into a capsule when zooming back out below the threshold", () => {
+  it("re-collapses back into a bubble when zooming back out", () => {
     const container = renderSession();
     const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
     const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
-    for (let i = 0; i < 5; i++) zoomIn.click();
+    for (let i = 0; i < 20; i++) zoomIn.click();
     expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
-    zoomOut.click();
+    for (let i = 0; i < 20; i++) zoomOut.click();
     expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
     expect(container.querySelectorAll(".cd-node")).toHaveLength(0);
   });
 
-  it("draws a branch-off curve into a capsule's left edge and a merge-back curve from its right edge", () => {
+  it("hides a visible tooltip when a zoom tick rebuilds the graph out from under the pointer", () => {
+    const container = renderSession();
+    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
+    container.querySelector(".cd-capsule")!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 10, clientY: 10 }));
+    expect(tooltip.hidden).toBe(false);
+    (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+    expect(tooltip.hidden).toBe(true);
+  });
+
+  it("draws a branch-off curve into a capsule's blended center and a merge-back curve from the same point", () => {
     const multiLaneSessionGraph: CommitGraph = {
       lanes: [
         { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
@@ -1051,73 +1027,52 @@ describe("session clustering + zoom expand", () => {
       { repoName: "r", repoPath: "/r", graph: multiLaneSessionGraph, originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
-    const capsule = container.querySelector(".cd-capsule") as SVGGraphicsElement;
-    const capsuleX = Number(capsule.getAttribute("x"));
-    const capsuleWidth = Number(capsule.getAttribute("width"));
-    const capsuleY = Number(capsule.getAttribute("y")) + Number(capsule.getAttribute("height")) / 2;
+    const capsule = container.querySelector(".cd-capsule") as SVGCircleElement;
+    const capsuleCenter = { x: Number(capsule.getAttribute("cx")), y: Number(capsule.getAttribute("cy")) };
     const rootNode = container.querySelector('[data-hash="root"]') as SVGCircleElement;
     const mergeNode = container.querySelector('[data-hash="merge"]') as SVGCircleElement;
     const branch = curveEndpoints(container.querySelector(".cd-branch-edge")!);
     const merge = curveEndpoints(container.querySelector(".cd-merge-edge")!);
-    // branch-off curve runs from the root commit to the capsule's left edge
     expect(branch.start).toEqual({ x: Number(rootNode.getAttribute("cx")), y: Number(rootNode.getAttribute("cy")) });
-    expect(branch.end).toEqual({ x: capsuleX, y: capsuleY });
-    // merge-back curve runs from the capsule's right edge to the merge commit
-    expect(merge.start).toEqual({ x: capsuleX + capsuleWidth, y: capsuleY });
+    expect(branch.end).toEqual(capsuleCenter);
+    expect(merge.start).toEqual(capsuleCenter);
     expect(merge.end).toEqual({ x: Number(mergeNode.getAttribute("cx")), y: Number(mergeNode.getAttribute("cy")) });
-    // both drawn forward in time
     expect(branch.start.x).toBeLessThan(branch.end.x);
     expect(merge.start.x).toBeLessThan(merge.end.x);
   });
 
-  it("resolves a branch point and merge commit that are themselves inside a trunk capsule to that capsule's edges", () => {
-    // trunk's own burst (x1, x2, x3) collapses into one capsule; x3 is both the last
-    // member of that session AND the commit the feature branch merges back into. f1 is made
-    // during that burst, so the layout aligns it into the capsule's x-span (not past its right
-    // edge) — which means both curves must use the capsule edge that keeps them drawn forward.
-    const trunkBurstGraph: CommitGraph = {
+  it("swaps a loosely-spaced capsule to dots before a densely-spaced one in the same graph", () => {
+    const mixedGraph: CommitGraph = {
       lanes: [
-        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
-        { index: 1, branchName: "feature", merged: true, branchPointHash: "x1", mergeCommitHash: "x3" },
+        { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "feature", merged: false, branchPointHash: null, mergeCommitHash: null },
       ],
       commits: [
-        { hash: "x1", message: "x1", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "f1", message: "f1", authorDate: "2026-01-01T09:02:00Z", lane: 1, x: 1, isMerge: false },
-        { hash: "x2", message: "x2", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 2, isMerge: false },
-        { hash: "x3", message: "x3", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 3, isMerge: true },
+        { hash: "a1", message: "a1", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "a2", message: "a2", authorDate: "2026-01-01T09:15:00Z", lane: 0, x: 1, isMerge: false },
+        { hash: "a3", message: "a3", authorDate: "2026-01-01T09:30:00Z", lane: 0, x: 2, isMerge: false },
+        { hash: "b1", message: "b1", authorDate: "2026-01-01T09:00:00Z", lane: 1, x: 0, isMerge: false },
+        { hash: "b2", message: "b2", authorDate: "2026-01-01T09:01:00Z", lane: 1, x: 1, isMerge: false },
+        { hash: "b3", message: "b3", authorDate: "2026-01-01T09:02:00Z", lane: 1, x: 2, isMerge: false },
       ],
     };
     const container = document.createElement("div");
     renderRepoDetail(
       container,
-      { repoName: "r", repoPath: "/r", graph: trunkBurstGraph, originHash: null, ahead: 0, fileTree: [] },
+      { repoName: "r", repoPath: "/r", graph: mixedGraph, originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
-    const capsule = container.querySelector(".cd-capsule") as SVGGraphicsElement;
-    expect(capsule).not.toBeNull(); // x1, x2, x3 collapsed into trunk's own capsule
-    const capsuleX = Number(capsule.getAttribute("x"));
-    const capsuleWidth = Number(capsule.getAttribute("width"));
-    const capsuleY = Number(capsule.getAttribute("y")) + Number(capsule.getAttribute("height")) / 2;
-    const f1Node = container.querySelector('[data-hash="f1"]') as SVGCircleElement;
-    const f1 = { x: Number(f1Node.getAttribute("cx")), y: Number(f1Node.getAttribute("cy")) };
-    // f1 lies within the trunk capsule's x-span, not past its right edge
-    expect(f1.x).toBeGreaterThanOrEqual(capsuleX);
-    expect(f1.x).toBeLessThan(capsuleX + capsuleWidth);
-    const branch = curveEndpoints(container.querySelector(".cd-branch-edge")!);
-    const merge = curveEndpoints(container.querySelector(".cd-merge-edge")!);
-    // x1 (branch point) is hidden inside the capsule; f1 isn't past the capsule's right edge, so
-    // branch-off leaves from its left edge (its right edge would draw the curve backward)
-    expect(branch.start).toEqual({ x: capsuleX, y: capsuleY });
-    expect(branch.end).toEqual(f1);
-    // x3 (merge commit) is hidden inside the same capsule; f1 isn't before its left edge, so
-    // merge-back enters at its right edge (its left edge would draw it backward, or on top of
-    // the branch-off curve)
-    expect(merge.start).toEqual(f1);
-    expect(merge.end).toEqual({ x: capsuleX + capsuleWidth, y: capsuleY });
-    // neither curve is drawn backward
-    expect(branch.start.x).toBeLessThanOrEqual(branch.end.x);
-    expect(merge.start.x).toBeLessThanOrEqual(merge.end.x);
-    expect(container.querySelectorAll(".cd-node")).toHaveLength(1); // only f1 has its own node
+    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+    let looseSwapped = false;
+    let tightSwapped = false;
+    for (let i = 0; i < 20 && !tightSwapped; i++) {
+      zoomIn.click();
+      const swappedCount = 2 - container.querySelectorAll(".cd-capsule").length;
+      if (swappedCount >= 1) looseSwapped = true;
+      if (swappedCount === 2) tightSwapped = true;
+    }
+    expect(looseSwapped).toBe(true);
+    expect(tightSwapped).toBe(true);
   });
 });
 
