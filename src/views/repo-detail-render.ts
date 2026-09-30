@@ -7,6 +7,7 @@ import {
   type LaidOutCommit,
 } from "../graph/layout-graph";
 import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
+import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { renderGraphFilter } from "./graph-filter";
 import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
@@ -236,6 +237,7 @@ export function renderRepoDetail(
   const MIN_VISIBLE_RANGE_MS = 2_000;
   const DEFAULT_GRAPH_WIDTH_PX = 800; // fallback when the container has no real layout yet (e.g. tests, first paint)
   const ZOOM_STEP_FACTOR = 0.2; // 20% of current range per +/- button click
+  const RULER_HEIGHT = 28; // date ruler band below the graph content
 
   // Empty repo / single commit: epochEndMs - epochStartMs is 0. Clamp to a ±1 day window around
   // the single timestamp so pxPerMinute never divides by zero.
@@ -489,10 +491,11 @@ export function renderRepoDetail(
     const allYs = layout.commits.map((c) => c.y);
     const minY = (allYs.length ? Math.min(...allYs) : 0) - VIEWBOX_MARGIN;
     const maxY = (allYs.length ? Math.max(...allYs) : 0) + VIEWBOX_MARGIN + LABEL_HEIGHT;
+    const totalHeight = maxY - minY + RULER_HEIGHT;
 
-    svg.setAttribute("viewBox", `${minX} ${minY} ${maxX - minX} ${maxY - minY}`);
+    svg.setAttribute("viewBox", `${minX} ${minY} ${maxX - minX} ${totalHeight}`);
     svg.setAttribute("width", String(containerWidth));
-    svg.setAttribute("height", String(maxY - minY));
+    svg.setAttribute("height", String(totalHeight));
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
@@ -725,6 +728,39 @@ export function renderRepoDetail(
       tick.setAttribute("y1", String(originPoint.py + NODE_RADIUS));
       tick.setAttribute("y2", String(originPoint.py + NODE_RADIUS + 24));
       svg.appendChild(tick);
+    }
+
+    // Date ruler: a fixed band below the graph content, with a gridline running up from each
+    // tick through the full graph height — drawn in the same screen-pixel space as the commit
+    // nodes, so it pans/zooms exactly in sync and always shows "what point in time" is on screen.
+    const rulerTop = maxY;
+    const rulerBg = document.createElementNS(SVG_NS, "rect");
+    rulerBg.setAttribute("class", "cd-ruler-bg");
+    rulerBg.setAttribute("x", String(minX));
+    rulerBg.setAttribute("y", String(rulerTop));
+    rulerBg.setAttribute("width", String(maxX - minX));
+    rulerBg.setAttribute("height", String(RULER_HEIGHT));
+    svg.appendChild(rulerBg);
+
+    const ticks = computeTimelineTicks(visibleStartMs, visibleEndMs);
+    for (const tick of ticks) {
+      const tickX = ((tick.ms - visibleStartMs) / 60000) * pxPerMinute;
+
+      const gridLine = document.createElementNS(SVG_NS, "line");
+      gridLine.setAttribute("class", tick.major ? "cd-grid-line cd-grid-line-major" : "cd-grid-line");
+      gridLine.setAttribute("x1", String(tickX));
+      gridLine.setAttribute("x2", String(tickX));
+      gridLine.setAttribute("y1", String(minY));
+      gridLine.setAttribute("y2", String(rulerTop));
+      svg.appendChild(gridLine);
+
+      const label = document.createElementNS(SVG_NS, "text");
+      label.setAttribute("class", tick.major ? "cd-ruler-label cd-ruler-label-major" : "cd-ruler-label");
+      label.setAttribute("x", String(tickX));
+      label.setAttribute("y", String(rulerTop + RULER_HEIGHT - 10));
+      label.setAttribute("text-anchor", "middle");
+      label.textContent = tick.label;
+      svg.appendChild(label);
     }
   }
 

@@ -888,6 +888,70 @@ describe("renderRepoDetail", () => {
       const widthAttr = Number(svg.getAttribute("width"));
       expect(viewBoxWidth).toBeCloseTo(widthAttr, 5);
     });
+
+    it("draws a date ruler with tick labels below the graph content, and a gridline through it per tick", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const labels = container.querySelectorAll(".cd-ruler-label");
+      const gridLines = container.querySelectorAll(".cd-grid-line");
+      expect(labels.length).toBeGreaterThan(0);
+      expect(gridLines.length).toBe(labels.length); // one gridline per tick
+      for (const label of Array.from(labels)) {
+        expect(label.textContent!.length).toBeGreaterThan(0);
+      }
+
+      const nodeYs = Array.from(container.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy")));
+      const rulerLabelY = Number(labels[0].getAttribute("y"));
+      expect(rulerLabelY).toBeGreaterThan(Math.max(...nodeYs)); // ruler sits below the graph content
+    });
+
+    it("the SVG grows tall enough to fit the ruler band below the graph content", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
+      const heightAttr = Number(svg.getAttribute("height"));
+      expect(heightAttr).toBeCloseTo(vb[3], 5);
+      const rulerBg = container.querySelector(".cd-ruler-bg") as SVGRectElement;
+      expect(rulerBg).not.toBeNull();
+      const rulerTop = Number(rulerBg.getAttribute("y"));
+      const rulerHeight = Number(rulerBg.getAttribute("height"));
+      expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler reaches the svg's bottom edge
+    });
+
+    it("ruler ticks shift with pan, same as the commit nodes", () => {
+      const symmetricGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const gridXBefore = Number(container.querySelector(".cd-grid-line")!.getAttribute("x1"));
+      svg.dispatchEvent(new MouseEvent("mousedown", { clientX: 400, button: 0 }));
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 }));
+      window.dispatchEvent(new MouseEvent("mouseup"));
+      const gridXAfter = Number(container.querySelector(".cd-grid-line")!.getAttribute("x1"));
+      expect(gridXAfter).not.toBe(gridXBefore);
+    });
   });
 
   describe("drag-to-pan", () => {

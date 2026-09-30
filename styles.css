@@ -341,6 +341,25 @@
   stroke: var(--text-faint);
   stroke-dasharray: 2 2;
 }
+.cd-ruler-bg {
+  fill: var(--background-secondary-alt);
+}
+.cd-grid-line {
+  stroke: var(--background-modifier-border);
+  stroke-width: 1;
+}
+.cd-grid-line-major {
+  stroke: var(--text-faint);
+}
+.cd-ruler-label {
+  fill: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: 9px;
+}
+.cd-ruler-label-major {
+  fill: var(--text-normal);
+  font-weight: 600;
+}
 .cd-node-message {
   fill: var(--text-normal);
   font-family: var(--font-text);
