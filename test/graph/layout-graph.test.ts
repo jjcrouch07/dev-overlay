@@ -292,6 +292,84 @@ describe("layoutGraph", () => {
       expect(commitNode(collapsed, "f1").px).toBe(0);
       expect(commitNode(collapsed, "f2").px).toBeCloseTo(26 * Math.sqrt(7));
     });
+
+    it("documents the known residual: a 2-lane merge into a capsule still draws backward", () => {
+      // KNOWN, UNFIXED LIMITATION (not asserted as correct, just pinned so a future change to
+      // this behavior is noticed). A trunk session's capsule is placed before the feature lane
+      // even starts, so the merge-target push rule (which needs the merging lane's exit point to
+      // already be known) never sees it: laneExitPx for lane 1 isn't set yet when the trunk
+      // capsule is placed. The feature lane's own commits then advance via laneTails past the
+      // capsule's fixed right edge, so the merge curve (from f3's px to the capsule's right edge)
+      // runs backward. Fixing this needs a different design (e.g. a capsule wide enough for the
+      // activity nested inside its own time window, or a second layout pass) -- deferred, not in
+      // scope for the forward-curve fix in 1ded724.
+      const graph: CommitGraph = {
+        lanes: [lane(0), lane(1, { merged: true, mergeCommitHash: "t4" })],
+        commits: [
+          commit("t1", 0, "2026-01-01T09:00:00Z"),
+          commit("t2", 0, "2026-01-01T09:20:00Z"),
+          commit("t3", 0, "2026-01-01T09:40:00Z"),
+          { ...commit("t4", 0, "2026-01-01T10:00:00Z"), isMerge: true },
+          commit("f1", 1, "2026-01-01T09:05:00Z"),
+          commit("f2", 1, "2026-01-01T09:30:00Z"), // 25 min after f1: not a session
+          commit("f3", 1, "2026-01-01T09:55:00Z"), // 25 min after f2: not a session; the merge source
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const trunk = capsuleOn(collapsed, 0);
+      const f1 = commitNode(collapsed, "f1");
+      const f2 = commitNode(collapsed, "f2");
+      const f3 = commitNode(collapsed, "f3");
+      expect(trunk.px).toBe(0);
+      expect(f1.px).toBe(0);
+      expect(f2.px).toBeCloseTo(26 * Math.sqrt(25)); // 130
+      expect(f3.px).toBeCloseTo(26 * Math.sqrt(25) * 2); // 260
+      // The merge curve enters the trunk capsule at its right edge (150) but starts from f3 at
+      // ~260 -- backward (260 > 150). This is the residual case, documented here, not fixed here.
+      expect(trunk.px + trunk.width).toBeLessThan(f3.px);
+    });
+
+    it("pushes a capsule merge target right to clear the merging lane's exit (exitPx - unitWidth path)", () => {
+      // Distinct from "places a plain merge commit no further left..." above: there the merge
+      // TARGET is a plain commit. Here the target is itself a capsule (a session), which exercises
+      // the fix's `px = max(candidate, exitPx - unitWidth)` branch with unitWidth = CAPSULE_WIDTH_PX,
+      // and the push is genuinely non-zero (not a no-op): without it the target capsule would land
+      // at its span's base px (0), left of where the merging lane's own exit requires it.
+      //
+      // Lane 2 keeps the span open through 10:10. Lane 1: a lone commit w, then a session (f1-f3)
+      // that tails far right off w, giving lane 1 a large exit point. Lane 0's session (m1-m3) is
+      // lane 0's *first* unit in the span, so its pre-push candidate is the span base (0) -- well
+      // left of lane 1's exit -- forcing the push to move it.
+      const graph: CommitGraph = {
+        lanes: [lane(0), lane(1, { merged: true, mergeCommitHash: "m1" }), lane(2)],
+        commits: [
+          commit("c1", 2, "2026-01-01T09:00:00Z"),
+          commit("c2", 2, "2026-01-01T09:20:00Z"),
+          commit("c3", 2, "2026-01-01T09:40:00Z"),
+          commit("c4", 2, "2026-01-01T10:00:00Z"),
+          commit("w", 1, "2026-01-01T09:05:00Z"),
+          commit("f1", 1, "2026-01-01T09:33:00Z"), // 28 min after w: not a session with w
+          commit("f2", 1, "2026-01-01T09:45:00Z"),
+          commit("f3", 1, "2026-01-01T09:57:00Z"),
+          { ...commit("m1", 0, "2026-01-01T09:40:00Z"), isMerge: true },
+          commit("m2", 0, "2026-01-01T09:55:00Z"),
+          commit("m3", 0, "2026-01-01T10:10:00Z"),
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const laneTwo = capsuleOn(collapsed, 2);
+      const laneOne = capsuleOn(collapsed, 1);
+      const laneZero = capsuleOn(collapsed, 0);
+      expect(laneTwo.px).toBe(0);
+      // lane 1's f-session tails 28 min off w (w itself at px 0, lane 1's first unit)
+      expect(laneOne.px).toBeCloseTo(26 * Math.sqrt(28));
+      // lane 0's m-session is lane 0's first unit in the span, so its pre-push candidate is 0;
+      // the push rule raises it to laneOne's exit (laneOne.px + CAPSULE_WIDTH_PX) minus its own
+      // width (also CAPSULE_WIDTH_PX), i.e. exactly laneOne.px here -- a real, non-zero push.
+      expect(laneZero.px).toBeGreaterThan(0);
+      expect(laneZero.px).toBeCloseTo(laneOne.px + CAPSULE_WIDTH_PX - CAPSULE_WIDTH_PX);
+      expect(laneZero.px).toBeCloseTo(26 * Math.sqrt(28));
+    });
   });
 
   it("exports the zoom-expand threshold used by the render layer", () => {
