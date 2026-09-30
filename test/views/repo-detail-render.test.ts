@@ -1342,6 +1342,45 @@ describe("renderRepoDetail", () => {
           : Number(f1Node.getAttribute("x")) + Number(f1Node.getAttribute("width")) / 2;
       expect(Math.abs(startX - f1X)).toBeLessThan(60);
     });
+
+    it("doesn't kink into a tight hook when an off-screen branch point's lane sits far away vertically", () => {
+      // The off-screen stub deliberately keeps its horizontal reach tiny (CURVE_STUB_LENGTH_PX,
+      // 36px) so a branch point that's merely far away IN TIME doesn't produce a long dominant
+      // sweep (see the test above). But that stub's y is the real, unclamped vertical gap between
+      // the two lanes — lane 3 sits 140px from lane 0 here. A curve whose S-control-points only
+      // widen for horizontal distance (not vertical) squeezes that 140px drop into a ~36px-wide
+      // S, producing a sharp hook instead of a smooth curve.
+      const graph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "b1", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 2, branchName: "b2", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 3, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "root", message: "root", authorDate: "2010-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:00Z", lane: 3, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
+      const branchEdge = container.querySelector(".cd-branch-edge")!;
+      const d = branchEdge.getAttribute("d") ?? "";
+      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+)/);
+      if (!match) throw new Error(`unexpected curve path: ${d}`);
+      const [, fromX, fromY, c1x, , , toY, toX] = match.map(Number);
+      const dy = Math.abs(toY - fromY);
+      const reach = Math.abs(c1x - fromX);
+      // The control point's horizontal reach must scale with the vertical gap it's bridging, not
+      // just the (here, tiny) horizontal one — otherwise the curve kinks into a hook.
+      expect(reach).toBeGreaterThanOrEqual(dy / 2 - 1);
+      void toX;
+    });
   });
 
   describe("merge commit marker", () => {
