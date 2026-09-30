@@ -780,15 +780,25 @@ export function renderRepoDetail(
       }
     }
 
-    // branch-off and merge-back edges connecting a lane to its parent lane
+    // branch-off and merge-back edges connecting a lane to its parent lane. These represent a
+    // single, fixed real event (where this lane actually forked off, or actually merged back) —
+    // not "whatever the leftmost/rightmost currently-visible item happens to be." Anchoring to the
+    // latter meant that panning past any intermediate cluster re-drew a brand new stub hanging off
+    // it, over and over, as if the lane branched off again at every scroll position — the fix is
+    // to only draw it when the visible boundary item truly IS the lane's one real first/last
+    // commit (checked the same way the lane-internal off-screen stub above already does), and
+    // simply not draw it at all otherwise (the real fork point is off-screen; scroll to it).
     for (const lane of data.graph.lanes) {
       if (lane.index === 0) continue;
       const laneItems = byLane.get(lane.index);
       if (!laneItems || laneItems.length === 0) continue;
+      const laneCommits = layout.commits.filter((c) => c.lane === lane.index); // x-ascending
       const first = laneItems[0];
       const last = laneItems[laneItems.length - 1];
+      const isTrueFirst = laneCommits.length > 0 && laneCommits[0].hash === first.earliestHash;
+      const isTrueLast = laneCommits.length > 0 && laneCommits[laneCommits.length - 1].hash === last.latestHash;
 
-      if (lane.branchPointHash) {
+      if (lane.branchPointHash && isTrueFirst) {
         drawLaneConnector(
           lane.branchPointHash,
           { px: first.px, py: first.py },
@@ -797,7 +807,7 @@ export function renderRepoDetail(
           "other-to-anchor"
         );
       }
-      if (lane.merged && lane.mergeCommitHash) {
+      if (lane.merged && lane.mergeCommitHash && isTrueLast) {
         drawLaneConnector(
           lane.mergeCommitHash,
           { px: last.px, py: last.py },
