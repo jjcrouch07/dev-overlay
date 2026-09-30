@@ -298,19 +298,27 @@ export function renderRepoDetail(
 
   // Trackpad pinch reaches the page as a `wheel` event with ctrlKey set (the Chromium/Electron
   // convention this desktop app runs on) — negative deltaY is pinch-out (zoom in), positive is
-  // pinch-in (zoom out). A plain two-finger scroll has no ctrlKey and is left alone.
+  // pinch-in (zoom out). A plain scroll (no ctrlKey) pans instead: deltaX from a trackpad's
+  // horizontal swipe, falling back to deltaY for a plain vertical-scroll mouse wheel — this is a
+  // horizontal timeline, so either gesture reads naturally as "move through time."
   svg.addEventListener(
     "wheel",
     (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
       event.preventDefault();
-      const anchorMs = dateAtClientX(event.clientX);
-      const currentWidth = visibleEndMs - visibleStartMs;
-      const factor = 1 + event.deltaY * WHEEL_ZOOM_SENSITIVITY;
-      const newWidth = Math.max(MIN_VISIBLE_RANGE_MS, currentWidth * factor);
-      const anchorFraction = currentWidth > 0 ? (anchorMs - visibleStartMs) / currentWidth : 0.5;
-      const newStart = anchorMs - anchorFraction * newWidth;
-      setVisibleRange(newStart, newStart + newWidth);
+      if (event.ctrlKey) {
+        const anchorMs = dateAtClientX(event.clientX);
+        const currentWidth = visibleEndMs - visibleStartMs;
+        const factor = 1 + event.deltaY * WHEEL_ZOOM_SENSITIVITY;
+        const newWidth = Math.max(MIN_VISIBLE_RANGE_MS, currentWidth * factor);
+        const anchorFraction = currentWidth > 0 ? (anchorMs - visibleStartMs) / currentWidth : 0.5;
+        const newStart = anchorMs - anchorFraction * newWidth;
+        setVisibleRange(newStart, newStart + newWidth);
+        return;
+      }
+      const deltaPx = event.deltaX !== 0 ? event.deltaX : event.deltaY;
+      const containerWidth = currentContainerWidth();
+      const deltaMs = (deltaPx / containerWidth) * (visibleEndMs - visibleStartMs);
+      setVisibleRange(visibleStartMs + deltaMs, visibleEndMs + deltaMs);
     },
     { passive: false }
   );

@@ -809,18 +809,67 @@ describe("renderRepoDetail", () => {
       expect(cxAfter).toBeCloseTo(cxBefore, 0);
     });
 
-    it("wheel-zoom without ctrlKey is ignored (plain scroll still works)", () => {
+    it("plain wheel scroll (no ctrlKey) pans the visible range using deltaX, without changing the zoom width", () => {
+      const symmetricGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
       const container = document.createElement("div");
       renderRepoDetail(
         container,
-        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
+      // Panning needs slack: at full-zoom the visible range already equals the filter range.
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const before = svg.getAttribute("viewBox");
-      const event = new WheelEvent("wheel", { ctrlKey: false, deltaY: -50, cancelable: true });
+      const widthBefore = Number(svg.getAttribute("width"));
+      const midBefore = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
+      const cxBefore = Number(midBefore.getAttribute("cx"));
+
+      const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 100, deltaY: 0, cancelable: true });
       svg.dispatchEvent(event);
-      expect(svg.getAttribute("viewBox")).toBe(before);
+
+      const widthAfter = Number(svg.getAttribute("width"));
+      const midAfter = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
+      const cxAfter = Number(midAfter.getAttribute("cx"));
+      expect(widthAfter).toBe(widthBefore); // no zoom change from a plain scroll
+      expect(cxAfter).toBeLessThan(cxBefore); // positive deltaX scrolls the view forward in time
+      expect(event.defaultPrevented).toBe(true); // don't let the page itself scroll
+    });
+
+    it("plain wheel scroll falls back to deltaY when deltaX is zero (a vertical-scroll mouse wheel)", () => {
+      const symmetricGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const midBefore = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
+      const cxBefore = Number(midBefore.getAttribute("cx"));
+
+      const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 0, deltaY: 100, cancelable: true });
+      svg.dispatchEvent(event);
+
+      const midAfter = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
+      const cxAfter = Number(midAfter.getAttribute("cx"));
+      expect(cxAfter).toBeLessThan(cxBefore);
     });
 
     it("the viewBox is in real screen pixels, 1:1 with the width attribute — no squash/letterbox distortion", () => {
