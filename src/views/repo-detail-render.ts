@@ -3,6 +3,7 @@ import {
   VIEWBOX_MARGIN,
   LABEL_HEIGHT,
   BUBBLE_RADIUS_PX,
+  PX_PER_MINUTE_BASE,
   type LaidOutCommit,
 } from "../graph/layout-graph";
 import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
@@ -361,8 +362,14 @@ export function renderRepoDetail(
     ) as VisibleDot | undefined;
     if (!resolved) return;
 
+    // Same screen-space transform renderGraphContent uses — the flash is drawn after
+    // setVisibleRange's own render already redrew the SVG in screen coordinates.
+    const visibleStartLayoutX = ((visibleStartMs - layout.epochStartMs) / 60000) * PX_PER_MINUTE_BASE;
+    const screenScale = PX_PER_MINUTE_BASE > 0 ? pxPerMinute / PX_PER_MINUTE_BASE : 0;
+    const flashX = (resolved.x - visibleStartLayoutX) * screenScale;
+
     const flash = document.createElementNS(SVG_NS, "circle");
-    flash.setAttribute("cx", String(resolved.x));
+    flash.setAttribute("cx", String(flashX));
     flash.setAttribute("cy", String(resolved.y));
     flash.setAttribute("r", String(NODE_RADIUS));
     flash.setAttribute("class", "cd-node-jump-flash");
@@ -443,8 +450,19 @@ export function renderRepoDetail(
     const existingEmptyState = graphContainer.querySelector(".cd-graph-empty-state") as HTMLElement | null;
     if (existingEmptyState) existingEmptyState.hidden = true;
 
-    const minX = (visibleStartMs - layout.epochStartMs) / 60000;
-    const maxX = (visibleEndMs - layout.epochStartMs) / 60000;
+    // The viewBox's x-axis is real screen pixels (0..containerWidth), not "minutes" — layout x
+    // values (from layoutTimeline/clusterVisible) are in minute-scaled layout units and must be
+    // converted before use, or the browser's default preserveAspectRatio scales the whole drawing
+    // down to fit thousands of "minute" units into ~800px, shrinking every node/label to near-
+    // invisible. This also keeps the transform correct if PX_PER_MINUTE_BASE is ever retuned.
+    const visibleStartLayoutX = ((visibleStartMs - layout.epochStartMs) / 60000) * PX_PER_MINUTE_BASE;
+    const screenScale = PX_PER_MINUTE_BASE > 0 ? pxPerMinute / PX_PER_MINUTE_BASE : 0;
+    function screenXFromLayoutX(layoutX: number): number {
+      return (layoutX - visibleStartLayoutX) * screenScale;
+    }
+
+    const minX = 0;
+    const maxX = containerWidth;
     const allYs = layout.commits.map((c) => c.y);
     const minY = (allYs.length ? Math.min(...allYs) : 0) - VIEWBOX_MARGIN;
     const maxY = (allYs.length ? Math.max(...allYs) : 0) + VIEWBOX_MARGIN + LABEL_HEIGHT;
@@ -461,9 +479,10 @@ export function renderRepoDetail(
     const pointsByHash = new Map<string, { px: number; py: number }>();
     for (const node of visibleNodes) {
       if (node.kind === "dot") {
-        pointsByHash.set(node.hash, { px: node.x, py: node.y });
+        pointsByHash.set(node.hash, { px: screenXFromLayoutX(node.x), py: node.y });
       } else {
-        for (const hash of node.hashes) pointsByHash.set(hash, { px: node.centerX, py: node.y });
+        const screenCenterX = screenXFromLayoutX(node.centerX);
+        for (const hash of node.hashes) pointsByHash.set(hash, { px: screenCenterX, py: node.y });
       }
     }
 
@@ -472,9 +491,11 @@ export function renderRepoDetail(
       if (node.kind !== "dot") continue;
       const raw = graphCommitsByHash.get(node.hash);
       if (!raw) continue;
-      visibleCommitNodes.push({ ...raw, px: node.x, py: node.y });
+      visibleCommitNodes.push({ ...raw, px: screenXFromLayoutX(node.x), py: node.y });
     }
-    const visibleCapsules = visibleNodes.filter((n): n is VisibleBubble => n.kind === "bubble");
+    const visibleCapsules = visibleNodes
+      .filter((n): n is VisibleBubble => n.kind === "bubble")
+      .map((n) => ({ hashes: n.hashes, centerX: screenXFromLayoutX(n.centerX), y: n.y, count: n.count }));
 
     function ciGlyphFor(ciStatus: string): string {
       return ciStatus === "passing" ? "✓" : ciStatus === "failing" ? "✗" : "◐";
@@ -492,7 +513,7 @@ export function renderRepoDetail(
 
     // VisibleBubble carries no lane field — every member shares a lane (clustering runs per
     // lane), so the first member's lane is the capsule's lane.
-    function laneOf(capsule: VisibleBubble): number {
+    function laneOf(capsule: { hashes: string[] }): number {
       return graphCommitsByHash.get(capsule.hashes[0])!.lane;
     }
 

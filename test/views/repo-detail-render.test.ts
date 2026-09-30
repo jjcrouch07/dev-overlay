@@ -712,13 +712,16 @@ describe("renderRepoDetail", () => {
       );
       const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
       for (let i = 0; i < 10; i++) zoomOut.click();
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const viewBox = svg.getAttribute("viewBox")!.split(" ").map(Number);
-      const epochSpanMinutes = (Date.parse("2026-01-02T00:00:00Z") - Date.parse("2026-01-01T00:00:00Z")) / 60000;
-      expect(viewBox[2]).toBeLessThanOrEqual(epochSpanMinutes + 1);
+      // Repeated zoom-out from full history must not widen the range further — the view stays
+      // exactly what full history already shows: a,b still clustered, c still its own dot.
+      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
+      expect(container.querySelector('[data-hash="c"]')).not.toBeNull();
     });
 
-    it("the SVG's viewBox width shrinks as you zoom in — no CSS width-scaling multiplier", () => {
+    it("the SVG's width attribute stays constant across zoom — only the mapped date range narrows", () => {
+      // The viewBox is real screen pixels now (0..containerWidth), so it no longer shrinks with
+      // zoom the way a "minutes" viewBox would — the window narrows internally (visibleStartMs/
+      // visibleEndMs), observable as previously-bubbled commits dissolving into their own dots.
       const container = document.createElement("div");
       renderRepoDetail(
         container,
@@ -727,46 +730,50 @@ describe("renderRepoDetail", () => {
       );
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
       const widthBefore = Number(svg.getAttribute("width"));
-      const viewBoxWidthBefore = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1); // a,b start clustered
       const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-      for (let i = 0; i < 5; i++) zoomIn.click();
+      for (let i = 0; i < 60; i++) zoomIn.click();
       const widthAfter = Number(svg.getAttribute("width"));
-      const viewBoxWidthAfter = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
-      expect(widthAfter).toBe(widthBefore);
-      expect(viewBoxWidthAfter).toBeLessThan(viewBoxWidthBefore);
+      const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
+      expect(widthAfter).toBe(widthBefore); // no CSS-multiplier zoom, ever
+      expect(vb[2]).toBeCloseTo(widthAfter, 5); // viewBox stays real screen pixels, 1:1
+      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0); // proof zoom narrowed
     });
 
-    it("wheel-zoom (ctrl+wheel) keeps the date under the cursor at the same screen fraction across a zoom step", () => {
+    it("wheel-zoom (ctrl+wheel) keeps the date under the cursor at the same screen position across a zoom step", () => {
+      // far1 (t=0) and far2 (t=1000min) bound the epoch; anchor sits exactly at its midpoint
+      // (t=500min), so it lands at screen x=400 (center of the 800px fallback width) both
+      // before and after a cursor-centered zoom step — the cursor-anchor invariant.
+      const symmetricGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "anchor", message: "anchor", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
       const container = document.createElement("div");
-      document.body.appendChild(container); // getBoundingClientRect needs attachment in happy-dom
       renderRepoDetail(
         container,
-        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const anchorBefore = container.querySelector('[data-hash="anchor"]') as SVGCircleElement;
+      const cxBefore = Number(anchorBefore.getAttribute("cx"));
+      expect(container.querySelector('[data-hash="far1"]')).not.toBeNull(); // both edges visible at full zoom
 
-      function dateAtCursorFraction(fraction: number): number {
-        const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
-        return vb[0] + fraction * vb[2];
-      }
-
-      const beforeX = dateAtCursorFraction(0.5);
-      const widthBefore = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
-      // happy-dom's getBoundingClientRect() on an SVG element returns an all-zero rect (no real
-      // layout engine) — the implementation falls back to its own DEFAULT_GRAPH_WIDTH_PX (800)
-      // in that case, so the cursor's clientX must target that same fallback width's midpoint,
-      // not a real measured rect, to land at screen fraction 0.5.
-      const cursorClientX = 400;
+      // happy-dom's getBoundingClientRect() returns an all-zero rect (no real layout engine) —
+      // the implementation falls back to DEFAULT_GRAPH_WIDTH_PX (800), so the cursor's clientX
+      // must target that same fallback width's midpoint to land on the anchor.
       const event = ctrlWheelEvent(-50);
-      Object.defineProperty(event, "clientX", { value: cursorClientX, configurable: true });
+      Object.defineProperty(event, "clientX", { value: 400, configurable: true });
       svg.dispatchEvent(event);
 
-      const afterX = dateAtCursorFraction(0.5);
-      const widthAfter = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
-      expect(widthAfter).toBeLessThan(widthBefore); // pinch-out (negative deltaY) narrows the range
-      expect(afterX).toBeCloseTo(beforeX, 1);
-      document.body.removeChild(container);
+      const anchorAfter = container.querySelector('[data-hash="anchor"]') as SVGCircleElement;
+      const cxAfter = Number(anchorAfter.getAttribute("cx"));
+      expect(cxAfter).toBeCloseTo(cxBefore, 0); // anchor stays under the cursor
+      expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // proof the window narrowed
     });
 
     it("wheel-zoom without ctrlKey is ignored (plain scroll still works)", () => {
@@ -782,21 +789,42 @@ describe("renderRepoDetail", () => {
       svg.dispatchEvent(event);
       expect(svg.getAttribute("viewBox")).toBe(before);
     });
+
+    it("the viewBox is in real screen pixels, 1:1 with the width attribute — no squash/letterbox distortion", () => {
+      // Node radii, labels and glyphs are drawn in the same coordinate space as the viewBox.
+      // If the viewBox width is left in "minutes" (thousands of units) while the svg width
+      // attribute is real pixels (~800), the browser's default preserveAspectRatio scales
+      // everything down to near-invisible. The two must be numerically equal.
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const viewBoxWidth = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      const widthAttr = Number(svg.getAttribute("width"));
+      expect(viewBoxWidth).toBeCloseTo(widthAttr, 5);
+    });
   });
 
   describe("drag-to-pan", () => {
     it("dragging left shifts the visible range forward in time without changing its width", () => {
+      // The viewBox itself is now a fixed screen-pixel window (0..containerWidth) — panning
+      // moves which dates map to it, not the viewBox numbers. Observe this via a mid-epoch
+      // commit's rendered screen position (cx) instead.
       const container = document.createElement("div");
-      const denseGraph: CommitGraph = {
+      const symmetricGraph: CommitGraph = {
         lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
         commits: [
-          { hash: "a", message: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "b", message: "b", authorDate: "2026-06-01T00:00:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
         ],
       };
       renderRepoDetail(
         container,
-        { repoName: "r", repoPath: "/r", graph: denseGraph, originHash: null, ahead: 0, fileTree: [] },
+        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
       );
       // Panning needs slack: at full-zoom the visible range already equals the filter range (by
@@ -804,17 +832,19 @@ describe("renderRepoDetail", () => {
       (container.querySelector(".cd-zoom-in") as HTMLElement).click();
       (container.querySelector(".cd-zoom-in") as HTMLElement).click();
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const widthBefore = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
-      const minXBefore = Number(svg.getAttribute("viewBox")!.split(" ")[0]);
+      const widthBefore = Number(svg.getAttribute("width"));
+      const midBefore = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
+      const cxBefore = Number(midBefore.getAttribute("cx"));
 
       svg.dispatchEvent(new MouseEvent("mousedown", { clientX: 400, button: 0 }));
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 })); // drag left 100px
       window.dispatchEvent(new MouseEvent("mouseup"));
 
-      const widthAfter = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
-      const minXAfter = Number(svg.getAttribute("viewBox")!.split(" ")[0]);
-      expect(widthAfter).toBeCloseTo(widthBefore, 5);
-      expect(minXAfter).toBeGreaterThan(minXBefore); // panned forward in time
+      const widthAfter = Number(svg.getAttribute("width"));
+      const midAfter = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
+      const cxAfter = Number(midAfter.getAttribute("cx"));
+      expect(widthAfter).toBe(widthBefore); // container width never changes with pan
+      expect(cxAfter).toBeLessThan(cxBefore); // window moved forward in time, content shifts left
     });
 
     it("a plain mousemove with no prior mousedown does not pan", () => {
@@ -1217,11 +1247,13 @@ describe("date-range filter", () => {
       { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
+    expect(container.querySelector('[data-hash="jan"]')).not.toBeNull();
     const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
     startInput.value = "2026-03-01";
     startInput.dispatchEvent(new Event("change"));
-    const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-    const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
-    expect(vb[0]).toBeGreaterThan(0); // no longer starts at the January commit
+    // the viewBox itself is a fixed screen-pixel window now — auto-fit is observed via which
+    // commits are in view, not via viewBox numbers.
+    expect(container.querySelector('[data-hash="jan"]')).toBeNull(); // no longer in the filtered range
+    expect(container.querySelector('[data-hash="mar"]')).not.toBeNull();
   });
 });
