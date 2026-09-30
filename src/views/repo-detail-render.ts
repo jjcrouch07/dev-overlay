@@ -264,11 +264,24 @@ export function renderRepoDetail(
     applyZoom();
   });
 
+  function forceExpand(): void {
+    if (usingExpanded) return;
+    zoom = Math.max(zoom, ZOOM_EXPAND_THRESHOLD);
+    usingExpanded = true;
+    renderGraphContent();
+  }
+
   // Scrolls the graph so the given commit is centered, and flashes an
   // expanding ring at it. Used both by an immediate worktree-row click and
   // by data.scrollToHash on a fresh render (a worktree switch tears the
   // previous render's DOM down before the click's own scroll would land).
   function jumpToCommitHash(hash: string): void {
+    if (!usingExpanded) {
+      const capsule = layout.collapsed.nodes.find(
+        (n): n is LaidOutCapsule => n.kind === "capsule" && n.hashes.includes(hash)
+      );
+      if (capsule) forceExpand();
+    }
     const target = activeLayout().nodes.find(
       (n): n is LaidOutCommit => n.kind === "commit" && n.hash === hash
     );
@@ -523,6 +536,20 @@ export function renderRepoDetail(
       label.setAttribute("text-anchor", "middle");
       label.textContent = `${capsule.count} commits`;
       svg.appendChild(label);
+
+      if (capsule.hashes.some((h) => worktreeTipsByHash.has(h))) {
+        const side = 8;
+        const cx = capsule.px + capsule.width - side / 2 - 4;
+        const cy = capsule.py - CAPSULE_HEIGHT / 2 + side / 2 + 4;
+        const marker = document.createElementNS(SVG_NS, "rect");
+        marker.setAttribute("x", String(cx - side / 2));
+        marker.setAttribute("y", String(cy - side / 2));
+        marker.setAttribute("width", String(side));
+        marker.setAttribute("height", String(side));
+        marker.setAttribute("transform", `rotate(45 ${cx} ${cy})`);
+        marker.setAttribute("class", "cd-capsule-worktree-marker");
+        svg.appendChild(marker);
+      }
     }
 
     if (originPoint) {

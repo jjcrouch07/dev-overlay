@@ -1049,3 +1049,55 @@ describe("session clustering + zoom expand", () => {
     expect(container.querySelectorAll(".cd-node")).toHaveLength(1); // only f1 has its own node
   });
 });
+
+describe("jumping into a collapsed session", () => {
+  const sessionGraph: CommitGraph = {
+    lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+    commits: [
+      { hash: "a", message: "a", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
+      { hash: "b", message: "b", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 1, isMerge: false },
+      { hash: "c", message: "c", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 2, isMerge: false },
+    ],
+  };
+  const worktrees: WorktreeInfo[] = [
+    { path: "/repo", branch: "main", isMain: true, lastCommitHash: "c", lastCommitMessage: "c", lastCommitDate: "2026-01-01T09:10:00Z" },
+    { path: "/repo/.claude/worktrees/feat-x", branch: "feat-x", isMain: false, lastCommitHash: "b", lastCommitMessage: "b", lastCommitDate: "2026-01-01T09:05:00Z" },
+  ];
+
+  it("force-expands the graph when scrollToHash targets a commit inside a collapsed capsule", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [], worktrees, selectedWorktreePath: "/repo/.claude/worktrees/feat-x", scrollToHash: "b" },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
+    expect(container.querySelector('.cd-node[data-hash="b"]')).not.toBeNull();
+  });
+
+  it("marks a capsule with a worktree marker when a member commit is a worktree's current HEAD", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [], worktrees, selectedWorktreePath: "/repo" },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelector(".cd-capsule-worktree-marker")).not.toBeNull();
+  });
+
+  it("clicking an already-visible worktree row's commit again (already expanded) still scrolls without error", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [], worktrees, scrollToHash: "b" },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    // already expanded from the first render's scrollToHash — re-triggering the same jump
+    // must not throw or re-collapse
+    const worktreeRow = Array.from(container.querySelectorAll(".cd-worktree-row")).find(
+      (el) => el.textContent === "feat-x"
+    ) as HTMLElement;
+    expect(() => worktreeRow.click()).not.toThrow();
+    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
+  });
+});
