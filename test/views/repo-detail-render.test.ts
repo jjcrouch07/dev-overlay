@@ -892,6 +892,28 @@ describe("renderRepoDetail", () => {
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 }));
       expect(svg.getAttribute("viewBox")).toBe(before);
     });
+
+    it("does not register window-level mousemove/mouseup listeners eagerly on every render — only during an active drag", () => {
+      // The render function rebuilds the whole DOM on every call (github-status polls, worktree
+      // switches, every data change). Registering window listeners unconditionally each time,
+      // without ever removing the previous render's, leaks a growing set of closures holding the
+      // old (now-detached) DOM and layout alive for the life of the pane.
+      const addSpy = vi.spyOn(window, "addEventListener");
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const eagerMousemoveRegistrations = addSpy.mock.calls.filter(([type]) => type === "mousemove").length;
+      expect(eagerMousemoveRegistrations).toBe(0);
+      addSpy.mockRestore();
+    });
   });
 
   describe("merge commit marker", () => {

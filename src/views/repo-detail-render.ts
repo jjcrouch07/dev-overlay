@@ -315,21 +315,32 @@ export function renderRepoDetail(
     { passive: false }
   );
 
-  let dragState: { startClientX: number; startVisibleStart: number; startVisibleEnd: number } | null = null;
-
+  // Listeners are attached to `window` only for the duration of an active drag, and removed on
+  // mouseup — never left registered between renders. `renderRepoDetail` rebuilds the whole DOM on
+  // every call (github-status polls, worktree switches, any data change); unconditionally
+  // registering window-level listeners each time, with nothing ever removing the previous
+  // render's, would leak a growing set of closures holding stale (detached) DOM and layout alive
+  // for the life of the pane.
+  function onDragMove(event: MouseEvent): void {
+    const deltaPx = event.clientX - dragStartClientX;
+    const containerWidth = currentContainerWidth();
+    const deltaMs = (deltaPx / containerWidth) * (dragStartVisibleEnd - dragStartVisibleStart);
+    setVisibleRange(dragStartVisibleStart - deltaMs, dragStartVisibleEnd - deltaMs);
+  }
+  function onDragEnd(): void {
+    window.removeEventListener("mousemove", onDragMove);
+    window.removeEventListener("mouseup", onDragEnd);
+  }
+  let dragStartClientX = 0;
+  let dragStartVisibleStart = 0;
+  let dragStartVisibleEnd = 0;
   svg.addEventListener("mousedown", (event: MouseEvent) => {
     if (event.button !== 0) return;
-    dragState = { startClientX: event.clientX, startVisibleStart: visibleStartMs, startVisibleEnd: visibleEndMs };
-  });
-  window.addEventListener("mousemove", (event: MouseEvent) => {
-    if (!dragState) return;
-    const deltaPx = event.clientX - dragState.startClientX;
-    const containerWidth = currentContainerWidth();
-    const deltaMs = (deltaPx / containerWidth) * (dragState.startVisibleEnd - dragState.startVisibleStart);
-    setVisibleRange(dragState.startVisibleStart - deltaMs, dragState.startVisibleEnd - deltaMs);
-  });
-  window.addEventListener("mouseup", () => {
-    dragState = null;
+    dragStartClientX = event.clientX;
+    dragStartVisibleStart = visibleStartMs;
+    dragStartVisibleEnd = visibleEndMs;
+    window.addEventListener("mousemove", onDragMove);
+    window.addEventListener("mouseup", onDragEnd);
   });
 
   function jumpToCommitHash(hash: string): void {
