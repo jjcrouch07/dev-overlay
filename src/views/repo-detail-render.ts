@@ -752,26 +752,32 @@ export function renderRepoDetail(
       }
     }
 
-    // A curve toward an off-screen endpoint uses a short stub relative to the on-screen anchor it
-    // actually connects to, not the (bounded, but still possibly distant) clamped real position —
-    // otherwise the curve's control points, which scale with the endpoint distance, produce a
-    // long sweep dominating the viewport instead of a compact "continues off-screen" indicator.
-    const CURVE_STUB_LENGTH_PX = 36;
-    function curveEndpointFor(hash: string, anchor: { px: number; py: number }): { px: number; py: number } | undefined {
+    // A branch-off/merge-back connector is only ever a smooth curve when BOTH ends are genuinely
+    // on-screen real points — that's the only case where the eye can actually follow an S-shaped
+    // lane change from one visible dot to another. When the far end is off-screen, no curve shape
+    // can represent its real, unbounded-distance position anyway (see resolveAnyPoint) — every
+    // attempt at a compact curved "stub" toward it (shrinking the endpoint distance, widening the
+    // bezier reach, or both) either dominates the viewport, kinks sharply, or — worse — produces a
+    // self-intersecting loop, because a smooth S-curve fundamentally assumes room to move in both
+    // directions its endpoints actually differ in. A plain straight line toward the edge-clamped
+    // position has none of those failure modes: it can't loop or kink, and it reads unambiguously
+    // as "this continues off-screen," exactly like the lane-internal off-screen edges above.
+    function drawLaneConnector(
+      hash: string,
+      anchor: { px: number; py: number },
+      curveClassName: string,
+      straightClassName: string,
+      curveFrom: "anchor-to-other" | "other-to-anchor"
+    ): void {
       const resolved = resolveAnyPoint(hash);
-      if (!resolved) return undefined;
-      if (pointsByHash.has(hash)) return resolved; // on-screen — use its real point as-is
-      const direction = resolved.px < anchor.px ? -1 : 1;
-      // drawCurve's bezier control points are placed `reach` px in from each endpoint, and reach
-      // grows with the vertical gap being bridged (see drawCurve). If this stub's horizontal
-      // distance from the anchor is smaller than that reach, the two control points cross each
-      // other in x — the curve overshoots forward, doubles back past its own start, and produces
-      // a self-intersecting loop instead of a smooth line. The stub's horizontal distance must
-      // stay at least as large as whatever reach drawCurve will compute for it, which itself
-      // scales with this same vertical gap — so growing the stub with the gap keeps them in sync.
-      const verticalGap = Math.abs(resolved.py - anchor.py);
-      const stubDistancePx = Math.max(CURVE_STUB_LENGTH_PX, verticalGap, 2 * MIN_CURVE_REACH_PX);
-      return { px: anchor.px + direction * stubDistancePx, py: resolved.py };
+      if (!resolved) return;
+      if (pointsByHash.has(hash)) {
+        const from = curveFrom === "anchor-to-other" ? anchor : resolved;
+        const to = curveFrom === "anchor-to-other" ? resolved : anchor;
+        drawCurve(from, to, curveClassName);
+      } else {
+        drawEdge(anchor, resolved, straightClassName);
+      }
     }
 
     // branch-off and merge-back edges connecting a lane to its parent lane
@@ -783,12 +789,22 @@ export function renderRepoDetail(
       const last = laneItems[laneItems.length - 1];
 
       if (lane.branchPointHash) {
-        const branchPoint = curveEndpointFor(lane.branchPointHash, first);
-        if (branchPoint) drawCurve(branchPoint, { px: first.px, py: first.py }, `cd-branch-edge cd-lane-${lane.index}`);
+        drawLaneConnector(
+          lane.branchPointHash,
+          { px: first.px, py: first.py },
+          `cd-branch-edge cd-lane-${lane.index}`,
+          `cd-edge cd-lane-${lane.index}`,
+          "other-to-anchor"
+        );
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const mergeCommit = curveEndpointFor(lane.mergeCommitHash, last);
-        if (mergeCommit) drawCurve({ px: last.px, py: last.py }, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
+        drawLaneConnector(
+          lane.mergeCommitHash,
+          { px: last.px, py: last.py },
+          `cd-merge-edge cd-lane-${lane.index}`,
+          `cd-edge cd-lane-${lane.index}`,
+          "anchor-to-other"
+        );
       }
     }
 
