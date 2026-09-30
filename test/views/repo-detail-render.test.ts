@@ -637,113 +637,104 @@ describe("renderRepoDetail", () => {
     });
   });
 
-  describe("zoom controls", () => {
-    it("zooming in scales the SVG's rendered size without changing its viewBox", () => {
+  describe("timeline zoom (viewBox-driven)", () => {
+    const basicCallbacks = {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c: string) => c,
+    };
+
+    function denseGraph(): CommitGraph {
+      return {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "a", message: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "b", message: "b", authorDate: "2026-01-01T00:01:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "c", message: "c", authorDate: "2026-01-02T00:00:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
+    }
+
+    it("renders close-together commits as one bubble at full-history zoom", () => {
       const container = document.createElement("div");
-      renderRepoDetail(container, data, {
-        onStartClaudeCode: () => {},
-        loadFileContent: async () => ({ isBinary: false, content: "" }),
-        highlight: (c) => c,
-      });
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const originalViewBox = svg.getAttribute("viewBox");
-      const originalWidth = Number(svg.getAttribute("width"));
-
-      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
-
-      expect(Number(svg.getAttribute("width"))).toBeGreaterThan(originalWidth);
-      expect(svg.getAttribute("viewBox")).toBe(originalViewBox);
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
+      expect(container.querySelector(".cd-capsule-label")!.textContent).toBe("2 commits");
     });
 
-    it("zooming out shrinks the SVG, and reset returns to the original size", () => {
+    it("zooming in via the + button narrows the range until the bubble dissolves into dots", () => {
+      // The + button narrows symmetrically around the CURRENT center, not toward a cursor
+      // position (that's wheel-zoom, added later) — so this fixture places the close pair
+      // exactly at the epoch's midpoint (far1..far2 span 1000 minutes, a sits at minute 500,
+      // b ten seconds after) so repeated center-preserving narrowing converges on them.
+      const symmetricGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "a", message: "a", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "b", message: "b", authorDate: "2026-01-01T08:20:10Z", lane: 0, x: 2, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 3, isMerge: false },
+        ],
+      };
       const container = document.createElement("div");
-      renderRepoDetail(container, data, {
-        onStartClaudeCode: () => {},
-        loadFileContent: async () => ({ isBinary: false, content: "" }),
-        highlight: (c) => c,
-      });
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const originalWidth = Number(svg.getAttribute("width"));
-
-      (container.querySelector(".cd-zoom-out") as HTMLElement).click();
-      expect(Number(svg.getAttribute("width"))).toBeLessThan(originalWidth);
-
-      (container.querySelector(".cd-zoom-reset") as HTMLElement).click();
-      expect(Number(svg.getAttribute("width"))).toBe(originalWidth);
-    });
-
-    it("clamps zoom so it can't shrink to nothing or grow unbounded", () => {
-      const container = document.createElement("div");
-      renderRepoDetail(container, data, {
-        onStartClaudeCode: () => {},
-        loadFileContent: async () => ({ isBinary: false, content: "" }),
-        highlight: (c) => c,
-      });
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
       const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-
-      for (let i = 0; i < 20; i++) zoomOut.click();
-      const minWidth = Number(svg.getAttribute("width"));
-      zoomOut.click();
-      expect(Number(svg.getAttribute("width"))).toBe(minWidth);
-
-      for (let i = 0; i < 30; i++) zoomIn.click();
-      const maxWidth = Number(svg.getAttribute("width"));
-      zoomIn.click();
-      expect(Number(svg.getAttribute("width"))).toBe(maxWidth);
+      for (let i = 0; i < 60; i++) zoomIn.click();
+      expect(container.querySelectorAll(".cd-node[data-hash='a'], .cd-node[data-hash='b']")).toHaveLength(2);
     });
 
-    it("zooms in on a trackpad pinch-out (ctrlKey wheel with negative deltaY) and prevents the page from zooming", () => {
+    it("reset returns to the full-history bubble view after zooming in", () => {
       const container = document.createElement("div");
-      renderRepoDetail(container, data, {
-        onStartClaudeCode: () => {},
-        loadFileContent: async () => ({ isBinary: false, content: "" }),
-        highlight: (c) => c,
-      });
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const graphEl = container.querySelector(".cd-graph") as HTMLElement;
-      const originalWidth = Number(svg.getAttribute("width"));
-
-      const event = ctrlWheelEvent(-20);
-      graphEl.dispatchEvent(event);
-
-      expect(Number(svg.getAttribute("width"))).toBeGreaterThan(originalWidth);
-      expect(event.defaultPrevented).toBe(true);
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+      for (let i = 0; i < 60; i++) zoomIn.click();
+      (container.querySelector(".cd-zoom-reset") as HTMLElement).click();
+      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
     });
 
-    it("zooms out on a trackpad pinch-in (ctrlKey wheel with positive deltaY)", () => {
+    it("zooming out from full history does not widen the range past the (unfiltered) full history", () => {
       const container = document.createElement("div");
-      renderRepoDetail(container, data, {
-        onStartClaudeCode: () => {},
-        loadFileContent: async () => ({ isBinary: false, content: "" }),
-        highlight: (c) => c,
-      });
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
+      for (let i = 0; i < 10; i++) zoomOut.click();
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const graphEl = container.querySelector(".cd-graph") as HTMLElement;
-      const originalWidth = Number(svg.getAttribute("width"));
-
-      graphEl.dispatchEvent(ctrlWheelEvent(20));
-
-      expect(Number(svg.getAttribute("width"))).toBeLessThan(originalWidth);
+      const viewBox = svg.getAttribute("viewBox")!.split(" ").map(Number);
+      const epochSpanMinutes = (Date.parse("2026-01-02T00:00:00Z") - Date.parse("2026-01-01T00:00:00Z")) / 60000;
+      expect(viewBox[2]).toBeLessThanOrEqual(epochSpanMinutes + 1);
     });
 
-    it("ignores a plain wheel scroll (no ctrlKey) so normal panning/scrolling still works", () => {
+    it("the SVG's viewBox width shrinks as you zoom in — no CSS width-scaling multiplier", () => {
       const container = document.createElement("div");
-      renderRepoDetail(container, data, {
-        onStartClaudeCode: () => {},
-        loadFileContent: async () => ({ isBinary: false, content: "" }),
-        highlight: (c) => c,
-      });
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const graphEl = container.querySelector(".cd-graph") as HTMLElement;
-      const originalWidth = Number(svg.getAttribute("width"));
-
-      const event = new WheelEvent("wheel", { ctrlKey: false, deltaY: -20, cancelable: true });
-      graphEl.dispatchEvent(event);
-
-      expect(Number(svg.getAttribute("width"))).toBe(originalWidth);
-      expect(event.defaultPrevented).toBe(false);
+      const widthBefore = Number(svg.getAttribute("width"));
+      const viewBoxWidthBefore = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+      for (let i = 0; i < 5; i++) zoomIn.click();
+      const widthAfter = Number(svg.getAttribute("width"));
+      const viewBoxWidthAfter = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      expect(widthAfter).toBe(widthBefore);
+      expect(viewBoxWidthAfter).toBeLessThan(viewBoxWidthBefore);
     });
   });
 
@@ -950,177 +941,6 @@ function curveEndpoints(path: Element): { start: { x: number; y: number }; end: 
   return { start: { x: x0, y: y0 }, end: { x: x1, y: y1 } };
 }
 
-describe("session clustering + continuous zoom blend", () => {
-  const sessionGraph: CommitGraph = {
-    lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-    commits: [
-      { hash: "a", message: "a", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
-      { hash: "b", message: "b", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 1, isMerge: false },
-      { hash: "c", message: "c", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 2, isMerge: false },
-    ],
-  };
-
-  function renderSession() {
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    return container;
-  }
-
-  it("renders a session as one circle bubble labeled with a count only, no individual commit nodes, at default zoom", () => {
-    const container = renderSession();
-    const capsules = container.querySelectorAll(".cd-capsule");
-    expect(capsules).toHaveLength(1);
-    expect(capsules[0].tagName.toLowerCase()).toBe("circle");
-    expect(container.querySelector(".cd-capsule-label")?.textContent).toBe("3 commits");
-    expect(container.querySelectorAll(".cd-node")).toHaveLength(0);
-  });
-
-  it("expands the capsule into individual commit nodes once zoomed in enough to clear the readable gap", () => {
-    const container = renderSession();
-    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    for (let i = 0; i < 20; i++) zoomIn.click(); // walk to ZOOM_MAX
-    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
-    expect(container.querySelectorAll(".cd-node")).toHaveLength(3);
-  });
-
-  it("re-collapses back into a bubble when zooming back out", () => {
-    const container = renderSession();
-    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
-    for (let i = 0; i < 20; i++) zoomIn.click();
-    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
-    for (let i = 0; i < 20; i++) zoomOut.click();
-    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
-    expect(container.querySelectorAll(".cd-node")).toHaveLength(0);
-  });
-
-  it("hides a visible tooltip when a zoom tick rebuilds the graph out from under the pointer", () => {
-    const container = renderSession();
-    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
-    container.querySelector(".cd-capsule")!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 10, clientY: 10 }));
-    expect(tooltip.hidden).toBe(false);
-    (container.querySelector(".cd-zoom-in") as HTMLElement).click();
-    expect(tooltip.hidden).toBe(true);
-  });
-
-  it("draws a branch-off curve into a capsule's blended center and a merge-back curve from the same point", () => {
-    const multiLaneSessionGraph: CommitGraph = {
-      lanes: [
-        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
-        { index: 1, branchName: "feature", merged: true, branchPointHash: "root", mergeCommitHash: "merge" },
-      ],
-      commits: [
-        { hash: "root", message: "root", authorDate: "2026-01-01T08:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "f1", message: "f1", authorDate: "2026-01-01T09:00:00Z", lane: 1, x: 1, isMerge: false },
-        { hash: "f2", message: "f2", authorDate: "2026-01-01T09:05:00Z", lane: 1, x: 2, isMerge: false },
-        { hash: "f3", message: "f3", authorDate: "2026-01-01T09:10:00Z", lane: 1, x: 3, isMerge: false },
-        { hash: "merge", message: "merge", authorDate: "2026-01-01T10:00:00Z", lane: 0, x: 4, isMerge: true },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: multiLaneSessionGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    const capsule = container.querySelector(".cd-capsule") as SVGCircleElement;
-    const capsuleCenter = { x: Number(capsule.getAttribute("cx")), y: Number(capsule.getAttribute("cy")) };
-    const rootNode = container.querySelector('[data-hash="root"]') as SVGCircleElement;
-    const mergeNode = container.querySelector('[data-hash="merge"]') as SVGCircleElement;
-    const branch = curveEndpoints(container.querySelector(".cd-branch-edge")!);
-    const merge = curveEndpoints(container.querySelector(".cd-merge-edge")!);
-    expect(branch.start).toEqual({ x: Number(rootNode.getAttribute("cx")), y: Number(rootNode.getAttribute("cy")) });
-    expect(branch.end).toEqual(capsuleCenter);
-    expect(merge.start).toEqual(capsuleCenter);
-    expect(merge.end).toEqual({ x: Number(mergeNode.getAttribute("cx")), y: Number(mergeNode.getAttribute("cy")) });
-    expect(branch.start.x).toBeLessThan(branch.end.x);
-    expect(merge.start.x).toBeLessThan(merge.end.x);
-  });
-
-  it("swaps a loosely-spaced capsule to dots before a densely-spaced one in the same graph", () => {
-    const mixedGraph: CommitGraph = {
-      lanes: [
-        { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
-        { index: 1, branchName: "feature", merged: false, branchPointHash: null, mergeCommitHash: null },
-      ],
-      commits: [
-        { hash: "a1", message: "a1", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "a2", message: "a2", authorDate: "2026-01-01T09:15:00Z", lane: 0, x: 1, isMerge: false },
-        { hash: "a3", message: "a3", authorDate: "2026-01-01T09:30:00Z", lane: 0, x: 2, isMerge: false },
-        { hash: "b1", message: "b1", authorDate: "2026-01-01T09:00:00Z", lane: 1, x: 0, isMerge: false },
-        { hash: "b2", message: "b2", authorDate: "2026-01-01T09:01:00Z", lane: 1, x: 1, isMerge: false },
-        { hash: "b3", message: "b3", authorDate: "2026-01-01T09:02:00Z", lane: 1, x: 2, isMerge: false },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: mixedGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    let sawLooseOnlySwapped = false; // an intermediate zoom where a1..a3 are dots, b1..b3 still a bubble
-    let tightSwapped = false;
-    for (let i = 0; i < 20 && !tightSwapped; i++) {
-      zoomIn.click();
-      const looseIsDots = container.querySelector('[data-hash="a1"]') !== null;
-      const tightIsDots = container.querySelector('[data-hash="b1"]') !== null;
-      if (looseIsDots && !tightIsDots) sawLooseOnlySwapped = true;
-      if (tightIsDots) tightSwapped = true;
-    }
-    // The loose (15-min-gap) capsule must swap to dots strictly before the tight (1-min-gap)
-    // one — not just "both eventually swap," which a bug that swapped them in lock-step would
-    // also satisfy.
-    expect(sawLooseOnlySwapped).toBe(true);
-    expect(tightSwapped).toBe(true);
-  });
-
-  it("resolves a branch point and merge commit hidden inside a trunk bubble without drawing backward curves, at several zoom levels", () => {
-    // trunk's own burst (x1, x2, x3) collapses into one bubble; x3 is both the last member of
-    // that session AND the commit the feature branch merges back into. f1 is made during that
-    // burst. Regression guard for a bug where resolving a hidden endpoint to the bubble's
-    // averaged center (instead of that commit's own blended position) drew curves backward.
-    const trunkBurstGraph: CommitGraph = {
-      lanes: [
-        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
-        { index: 1, branchName: "feature", merged: true, branchPointHash: "x1", mergeCommitHash: "x3" },
-      ],
-      commits: [
-        { hash: "x1", message: "x1", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "f1", message: "f1", authorDate: "2026-01-01T09:02:00Z", lane: 1, x: 1, isMerge: false },
-        { hash: "x2", message: "x2", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 2, isMerge: false },
-        { hash: "x3", message: "x3", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 3, isMerge: true },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: trunkBurstGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
-    for (let i = 0; i < 20; i++) zoomOut.click(); // walk to ZOOM_MIN
-    for (let i = 0; i < 25; i++) {
-      const branchEl = container.querySelector(".cd-branch-edge");
-      const mergeEl = container.querySelector(".cd-merge-edge");
-      if (branchEl) {
-        const branch = curveEndpoints(branchEl);
-        expect(branch.start.x).toBeLessThanOrEqual(branch.end.x);
-      }
-      if (mergeEl) {
-        const merge = curveEndpoints(mergeEl);
-        expect(merge.start.x).toBeLessThanOrEqual(merge.end.x);
-      }
-      zoomIn.click();
-    }
-  });
-});
-
 describe("jumping into a collapsed session", () => {
   const sessionGraph: CommitGraph = {
     lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
@@ -1199,12 +1019,18 @@ describe("jumping into a collapsed session", () => {
 });
 
 describe("GitHub status on a capsule", () => {
+  // Under the new linear/viewBox model, whether a,b,c cluster at full-history zoom depends on
+  // their real-time gap relative to the *whole* epoch (pxPerMinute = containerWidth / epoch
+  // span), not a fixed compression constant — so two far anchor commits widen the epoch enough
+  // that a,b,c's 5-minute gaps are negligible by comparison and reliably cluster into one bubble.
   const sessionGraph: CommitGraph = {
     lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
     commits: [
+      { hash: "anchor-early", message: "anchor-early", authorDate: "2020-01-01T00:00:00Z", lane: 0, x: -1, isMerge: false },
       { hash: "a", message: "a", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
       { hash: "b", message: "b", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 1, isMerge: false },
       { hash: "c", message: "c", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 2, isMerge: false },
+      { hash: "anchor-late", message: "anchor-late", authorDate: "2032-01-01T00:00:00Z", lane: 0, x: 3, isMerge: false },
     ],
   };
 

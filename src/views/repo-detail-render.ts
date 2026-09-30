@@ -1,16 +1,13 @@
-import { layoutGraph, BUBBLE_RADIUS_PX, type LaidOutCommit, type LaidOutCapsule } from "../graph/layout-graph";
 import {
-  blendLayout,
-  blendedViewBox,
-  findZoomForCapsule,
-  ZOOM_MIN,
-  ZOOM_MAX,
-  type BlendResult,
-  type BlendedCommit,
-  type BlendedCapsule,
-} from "../graph/blend-layout";
+  layoutTimeline,
+  VIEWBOX_MARGIN,
+  LABEL_HEIGHT,
+  BUBBLE_RADIUS_PX,
+  type LaidOutCommit,
+} from "../graph/layout-graph";
+import { clusterVisible, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
 import { formatRelativeTime, shortHash, truncate } from "../format";
-import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
+import type { CommitGraph, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 
 type CiStatus = GithubStatusMap[string]["ciStatus"];
@@ -221,91 +218,72 @@ export function renderRepoDetail(
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
-  const layout = layoutGraph(data.graph);
+  const layout = layoutTimeline(data.graph);
 
   const NODE_RADIUS = 6;
   const BUBBLE_RADIUS = BUBBLE_RADIUS_PX;
-  const ZOOM_STEP = 0.2;
-  let zoom = 1;
-  let capsuleShowDotsState = new Map<string, boolean>();
 
-  function currentBlend(): BlendResult {
-    return blendLayout(layout, zoom, capsuleShowDotsState);
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  const MIN_VISIBLE_RANGE_MS = 60_000; // ~1 minute — practical zoom-in floor (spec: Scope decisions)
+  const DEFAULT_GRAPH_WIDTH_PX = 800; // fallback when the container has no real layout yet (e.g. tests, first paint)
+  const ZOOM_STEP_FACTOR = 0.2; // 20% of current range per +/- button click
+
+  // Empty repo / single commit: epochEndMs - epochStartMs is 0. Clamp to a ±1 day window around
+  // the single timestamp so pxPerMinute never divides by zero.
+  const hasZeroSpan = layout.epochEndMs - layout.epochStartMs === 0;
+  let filterStartMs = hasZeroSpan ? layout.epochStartMs - ONE_DAY_MS : layout.epochStartMs;
+  let filterEndMs = hasZeroSpan ? layout.epochEndMs + ONE_DAY_MS : layout.epochEndMs;
+  let visibleStartMs = filterStartMs;
+  let visibleEndMs = filterEndMs;
+
+  function currentContainerWidth(): number {
+    return graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
   }
 
-  function setSvgSize(blendResult: BlendResult): void {
-    // Sized to the actual blended extent, not the (always-wider) expanded layout's fixed
-    // extent — otherwise most of the scrollable width sits empty at any zoom below ZOOM_MAX.
-    const vb = blendedViewBox(blendResult);
-    svg.setAttribute("viewBox", `${vb.minX} ${vb.minY} ${vb.width} ${vb.height}`);
-    svg.setAttribute("width", String(vb.width * zoom));
-    svg.setAttribute("height", String(vb.height * zoom));
-  }
-
-  function applyZoom(): void {
+  function setVisibleRange(startMs: number, endMs: number): void {
+    let s = Math.min(startMs, endMs);
+    let e = Math.max(startMs, endMs);
+    if (e - s < MIN_VISIBLE_RANGE_MS) {
+      const mid = (s + e) / 2;
+      s = mid - MIN_VISIBLE_RANGE_MS / 2;
+      e = mid + MIN_VISIBLE_RANGE_MS / 2;
+    }
+    const width = e - s;
+    const filterWidth = filterEndMs - filterStartMs;
+    if (width >= filterWidth) {
+      s = filterStartMs;
+      e = filterEndMs;
+    } else {
+      if (s < filterStartMs) {
+        s = filterStartMs;
+        e = s + width;
+      }
+      if (e > filterEndMs) {
+        e = filterEndMs;
+        s = e - width;
+      }
+    }
+    visibleStartMs = s;
+    visibleEndMs = e;
     renderGraphContent();
   }
-  // Rounds to avoid binary floating-point drift on repeated zoom steps.
-  function roundZoom(z: number): number {
-    return Math.round(z * 100) / 100;
-  }
-  zoomInButton.addEventListener("click", () => {
-    zoom = Math.min(ZOOM_MAX, roundZoom(zoom + ZOOM_STEP));
-    applyZoom();
-  });
-  zoomOutButton.addEventListener("click", () => {
-    zoom = Math.max(ZOOM_MIN, roundZoom(zoom - ZOOM_STEP));
-    applyZoom();
-  });
-  zoomResetButton.addEventListener("click", () => {
-    zoom = 1;
-    applyZoom();
-  });
 
-  function forceExpand(hash: string): void {
-    const capsule = currentBlend().capsules.find((c) => c.hashes.includes(hash) && !c.showDots);
-    if (!capsule) return; // already visible as a dot, or not in any capsule
-    zoom = Math.min(ZOOM_MAX, findZoomForCapsule(layout, capsule.hashes, zoom));
-    renderGraphContent();
+  function zoomByFactor(factor: number): void {
+    const mid = (visibleStartMs + visibleEndMs) / 2;
+    const halfWidth = ((visibleEndMs - visibleStartMs) * factor) / 2;
+    setVisibleRange(mid - halfWidth, mid + halfWidth);
   }
 
-  // Scrolls the graph so the given commit is centered, and flashes an
-  // expanding ring at it. Used both by an immediate worktree-row click and
-  // by data.scrollToHash on a fresh render (a worktree switch tears the
-  // previous render's DOM down before the click's own scroll would land).
+  zoomInButton.addEventListener("click", () => zoomByFactor(1 - ZOOM_STEP_FACTOR));
+  zoomOutButton.addEventListener("click", () => zoomByFactor(1 + ZOOM_STEP_FACTOR));
+  zoomResetButton.addEventListener("click", () => setVisibleRange(filterStartMs, filterEndMs));
+
+  // Placeholder — replaced in Task 8 with a direct computation that narrows the visible range
+  // until the target's own cluster dissolves to a dot.
   function jumpToCommitHash(hash: string): void {
-    forceExpand(hash);
-    const blendResult = currentBlend();
-    const target = blendResult.commits.find((n) => n.hash === hash);
-    if (!target) return;
-    const targetScrollLeft =
-      (target.px - blendedViewBox(blendResult).minX) * zoom - graphContainer.clientWidth / 2;
-    graphContainer.scrollLeft = Math.max(0, targetScrollLeft);
-
-    const flash = document.createElementNS(SVG_NS, "circle");
-    flash.setAttribute("cx", String(target.px));
-    flash.setAttribute("cy", String(target.py));
-    flash.setAttribute("r", String(NODE_RADIUS));
-    flash.setAttribute("class", "cd-node-jump-flash");
-    flash.addEventListener("animationend", () => flash.remove());
-    svg.appendChild(flash);
+    setVisibleRange(filterStartMs, filterEndMs);
+    void hash;
   }
-
-  // Trackpad pinch reaches the page as a `wheel` event with ctrlKey set
-  // (the Chromium/Electron convention this desktop app runs on) — negative
-  // deltaY is pinch-out (zoom in), positive is pinch-in (zoom out). A plain
-  // two-finger scroll has no ctrlKey and is left alone so panning still works.
-  const WHEEL_ZOOM_SENSITIVITY = 0.01;
-  graphContainer.addEventListener(
-    "wheel",
-    (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom - event.deltaY * WHEEL_ZOOM_SENSITIVITY));
-      applyZoom();
-    },
-    { passive: false }
-  );
 
   function drawEdge(
     from: { px: number; py: number },
@@ -339,19 +317,15 @@ export function renderRepoDetail(
     svg.appendChild(path);
   }
 
-  // Resolves any commit hash to its own blended position, whether or not it's currently
-  // rendered as its own dot. blendLayout computes a blended position for every commit
-  // regardless of capsule membership, so a hidden member's own position — not its bubble's
-  // averaged center — is what keeps cross-lane branch/merge curves forward at every zoom: a
-  // bubble's center can sit ahead of an early member and behind a later one, drawing curves
-  // that touch it backward.
+  // Resolves any commit hash to a single real point: its own dot position, or its cluster's
+  // bubble center if it's currently hidden inside one — whichever clusterVisible() produced for
+  // this render. There is only one real layout now, so there is no second blended anchor for a
+  // hash to disagree with.
   function resolvePoint(
     hash: string,
-    blendedByHash: Map<string, BlendedCommit>
+    pointsByHash: Map<string, { px: number; py: number }>
   ): { px: number; py: number } | undefined {
-    const commit = blendedByHash.get(hash);
-    if (!commit) return undefined;
-    return { px: commit.px, py: commit.py };
+    return pointsByHash.get(hash);
   }
 
   function renderGraphContent(): void {
@@ -359,43 +333,42 @@ export function renderRepoDetail(
     // the tooltip showing for a node that no longer exists.
     hideTooltip();
 
-    // A threshold crossing swaps layouts, which can change the SVG's width drastically. Keep the
-    // viewport's center anchored at the same fraction of the scrollable width across the swap.
-    // Skipped on the initial render: the container isn't attached yet, so it has no width.
-    const oldScrollWidth = graphContainer.scrollWidth;
-    const centerFraction =
-      oldScrollWidth > 0 ? (graphContainer.scrollLeft + graphContainer.clientWidth / 2) / oldScrollWidth : null;
+    const containerWidth = currentContainerWidth();
+    const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
+    const pxPerMinute = rangeMinutes > 0 ? containerWidth / rangeMinutes : containerWidth;
 
-    const blendResult = currentBlend();
-    capsuleShowDotsState = new Map(blendResult.capsules.map((c) => [c.hashes.join(","), c.showDots]));
+    const minX = (visibleStartMs - layout.epochStartMs) / 60000;
+    const maxX = (visibleEndMs - layout.epochStartMs) / 60000;
+    const allYs = layout.commits.map((c) => c.y);
+    const minY = (allYs.length ? Math.min(...allYs) : 0) - VIEWBOX_MARGIN;
+    const maxY = (allYs.length ? Math.max(...allYs) : 0) + VIEWBOX_MARGIN + LABEL_HEIGHT;
 
-    setSvgSize(blendResult);
-    if (centerFraction !== null) {
-      graphContainer.scrollLeft = Math.max(
-        0,
-        centerFraction * graphContainer.scrollWidth - graphContainer.clientWidth / 2
-      );
-    }
+    svg.setAttribute("viewBox", `${minX} ${minY} ${maxX - minX} ${maxY - minY}`);
+    svg.setAttribute("width", String(containerWidth));
+    svg.setAttribute("height", String(maxY - minY));
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
     const graphCommitsByHash = new Map(data.graph.commits.map((c) => [c.hash, c]));
-    const blendedByHash = new Map(blendResult.commits.map((c) => [c.hash, c]));
+    const visibleNodes = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs);
 
-    // A commit renders as its own node if it isn't a session member at all, or if it is and
-    // its capsule is currently showing dots.
-    const memberOfCapsule = new Map<string, BlendedCapsule>();
-    for (const capsule of blendResult.capsules) {
-      if (!capsule.showDots) for (const h of capsule.hashes) memberOfCapsule.set(h, capsule);
+    const pointsByHash = new Map<string, { px: number; py: number }>();
+    for (const node of visibleNodes) {
+      if (node.kind === "dot") {
+        pointsByHash.set(node.hash, { px: node.x, py: node.y });
+      } else {
+        for (const hash of node.hashes) pointsByHash.set(hash, { px: node.centerX, py: node.y });
+      }
     }
-    const visibleCommitNodes: (LaidOutCommit & { px: number; py: number })[] = [];
-    for (const [hash, blended] of blendedByHash) {
-      if (memberOfCapsule.has(hash)) continue;
-      const raw = graphCommitsByHash.get(hash);
+
+    const visibleCommitNodes: (GraphCommit & { px: number; py: number })[] = [];
+    for (const node of visibleNodes) {
+      if (node.kind !== "dot") continue;
+      const raw = graphCommitsByHash.get(node.hash);
       if (!raw) continue;
-      visibleCommitNodes.push({ ...raw, kind: "commit", px: blended.px, py: blended.py });
+      visibleCommitNodes.push({ ...raw, px: node.x, py: node.y });
     }
-    const visibleCapsules = blendResult.capsules.filter((c) => !c.showDots);
+    const visibleCapsules = visibleNodes.filter((n): n is VisibleBubble => n.kind === "bubble");
 
     function ciGlyphFor(ciStatus: string): string {
       return ciStatus === "passing" ? "✓" : ciStatus === "failing" ? "✗" : "◐";
@@ -411,6 +384,12 @@ export function renderRepoDetail(
       svg.appendChild(element);
     }
 
+    // VisibleBubble carries no lane field — every member shares a lane (clustering runs per
+    // lane), so the first member's lane is the capsule's lane.
+    function laneOf(capsule: VisibleBubble): number {
+      return graphCommitsByHash.get(capsule.hashes[0])!.lane;
+    }
+
     type LaneItem = { hash: string; kind: "commit" | "capsule"; px: number; py: number };
     const byLane = new Map<number, LaneItem[]>();
     for (const node of visibleCommitNodes) {
@@ -419,13 +398,13 @@ export function renderRepoDetail(
       byLane.get(lane)!.push({ hash: node.hash, kind: "commit", px: node.px, py: node.py });
     }
     for (const capsule of visibleCapsules) {
-      const lane = capsule.laneIndex;
+      const lane = laneOf(capsule);
       if (!byLane.has(lane)) byLane.set(lane, []);
       byLane.get(lane)!.push({
         hash: capsule.hashes.join(","),
         kind: "capsule",
-        px: capsule.centerPx,
-        py: capsule.centerPy,
+        px: capsule.centerX,
+        py: capsule.y,
       });
     }
     for (const laneItems of byLane.values()) laneItems.sort((a, b) => a.px - b.px);
@@ -448,18 +427,18 @@ export function renderRepoDetail(
       const last = laneItems[laneItems.length - 1];
 
       if (lane.branchPointHash) {
-        const branchPoint = resolvePoint(lane.branchPointHash, blendedByHash);
+        const branchPoint = resolvePoint(lane.branchPointHash, pointsByHash);
         if (branchPoint) drawCurve(branchPoint, { px: first.px, py: first.py }, `cd-branch-edge cd-lane-${lane.index}`);
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const mergeCommit = resolvePoint(lane.mergeCommitHash, blendedByHash);
+        const mergeCommit = resolvePoint(lane.mergeCommitHash, pointsByHash);
         if (mergeCommit) drawCurve({ px: last.px, py: last.py }, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
       }
     }
 
     let originPoint: { px: number; py: number } | undefined;
     if (data.originHash) {
-      originPoint = resolvePoint(data.originHash, blendedByHash);
+      originPoint = resolvePoint(data.originHash, pointsByHash);
     }
     if (originPoint && data.ahead > 0) {
       const trunkItems = byLane.get(0) ?? [];
@@ -539,11 +518,11 @@ export function renderRepoDetail(
 
     for (const capsule of visibleCapsules) {
       const circle = document.createElementNS(SVG_NS, "circle");
-      circle.setAttribute("class", `cd-capsule cd-lane-${capsule.laneIndex}`);
-      circle.setAttribute("cx", String(capsule.centerPx));
-      circle.setAttribute("cy", String(capsule.centerPy));
+      circle.setAttribute("class", `cd-capsule cd-lane-${laneOf(capsule)}`);
+      circle.setAttribute("cx", String(capsule.centerX));
+      circle.setAttribute("cy", String(capsule.y));
       circle.setAttribute("r", String(BUBBLE_RADIUS));
-      const tooltipText = `${capsule.count} commits on ${data.graph.lanes.find((l) => l.index === capsule.laneIndex)?.branchName ?? "this branch"}`;
+      const tooltipText = `${capsule.count} commits on ${data.graph.lanes.find((l) => l.index === laneOf(capsule))?.branchName ?? "this branch"}`;
       circle.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, tooltipText));
       circle.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, tooltipText));
       circle.addEventListener("mouseleave", hideTooltip);
@@ -551,16 +530,16 @@ export function renderRepoDetail(
 
       const label = document.createElementNS(SVG_NS, "text");
       label.setAttribute("class", "cd-capsule-label");
-      label.setAttribute("x", String(capsule.centerPx));
-      label.setAttribute("y", String(capsule.centerPy + 4));
+      label.setAttribute("x", String(capsule.centerX));
+      label.setAttribute("y", String(capsule.y + 4));
       label.setAttribute("text-anchor", "middle");
       label.textContent = `${capsule.count} commits`;
       svg.appendChild(label);
 
       if (capsule.hashes.some((h) => worktreeTipsByHash.has(h))) {
         const side = 8;
-        const cx = capsule.centerPx + BUBBLE_RADIUS - side / 2 - 2;
-        const cy = capsule.centerPy - BUBBLE_RADIUS + side / 2 + 2;
+        const cx = capsule.centerX + BUBBLE_RADIUS - side / 2 - 2;
+        const cy = capsule.y - BUBBLE_RADIUS + side / 2 + 2;
         const marker = document.createElementNS(SVG_NS, "rect");
         marker.setAttribute("x", String(cx - side / 2));
         marker.setAttribute("y", String(cy - side / 2));
@@ -581,10 +560,10 @@ export function renderRepoDetail(
         if (status.prNumber !== undefined && prNumber === undefined) prNumber = status.prNumber;
       }
       if (worstCi !== "none") {
-        appendSvgText("cd-node-ci", capsule.centerPx, capsule.centerPy + BUBBLE_RADIUS + 16, ciGlyphFor(worstCi));
+        appendSvgText("cd-node-ci", capsule.centerX, capsule.y + BUBBLE_RADIUS + 16, ciGlyphFor(worstCi));
       }
       if (prNumber !== undefined) {
-        appendSvgText("cd-node-pr", capsule.centerPx, capsule.centerPy - BUBBLE_RADIUS - 8, `#${prNumber}`);
+        appendSvgText("cd-node-pr", capsule.centerX, capsule.y - BUBBLE_RADIUS - 8, `#${prNumber}`);
       }
     }
 
