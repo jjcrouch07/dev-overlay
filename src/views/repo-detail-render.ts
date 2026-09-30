@@ -139,6 +139,16 @@ export function renderRepoDetail(
   const graphContainer = document.createElement("div");
   graphContainer.className = "cd-graph";
 
+  // A worktree points at exactly one commit (its current HEAD) — this maps
+  // that commit's hash back to the worktree, and separately tracks which
+  // branch names currently have a live worktree, for the legend glyph.
+  const worktreeTipsByHash = new Map<string, WorktreeInfo>();
+  const worktreeBranches = new Set<string>();
+  for (const wt of data.worktrees ?? []) {
+    if (wt.lastCommitHash) worktreeTipsByHash.set(wt.lastCommitHash, wt);
+    if (wt.branch) worktreeBranches.add(wt.branch);
+  }
+
   if (data.graph.lanes.length > 0) {
     const legend = document.createElement("div");
     legend.className = "cd-lane-legend";
@@ -151,6 +161,13 @@ export function renderRepoDetail(
       label.className = "cd-legend-label";
       label.textContent = lane.branchName;
       item.append(swatch, label);
+      if (worktreeBranches.has(lane.branchName)) {
+        const glyph = document.createElement("span");
+        glyph.className = "cd-legend-worktree-glyph";
+        glyph.textContent = "\u{1F4C1}";
+        glyph.title = "Has an active worktree";
+        item.appendChild(glyph);
+      }
       legend.appendChild(item);
     }
     graphContainer.appendChild(legend);
@@ -312,19 +329,38 @@ export function renderRepoDetail(
   const MAX_MESSAGE_CHARS = 20;
 
   for (const commit of laidOut) {
-    const circle = document.createElementNS(SVG_NS, "circle");
-    circle.setAttribute("cx", String(commit.px));
-    circle.setAttribute("cy", String(commit.py));
-    circle.setAttribute("r", String(NODE_RADIUS));
-    circle.setAttribute(
-      "class",
-      commit.isMerge ? `cd-node cd-node-merge cd-lane-${commit.lane}` : `cd-node cd-lane-${commit.lane}`
-    );
-    circle.dataset.hash = commit.hash;
-    circle.addEventListener("mouseenter", (event) => showTooltip(event, commit.message));
-    circle.addEventListener("mousemove", (event) => showTooltip(event, commit.message));
-    circle.addEventListener("mouseleave", hideTooltip);
-    svg.appendChild(circle);
+    const isWorktreeTip = worktreeTipsByHash.has(commit.hash);
+    const nodeClass = commit.isMerge
+      ? `cd-node cd-node-merge cd-lane-${commit.lane}`
+      : `cd-node cd-lane-${commit.lane}`;
+
+    let nodeEl: SVGElement;
+    if (isWorktreeTip) {
+      // A diamond, not a ring or badge, so it reads at a glance and doesn't
+      // rely on color — this is the one commit a worktree currently has
+      // checked out, distinct from every other commit merely belonging to
+      // the same branch's history.
+      const side = NODE_RADIUS * 2.2;
+      const rect = document.createElementNS(SVG_NS, "rect");
+      rect.setAttribute("x", String(commit.px - side / 2));
+      rect.setAttribute("y", String(commit.py - side / 2));
+      rect.setAttribute("width", String(side));
+      rect.setAttribute("height", String(side));
+      rect.setAttribute("transform", `rotate(45 ${commit.px} ${commit.py})`);
+      nodeEl = rect;
+    } else {
+      const circle = document.createElementNS(SVG_NS, "circle");
+      circle.setAttribute("cx", String(commit.px));
+      circle.setAttribute("cy", String(commit.py));
+      circle.setAttribute("r", String(NODE_RADIUS));
+      nodeEl = circle;
+    }
+    nodeEl.setAttribute("class", nodeClass);
+    nodeEl.dataset.hash = commit.hash;
+    nodeEl.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, commit.message));
+    nodeEl.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, commit.message));
+    nodeEl.addEventListener("mouseleave", hideTooltip);
+    svg.appendChild(nodeEl);
 
     const messageText = document.createElementNS(SVG_NS, "text");
     messageText.setAttribute("class", "cd-node-message");
@@ -404,7 +440,21 @@ export function renderRepoDetail(
       }
       const branchLabel = wt.branch ?? wt.lastCommitHash.slice(0, 7);
       row.textContent = branchLabel;
-      row.addEventListener("click", () => callbacks.onSelectWorktree?.(wt.path));
+      row.addEventListener("click", () => {
+        callbacks.onSelectWorktree?.(wt.path);
+        const target = wt.lastCommitHash ? laidOut.find((c) => c.hash === wt.lastCommitHash) : undefined;
+        if (!target) return;
+        const targetScrollLeft = (target.px - minX) * zoom - graphContainer.clientWidth / 2;
+        graphContainer.scrollLeft = Math.max(0, targetScrollLeft);
+
+        const flash = document.createElementNS(SVG_NS, "circle");
+        flash.setAttribute("cx", String(target.px));
+        flash.setAttribute("cy", String(target.py));
+        flash.setAttribute("r", String(NODE_RADIUS));
+        flash.setAttribute("class", "cd-node-jump-flash");
+        flash.addEventListener("animationend", () => flash.remove());
+        svg.appendChild(flash);
+      });
       worktreePanel.appendChild(row);
     }
 

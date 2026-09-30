@@ -9,6 +9,7 @@ import {
   getOriginTipHash,
   getAheadCount,
   getGithubRemote,
+  getHeadCommit,
 } from "../scanner/git-log";
 import { buildCommitGraph } from "../graph/build-graph";
 import { buildFileTree } from "../scanner/file-tree";
@@ -119,14 +120,18 @@ export class RepoDetailView extends ItemView {
         buildFileTree(worktreePath),
         listWorktrees(this.repoPath),
       ]);
-      const worktrees: WorktreeInfo[] = rawWorktrees.map((wt) => ({
-        path: wt.path,
-        branch: wt.branch,
-        isMain: wt.path === this.repoPath,
-        lastCommitHash: "",
-        lastCommitMessage: "",
-        lastCommitDate: "",
-      }));
+      const worktreeHeads = await Promise.all(rawWorktrees.map((wt) => getHeadCommit(wt.path)));
+      const worktrees: WorktreeInfo[] = rawWorktrees.map((wt, i) => {
+        const head = worktreeHeads[i];
+        return {
+          path: wt.path,
+          branch: wt.branch,
+          isMain: wt.path === this.repoPath,
+          lastCommitHash: head?.hash ?? "",
+          lastCommitMessage: head?.message ?? "",
+          lastCommitDate: head?.authorDate ?? "",
+        };
+      });
 
       if (branchTips.length === 0 || commits.length === 0) {
         this.lastLocalData = {

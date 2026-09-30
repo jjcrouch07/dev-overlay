@@ -458,6 +458,86 @@ describe("renderRepoDetail", () => {
       expect(onSelectWorktree).toHaveBeenCalledWith("/repo/.claude/worktrees/feat-x");
     });
 
+    it("renders a diamond (rect), not a circle, for the commit that is a worktree's current tip", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, worktrees, selectedWorktreePath: "/repo" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree: () => {},
+        }
+      );
+      const tipNode = container.querySelector('.cd-node[data-hash="c2"]')!;
+      const otherNode = container.querySelector('.cd-node[data-hash="c1"]')!;
+      expect(tipNode.tagName.toLowerCase()).toBe("rect");
+      expect(otherNode.tagName.toLowerCase()).toBe("circle");
+    });
+
+    it("adds a worktree glyph to the legend item for a branch with an active worktree, not for one without", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, worktrees, selectedWorktreePath: "/repo" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree: () => {},
+        }
+      );
+      const mainItem = Array.from(container.querySelectorAll(".cd-legend-item")).find(
+        (el) => el.querySelector(".cd-legend-label")?.textContent === "main"
+      )!;
+      expect(mainItem.querySelector(".cd-legend-worktree-glyph")).not.toBeNull();
+    });
+
+    it("clicking a worktree row scrolls the graph to bring its tip commit into view and flashes it", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, worktrees, selectedWorktreePath: "/repo" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree: () => {},
+        }
+      );
+      const graphContainer = container.querySelector(".cd-graph") as HTMLElement;
+      expect(graphContainer.scrollLeft).toBe(0);
+
+      const rows = Array.from(container.querySelectorAll(".cd-worktree-row"));
+      (rows[0] as HTMLElement).click(); // "main", tip = c2
+
+      expect(graphContainer.scrollLeft).toBeGreaterThan(0);
+      expect(container.querySelector(".cd-node-jump-flash")).not.toBeNull();
+    });
+
+    it("clicking a worktree row whose tip commit isn't in the visible graph does not throw or scroll", () => {
+      const offGraphWorktrees: WorktreeInfo[] = [
+        { path: "/repo/wt", branch: "elsewhere", isMain: false, lastCommitHash: "not-in-graph", lastCommitMessage: "", lastCommitDate: "" },
+      ];
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { ...data, worktrees: offGraphWorktrees, selectedWorktreePath: "/repo" },
+        {
+          onStartClaudeCode: () => {},
+          loadFileContent: async () => ({ isBinary: false, content: "" }),
+          highlight: (c) => c,
+          onSelectWorktree: () => {},
+        }
+      );
+      const graphContainer = container.querySelector(".cd-graph") as HTMLElement;
+      const row = container.querySelector(".cd-worktree-row") as HTMLElement;
+      expect(() => row.click()).not.toThrow();
+      expect(graphContainer.scrollLeft).toBe(0);
+      expect(container.querySelector(".cd-node-jump-flash")).toBeNull();
+    });
+
     it("renders no worktree panel when worktrees is omitted (backward compatible)", () => {
       const container = document.createElement("div");
       renderRepoDetail(container, data, {

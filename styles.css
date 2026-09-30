@@ -157,6 +157,7 @@
   padding: 12px 16px;
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
+  scroll-behavior: smooth;
 }
 .cd-zoom-bar {
   display: flex;
@@ -204,6 +205,27 @@
   font-family: var(--font-monospace);
   font-size: 11px;
   color: var(--text-muted);
+}
+.cd-legend-worktree-glyph {
+  font-size: 10px;
+  color: var(--text-faint);
+  margin-left: 1px;
+}
+.cd-node-jump-flash {
+  fill: none;
+  stroke: var(--text-normal);
+  stroke-width: 2;
+  animation: cd-jump-flash 900ms ease-out;
+}
+@keyframes cd-jump-flash {
+  from {
+    r: 6;
+    opacity: 1;
+  }
+  to {
+    r: 24;
+    opacity: 0;
+  }
 }
 .cd-tooltip {
   position: absolute;
