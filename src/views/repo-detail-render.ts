@@ -433,11 +433,23 @@ export function renderRepoDetail(
     const path = document.createElementNS(SVG_NS, "path");
     const dx = to.px - from.px;
     const dy = to.py - from.py;
-    // Reach must scale with the vertical gap too, not just the horizontal one — an off-screen
-    // branch-point stub deliberately keeps dx tiny (CURVE_STUB_LENGTH_PX) to avoid a dominant
-    // sweep, but its real lane can still sit well away in y. Sizing reach from dx alone squeezes
-    // that vertical gap into a narrow S and kinks it into a tight hook.
-    const reach = Math.max(MIN_CURVE_REACH_PX, Math.abs(dx) / 2, Math.abs(dy) / 2);
+    // Reach should widen for a large vertical gap too, not just a large horizontal one — a small
+    // dx with a big dy otherwise squeezes that vertical gap into a narrow S and kinks it into a
+    // tight hook. But reach must never exceed half of |dx|: c1 sits `reach` in from `from` and c2
+    // sits `reach` in from `to`, and if `reach` is more than half their horizontal distance, c1
+    // ends up PAST c2 in the direction of travel — the curve overshoots forward, doubles back
+    // past its own start, and self-intersects into a loop, which is worse than a kink. Callers
+    // that control the endpoint placement (e.g. an off-screen stub) should grow dx itself to stay
+    // ahead of this cap, rather than relying on reach alone to smooth things out.
+    const desiredReach = Math.max(MIN_CURVE_REACH_PX, Math.abs(dy) / 2);
+    // Below a couple of screen px, `from` and `to` are visually the same point (e.g. a 30-second
+    // gap at full-history zoom) — any reach just draws a small decorative loop around that single
+    // spot, which is indistinguishable from a smooth curve since there's no separated position for
+    // it to visibly overshoot past. Once dx is large enough to read as two distinct positions,
+    // though, letting reach exceed half of it draws a curve that overshoots one endpoint, doubles
+    // back past it, and only then reaches the other — a visible, broken-looking loop.
+    const DX_VISUALLY_DISTINCT_PX = 2;
+    const reach = Math.abs(dx) > DX_VISUALLY_DISTINCT_PX ? Math.min(desiredReach, Math.abs(dx) / 2) : desiredReach;
     const direction = dx >= 0 ? 1 : -1;
     const c1x = from.px + direction * reach;
     const c2x = to.px - direction * reach;
@@ -750,7 +762,16 @@ export function renderRepoDetail(
       if (!resolved) return undefined;
       if (pointsByHash.has(hash)) return resolved; // on-screen — use its real point as-is
       const direction = resolved.px < anchor.px ? -1 : 1;
-      return { px: anchor.px + direction * CURVE_STUB_LENGTH_PX, py: resolved.py };
+      // drawCurve's bezier control points are placed `reach` px in from each endpoint, and reach
+      // grows with the vertical gap being bridged (see drawCurve). If this stub's horizontal
+      // distance from the anchor is smaller than that reach, the two control points cross each
+      // other in x — the curve overshoots forward, doubles back past its own start, and produces
+      // a self-intersecting loop instead of a smooth line. The stub's horizontal distance must
+      // stay at least as large as whatever reach drawCurve will compute for it, which itself
+      // scales with this same vertical gap — so growing the stub with the gap keeps them in sync.
+      const verticalGap = Math.abs(resolved.py - anchor.py);
+      const stubDistancePx = Math.max(CURVE_STUB_LENGTH_PX, verticalGap, 2 * MIN_CURVE_REACH_PX);
+      return { px: anchor.px + direction * stubDistancePx, py: resolved.py };
     }
 
     // branch-off and merge-back edges connecting a lane to its parent lane
