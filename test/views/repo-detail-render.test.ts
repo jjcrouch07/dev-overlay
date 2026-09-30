@@ -736,6 +736,53 @@ describe("renderRepoDetail", () => {
       expect(widthAfter).toBe(widthBefore);
       expect(viewBoxWidthAfter).toBeLessThan(viewBoxWidthBefore);
     });
+
+    it("wheel-zoom (ctrl+wheel) keeps the date under the cursor at the same screen fraction across a zoom step", () => {
+      const container = document.createElement("div");
+      document.body.appendChild(container); // getBoundingClientRect needs attachment in happy-dom
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+
+      function dateAtCursorFraction(fraction: number): number {
+        const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
+        return vb[0] + fraction * vb[2];
+      }
+
+      const beforeX = dateAtCursorFraction(0.5);
+      const widthBefore = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      // happy-dom's getBoundingClientRect() on an SVG element returns an all-zero rect (no real
+      // layout engine) — the implementation falls back to its own DEFAULT_GRAPH_WIDTH_PX (800)
+      // in that case, so the cursor's clientX must target that same fallback width's midpoint,
+      // not a real measured rect, to land at screen fraction 0.5.
+      const cursorClientX = 400;
+      const event = ctrlWheelEvent(-50);
+      Object.defineProperty(event, "clientX", { value: cursorClientX, configurable: true });
+      svg.dispatchEvent(event);
+
+      const afterX = dateAtCursorFraction(0.5);
+      const widthAfter = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      expect(widthAfter).toBeLessThan(widthBefore); // pinch-out (negative deltaY) narrows the range
+      expect(afterX).toBeCloseTo(beforeX, 1);
+      document.body.removeChild(container);
+    });
+
+    it("wheel-zoom without ctrlKey is ignored (plain scroll still works)", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const before = svg.getAttribute("viewBox");
+      const event = new WheelEvent("wheel", { ctrlKey: false, deltaY: -50, cancelable: true });
+      svg.dispatchEvent(event);
+      expect(svg.getAttribute("viewBox")).toBe(before);
+    });
   });
 
   describe("merge commit marker", () => {

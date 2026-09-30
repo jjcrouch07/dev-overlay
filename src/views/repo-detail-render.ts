@@ -278,6 +278,34 @@ export function renderRepoDetail(
   zoomOutButton.addEventListener("click", () => zoomByFactor(1 + ZOOM_STEP_FACTOR));
   zoomResetButton.addEventListener("click", () => setVisibleRange(filterStartMs, filterEndMs));
 
+  const WHEEL_ZOOM_SENSITIVITY = 0.01;
+
+  function dateAtClientX(clientX: number): number {
+    const rect = svg.getBoundingClientRect();
+    const width = rect.width || currentContainerWidth();
+    const fraction = width > 0 ? (clientX - rect.left) / width : 0.5;
+    return visibleStartMs + fraction * (visibleEndMs - visibleStartMs);
+  }
+
+  // Trackpad pinch reaches the page as a `wheel` event with ctrlKey set (the Chromium/Electron
+  // convention this desktop app runs on) — negative deltaY is pinch-out (zoom in), positive is
+  // pinch-in (zoom out). A plain two-finger scroll has no ctrlKey and is left alone.
+  svg.addEventListener(
+    "wheel",
+    (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const anchorMs = dateAtClientX(event.clientX);
+      const currentWidth = visibleEndMs - visibleStartMs;
+      const factor = 1 + event.deltaY * WHEEL_ZOOM_SENSITIVITY;
+      const newWidth = Math.max(MIN_VISIBLE_RANGE_MS, currentWidth * factor);
+      const anchorFraction = currentWidth > 0 ? (anchorMs - visibleStartMs) / currentWidth : 0.5;
+      const newStart = anchorMs - anchorFraction * newWidth;
+      setVisibleRange(newStart, newStart + newWidth);
+    },
+    { passive: false }
+  );
+
   // Placeholder — replaced in Task 8 with a direct computation that narrows the visible range
   // until the target's own cluster dissolves to a dot.
   function jumpToCommitHash(hash: string): void {
