@@ -785,6 +785,53 @@ describe("renderRepoDetail", () => {
     });
   });
 
+  describe("drag-to-pan", () => {
+    it("dragging left shifts the visible range forward in time without changing its width", () => {
+      const container = document.createElement("div");
+      const denseGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "a", message: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "b", message: "b", authorDate: "2026-06-01T00:00:00Z", lane: 0, x: 1, isMerge: false },
+        ],
+      };
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph, originHash: null, ahead: 0, fileTree: [] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      // Panning needs slack: at full-zoom the visible range already equals the filter range (by
+      // design — there's nowhere to pan to when everything is already shown), so zoom in first.
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const widthBefore = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      const minXBefore = Number(svg.getAttribute("viewBox")!.split(" ")[0]);
+
+      svg.dispatchEvent(new MouseEvent("mousedown", { clientX: 400, button: 0 }));
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 })); // drag left 100px
+      window.dispatchEvent(new MouseEvent("mouseup"));
+
+      const widthAfter = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      const minXAfter = Number(svg.getAttribute("viewBox")!.split(" ")[0]);
+      expect(widthAfter).toBeCloseTo(widthBefore, 5);
+      expect(minXAfter).toBeGreaterThan(minXBefore); // panned forward in time
+    });
+
+    it("a plain mousemove with no prior mousedown does not pan", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const before = svg.getAttribute("viewBox");
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 }));
+      expect(svg.getAttribute("viewBox")).toBe(before);
+    });
+  });
+
   describe("merge commit marker", () => {
     it("marks a merge commit's node distinctly from a regular commit", () => {
       const mergeGraph: CommitGraph = {

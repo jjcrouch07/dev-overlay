@@ -306,6 +306,23 @@ export function renderRepoDetail(
     { passive: false }
   );
 
+  let dragState: { startClientX: number; startVisibleStart: number; startVisibleEnd: number } | null = null;
+
+  svg.addEventListener("mousedown", (event: MouseEvent) => {
+    if (event.button !== 0) return;
+    dragState = { startClientX: event.clientX, startVisibleStart: visibleStartMs, startVisibleEnd: visibleEndMs };
+  });
+  window.addEventListener("mousemove", (event: MouseEvent) => {
+    if (!dragState) return;
+    const deltaPx = event.clientX - dragState.startClientX;
+    const containerWidth = currentContainerWidth();
+    const deltaMs = (deltaPx / containerWidth) * (dragState.startVisibleEnd - dragState.startVisibleStart);
+    setVisibleRange(dragState.startVisibleStart - deltaMs, dragState.startVisibleEnd - deltaMs);
+  });
+  window.addEventListener("mouseup", () => {
+    dragState = null;
+  });
+
   // Placeholder — replaced in Task 8 with a direct computation that narrows the visible range
   // until the target's own cluster dissolves to a dot.
   function jumpToCommitHash(hash: string): void {
