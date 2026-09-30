@@ -383,7 +383,24 @@ export function renderRepoDetail(
   }
 
   function renderGraphContent(): void {
+    // Removing the hovered node below never fires its mouseleave, which would otherwise leave
+    // the tooltip showing for a node that no longer exists.
+    hideTooltip();
+
+    // A threshold crossing swaps layouts, which can change the SVG's width drastically. Keep the
+    // viewport's center anchored at the same fraction of the scrollable width across the swap.
+    // Skipped on the initial render: the container isn't attached yet, so it has no width.
+    const oldScrollWidth = graphContainer.scrollWidth;
+    const centerFraction =
+      oldScrollWidth > 0 ? (graphContainer.scrollLeft + graphContainer.clientWidth / 2) / oldScrollWidth : null;
     setSvgSize();
+    if (centerFraction !== null) {
+      graphContainer.scrollLeft = Math.max(
+        0,
+        centerFraction * graphContainer.scrollWidth - graphContainer.clientWidth / 2
+      );
+    }
+
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
     const { nodes } = activeLayout();

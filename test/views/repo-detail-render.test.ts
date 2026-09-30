@@ -987,6 +987,39 @@ describe("session clustering + zoom expand", () => {
     expect(container.querySelectorAll(".cd-node")).toHaveLength(3);
   });
 
+  it("hides a visible tooltip when a threshold crossing rebuilds the graph out from under the pointer", () => {
+    const container = renderSession();
+    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
+    container.querySelector(".cd-capsule")!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 10, clientY: 10 }));
+    expect(tooltip.hidden).toBe(false);
+    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+    for (let i = 0; i < 5; i++) zoomIn.click(); // crosses ZOOM_EXPAND_THRESHOLD on the 5th click
+    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
+    expect(tooltip.hidden).toBe(true);
+  });
+
+  it("keeps the viewport's center anchored at the same fraction of the scroll width across a threshold crossing", () => {
+    const container = renderSession();
+    const graphContainer = container.querySelector(".cd-graph") as HTMLElement;
+    const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+    // happy-dom does no layout, so model it: the scrollable width is the SVG's rendered width
+    Object.defineProperty(graphContainer, "scrollWidth", {
+      configurable: true,
+      get: () => Number(svg.getAttribute("width")),
+    });
+    Object.defineProperty(graphContainer, "clientWidth", { configurable: true, value: 100 });
+    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+    for (let i = 0; i < 4; i++) zoomIn.click(); // zoom 1.8, still collapsed
+    const oldWidth = graphContainer.scrollWidth;
+    graphContainer.scrollLeft = 100;
+    const fraction = (100 + 50) / oldWidth;
+
+    zoomIn.click(); // zoom 2.0 -> expanded layout, different width
+    const newWidth = graphContainer.scrollWidth;
+    expect(newWidth).not.toBe(oldWidth);
+    expect(graphContainer.scrollLeft).toBeCloseTo(fraction * newWidth - 50);
+  });
+
   it("re-collapses back into a capsule when zooming back out below the threshold", () => {
     const container = renderSession();
     const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
