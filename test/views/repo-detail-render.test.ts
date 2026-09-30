@@ -952,6 +952,46 @@ describe("renderRepoDetail", () => {
       const gridXAfter = Number(container.querySelector(".cd-grid-line")!.getAttribute("x1"));
       expect(gridXAfter).not.toBe(gridXBefore);
     });
+
+    it("draws gridlines behind the graph content, not on top of it", () => {
+      // Gridlines must be earlier in the SVG's child order than edges/nodes/capsules — SVG has
+      // no z-index, paint order is DOM order, so a gridline appended after the graph content
+      // paints over it, visually slicing through merge curves and bubbles.
+      const mergeGraph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature", merged: true, branchPointHash: "root", mergeCommitHash: "merge" },
+        ],
+        commits: [
+          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "f1", authorDate: "2026-02-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
+          { hash: "merge", message: "merge", authorDate: "2026-03-01T00:00:00Z", lane: 0, x: 2, isMerge: true },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: mergeGraph, originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const children = Array.from(svg.children);
+      const lastGridLineIndex = children.reduce(
+        (last, el, i) => (el.classList.contains("cd-grid-line") ? i : last),
+        -1
+      );
+      const firstContentIndex = children.findIndex(
+        (el) =>
+          el.classList.contains("cd-edge") ||
+          el.classList.contains("cd-node") ||
+          el.classList.contains("cd-capsule") ||
+          el.classList.contains("cd-branch-edge") ||
+          el.classList.contains("cd-merge-edge")
+      );
+      expect(lastGridLineIndex).toBeGreaterThan(-1);
+      expect(firstContentIndex).toBeGreaterThan(-1);
+      expect(lastGridLineIndex).toBeLessThan(firstContentIndex);
+    });
   });
 
   describe("drag-to-pan", () => {

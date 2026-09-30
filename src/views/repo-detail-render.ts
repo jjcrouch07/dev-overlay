@@ -499,6 +499,41 @@ export function renderRepoDetail(
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
+    // Date ruler: a fixed band below the graph content, with a gridline running up from each
+    // tick through the full graph height — drawn in the same screen-pixel space as the commit
+    // nodes, so it pans/zooms exactly in sync and always shows "what point in time" is on screen.
+    // Drawn first so it paints behind the graph content (SVG has no z-index; paint order is DOM
+    // order) — appending it last would draw gridlines on top of edges, curves, and bubbles.
+    const rulerTop = maxY;
+    const rulerBg = document.createElementNS(SVG_NS, "rect");
+    rulerBg.setAttribute("class", "cd-ruler-bg");
+    rulerBg.setAttribute("x", String(minX));
+    rulerBg.setAttribute("y", String(rulerTop));
+    rulerBg.setAttribute("width", String(maxX - minX));
+    rulerBg.setAttribute("height", String(RULER_HEIGHT));
+    svg.appendChild(rulerBg);
+
+    const ticks = computeTimelineTicks(visibleStartMs, visibleEndMs);
+    for (const tick of ticks) {
+      const tickX = ((tick.ms - visibleStartMs) / 60000) * pxPerMinute;
+
+      const gridLine = document.createElementNS(SVG_NS, "line");
+      gridLine.setAttribute("class", tick.major ? "cd-grid-line cd-grid-line-major" : "cd-grid-line");
+      gridLine.setAttribute("x1", String(tickX));
+      gridLine.setAttribute("x2", String(tickX));
+      gridLine.setAttribute("y1", String(minY));
+      gridLine.setAttribute("y2", String(rulerTop));
+      svg.appendChild(gridLine);
+
+      const label = document.createElementNS(SVG_NS, "text");
+      label.setAttribute("class", tick.major ? "cd-ruler-label cd-ruler-label-major" : "cd-ruler-label");
+      label.setAttribute("x", String(tickX));
+      label.setAttribute("y", String(rulerTop + RULER_HEIGHT - 10));
+      label.setAttribute("text-anchor", "middle");
+      label.textContent = tick.label;
+      svg.appendChild(label);
+    }
+
     const graphCommitsByHash = new Map(data.graph.commits.map((c) => [c.hash, c]));
     const visibleNodes = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs);
 
@@ -728,39 +763,6 @@ export function renderRepoDetail(
       tick.setAttribute("y1", String(originPoint.py + NODE_RADIUS));
       tick.setAttribute("y2", String(originPoint.py + NODE_RADIUS + 24));
       svg.appendChild(tick);
-    }
-
-    // Date ruler: a fixed band below the graph content, with a gridline running up from each
-    // tick through the full graph height — drawn in the same screen-pixel space as the commit
-    // nodes, so it pans/zooms exactly in sync and always shows "what point in time" is on screen.
-    const rulerTop = maxY;
-    const rulerBg = document.createElementNS(SVG_NS, "rect");
-    rulerBg.setAttribute("class", "cd-ruler-bg");
-    rulerBg.setAttribute("x", String(minX));
-    rulerBg.setAttribute("y", String(rulerTop));
-    rulerBg.setAttribute("width", String(maxX - minX));
-    rulerBg.setAttribute("height", String(RULER_HEIGHT));
-    svg.appendChild(rulerBg);
-
-    const ticks = computeTimelineTicks(visibleStartMs, visibleEndMs);
-    for (const tick of ticks) {
-      const tickX = ((tick.ms - visibleStartMs) / 60000) * pxPerMinute;
-
-      const gridLine = document.createElementNS(SVG_NS, "line");
-      gridLine.setAttribute("class", tick.major ? "cd-grid-line cd-grid-line-major" : "cd-grid-line");
-      gridLine.setAttribute("x1", String(tickX));
-      gridLine.setAttribute("x2", String(tickX));
-      gridLine.setAttribute("y1", String(minY));
-      gridLine.setAttribute("y2", String(rulerTop));
-      svg.appendChild(gridLine);
-
-      const label = document.createElementNS(SVG_NS, "text");
-      label.setAttribute("class", tick.major ? "cd-ruler-label cd-ruler-label-major" : "cd-ruler-label");
-      label.setAttribute("x", String(tickX));
-      label.setAttribute("y", String(rulerTop + RULER_HEIGHT - 10));
-      label.setAttribute("text-anchor", "middle");
-      label.textContent = tick.label;
-      svg.appendChild(label);
     }
   }
 
