@@ -4,8 +4,7 @@ import { findSessions, type CommitSession } from "./cluster-commits";
 export const SPACING_MIN_PX = 40;
 export const SPACING_MAX_PX = 220;
 export const SPACING_K = 26;
-export const CAPSULE_WIDTH_PX = 150;
-export const ZOOM_EXPAND_THRESHOLD = 2.0;
+export const BUBBLE_RADIUS_PX = 14;
 
 const BASELINE_Y = 110;
 const LANE_HEIGHT = 70;
@@ -23,9 +22,9 @@ export interface LaidOutCapsule {
   laneIndex: number;
   hashes: string[]; // chronological, oldest first
   count: number;
-  px: number; // left edge
+  px: number; // left edge of the capsule's footprint (center = px + radius)
   py: number;
-  width: number;
+  radius: number;
 }
 
 export type LaidOutNode = LaidOutCommit | LaidOutCapsule;
@@ -142,7 +141,7 @@ function buildLayout(graph: CommitGraph, sessions: CommitSession[]): GraphLayout
   for (const unit of units) {
     const lane = unit.type === "commit" ? unit.commit.lane : unit.laneIndex;
     const unitEndMs = unit.type === "commit" ? unit.startMs : unit.endMs;
-    const unitWidth = unit.type === "commit" ? 0 : CAPSULE_WIDTH_PX;
+    const unitWidth = unit.type === "commit" ? 0 : BUBBLE_RADIUS_PX * 2;
     const unitHashes = unit.type === "commit" ? [unit.commit.hash] : unit.hashes;
 
     let px: number;
@@ -183,12 +182,12 @@ function buildLayout(graph: CommitGraph, sessions: CommitSession[]): GraphLayout
         count: unit.hashes.length,
         px,
         py: laneY(lane),
-        width: CAPSULE_WIDTH_PX,
+        radius: BUBBLE_RADIUS_PX,
       });
     }
   }
 
-  const rightEdges = nodes.map((n) => (n.kind === "capsule" ? n.px + n.width : n.px));
+  const rightEdges = nodes.map((n) => (n.kind === "capsule" ? n.px + n.radius * 2 : n.px));
   const xs = nodes.map((n) => n.px);
   const ys = nodes.map((n) => n.py);
   const minX = (xs.length ? Math.min(...xs) : 0) - VIEWBOX_MARGIN;

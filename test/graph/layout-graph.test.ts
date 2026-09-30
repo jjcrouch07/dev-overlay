@@ -1,6 +1,6 @@
 // test/graph/layout-graph.test.ts
 import { describe, it, expect } from "vitest";
-import { layoutGraph, ZOOM_EXPAND_THRESHOLD, CAPSULE_WIDTH_PX } from "../../src/graph/layout-graph";
+import { layoutGraph, BUBBLE_RADIUS_PX } from "../../src/graph/layout-graph";
 import type { CommitGraph, GraphCommit, GraphLane } from "../../src/types";
 import type { LaidOutCommit, LaidOutCapsule } from "../../src/graph/layout-graph";
 
@@ -59,7 +59,7 @@ describe("layoutGraph", () => {
     const capsule = collapsed.nodes[0] as LaidOutCapsule;
     expect(capsule.kind).toBe("capsule");
     expect(capsule.count).toBe(3);
-    expect(capsule.width).toBe(CAPSULE_WIDTH_PX);
+    expect(capsule.radius).toBe(BUBBLE_RADIUS_PX);
     expect(capsule.hashes).toEqual(["a", "b", "c"]);
     expect(expanded.nodes).toHaveLength(3);
     expect(expanded.nodes.every((n) => n.kind === "commit")).toBe(true);
@@ -87,7 +87,7 @@ describe("layoutGraph", () => {
     const { collapsed } = layoutGraph(graph);
     const { minX, minY, width, height } = collapsed.viewBox;
     for (const node of collapsed.nodes) {
-      const rightEdge = node.kind === "capsule" ? node.px + node.width : node.px;
+      const rightEdge = node.kind === "capsule" ? node.px + node.radius * 2 : node.px;
       expect(node.px).toBeGreaterThanOrEqual(minX);
       expect(rightEdge).toBeLessThanOrEqual(minX + width);
       expect(node.py).toBeGreaterThanOrEqual(minY);
@@ -117,7 +117,7 @@ describe("layoutGraph", () => {
       };
       const [first, second] = layoutGraph(graph).collapsed.nodes as LaidOutCapsule[];
       expect(first.px).toBe(0);
-      expect(second.px).toBe(CAPSULE_WIDTH_PX + 220); // a day apart -> SPACING_MAX_PX clamp
+      expect(second.px).toBe(BUBBLE_RADIUS_PX * 2 + 220); // a day apart -> SPACING_MAX_PX clamp
     });
 
     it("aligns two capsules on different lanes with overlapping time windows to the same px", () => {
@@ -142,7 +142,7 @@ describe("layoutGraph", () => {
       expect(feature.px).toBe(trunk.px);
       // the next unit advances from the cluster's right edge, measured from the cluster's
       // latest time (f3 at 09:20) -> 160 min later -> sqrt clamp at SPACING_MAX_PX
-      expect(commitNode(collapsed, "after").px).toBe(trunk.px + CAPSULE_WIDTH_PX + 220);
+      expect(commitNode(collapsed, "after").px).toBe(trunk.px + BUBBLE_RADIUS_PX * 2 + 220);
     });
 
     it("aligns a plain commit made during another lane's session to that capsule's px, not past its right edge", () => {
@@ -185,7 +185,7 @@ describe("layoutGraph", () => {
       expect(b.px).toBe(0);
       expect(c.px).toBe(0);
       // d comes 1 minute after the whole cluster's end -> SPACING_MIN_PX past its right edge
-      expect(commitNode(collapsed, "d").px).toBe(CAPSULE_WIDTH_PX + 40);
+      expect(commitNode(collapsed, "d").px).toBe(BUBBLE_RADIUS_PX * 2 + 40);
     });
 
     it("spaces two plain commits on the same lane along that lane when both fall inside another lane's session", () => {
@@ -243,7 +243,7 @@ describe("layoutGraph", () => {
       const laneOne = capsuleOn(collapsed, 1);
       expect(laneTwo.px).toBe(0);
       expect(laneOne.px).toBe(0); // still aligned: the two sessions overlap in time
-      expect(commitNode(collapsed, "m").px).toBe(laneOne.px + CAPSULE_WIDTH_PX);
+      expect(commitNode(collapsed, "m").px).toBe(laneOne.px + BUBBLE_RADIUS_PX * 2);
     });
 
     it("places a lane's first unit no further left than its plain branch point (3 concurrent lanes)", () => {
@@ -324,9 +324,9 @@ describe("layoutGraph", () => {
       expect(f1.px).toBe(0);
       expect(f2.px).toBeCloseTo(26 * Math.sqrt(25)); // 130
       expect(f3.px).toBeCloseTo(26 * Math.sqrt(25) * 2); // 260
-      // The merge curve enters the trunk capsule at its right edge (150) but starts from f3 at
-      // ~260 -- backward (260 > 150). This is the residual case, documented here, not fixed here.
-      expect(trunk.px + trunk.width).toBeLessThan(f3.px);
+      // The merge curve enters the trunk capsule at its right edge (28) but starts from f3 at
+      // ~260 -- backward (260 > 28). This is the residual case, documented here, not fixed here.
+      expect(trunk.px + trunk.radius * 2).toBeLessThan(f3.px);
     });
 
     it("pushes a capsule merge target right to clear the merging lane's exit (exitPx - unitWidth path)", () => {
@@ -364,15 +364,11 @@ describe("layoutGraph", () => {
       // lane 1's f-session tails 28 min off w (w itself at px 0, lane 1's first unit)
       expect(laneOne.px).toBeCloseTo(26 * Math.sqrt(28));
       // lane 0's m-session is lane 0's first unit in the span, so its pre-push candidate is 0;
-      // the push rule raises it to laneOne's exit (laneOne.px + CAPSULE_WIDTH_PX) minus its own
-      // width (also CAPSULE_WIDTH_PX), i.e. exactly laneOne.px here -- a real, non-zero push.
+      // the push rule raises it to laneOne's exit (laneOne.px + BUBBLE_RADIUS_PX * 2) minus its
+      // own width (also BUBBLE_RADIUS_PX * 2), i.e. exactly laneOne.px here -- a real, non-zero push.
       expect(laneZero.px).toBeGreaterThan(0);
-      expect(laneZero.px).toBeCloseTo(laneOne.px + CAPSULE_WIDTH_PX - CAPSULE_WIDTH_PX);
+      expect(laneZero.px).toBeCloseTo(laneOne.px + BUBBLE_RADIUS_PX * 2 - BUBBLE_RADIUS_PX * 2);
       expect(laneZero.px).toBeCloseTo(26 * Math.sqrt(28));
     });
-  });
-
-  it("exports the zoom-expand threshold used by the render layer", () => {
-    expect(ZOOM_EXPAND_THRESHOLD).toBe(2.0);
   });
 });
