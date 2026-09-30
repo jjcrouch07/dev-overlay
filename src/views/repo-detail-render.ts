@@ -9,6 +9,8 @@ import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 
+type CiStatus = GithubStatusMap[string]["ciStatus"];
+
 export type { CommitGraph, FileTreeNode };
 
 export type GithubSyncStatus =
@@ -582,8 +584,8 @@ export function renderRepoDetail(
         svg.appendChild(marker);
       }
 
-      const CI_RANK: Record<string, number> = { failing: 3, running: 2, passing: 1, none: 0 };
-      let worstCi: string = "none";
+      const CI_RANK: Record<CiStatus, number> = { failing: 3, running: 2, passing: 1, none: 0 };
+      let worstCi: CiStatus = "none";
       let prNumber: number | undefined;
       for (const h of capsule.hashes) {
         const status = data.githubStatus?.[h];
