@@ -1278,6 +1278,58 @@ describe("renderRepoDetail", () => {
       expect(container.querySelectorAll(".cd-edge").length).toBeGreaterThan(0);
     });
 
+    it("does NOT draw a branch-off connector from a lane's currently-leftmost VISIBLE item when that item isn't the lane's true first commit", () => {
+      // The branch-off connector represents one fixed real event — where this lane actually
+      // forked off — not "whatever's leftmost on screen right now." far1 is the feature lane's
+      // real first commit; mid and far2 come later. Zooming in on mid excludes both far1 and
+      // far2, leaving mid the only visible feature-lane item. A connector anchored to "the
+      // leftmost visible item" would incorrectly draw a stub from mid toward the branch point —
+      // as if the lane forked off again right there — when the real fork point is only ever
+      // attached to far1.
+      const graph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "far1", message: "far1", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
+          { hash: "mid", message: "mid", authorDate: "2026-01-02T08:20:00Z", lane: 1, x: 2, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-02T16:40:00Z", lane: 1, x: 3, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      // mid sits at ~79.5% of the root..far2 epoch — anchor the zoom there (not the 50% used by
+      // the symmetric far1/mid/far2-only fixtures elsewhere) so repeated zoom-in steps converge
+      // on mid specifically, not on empty space between root and far1.
+      for (let i = 0; i < 4; i++) {
+        const event = ctrlWheelEvent(-50);
+        Object.defineProperty(event, "clientX", { value: 636, configurable: true });
+        svg.dispatchEvent(event);
+      }
+
+      expect(container.querySelector('[data-hash="mid"]')).not.toBeNull();
+      expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // true first — off-screen
+      expect(container.querySelector('[data-hash="far2"]')).toBeNull();
+      expect(container.querySelector(".cd-branch-edge")).toBeNull();
+      // The legitimate lane-internal stubs toward the real, off-screen predecessor AND successor
+      // (far1 and far2, also on lane 1 — same y as mid) are still expected and correct — mid has
+      // real off-screen neighbors on both sides. What must NOT exist is an extra stub toward the
+      // branch point (lane 0, a different y) mislabeled as if mid were the fork point.
+      const lane1StraightEdges = Array.from(container.querySelectorAll(".cd-edge.cd-lane-1"));
+      expect(lane1StraightEdges.length).toBe(2);
+      for (const edge of lane1StraightEdges) {
+        expect(Number(edge.getAttribute("y1"))).toBe(40);
+        expect(Number(edge.getAttribute("y2"))).toBe(40);
+      }
+    });
+
     it("a branch-off connector still draws when the branch point is off-screen, as a straight line rather than a curve", () => {
       // No smooth S-curve can meaningfully represent an endpoint whose real position is off-
       // screen (it's clamped to a bounded stand-in — see resolveAnyPoint) — every attempt at a
