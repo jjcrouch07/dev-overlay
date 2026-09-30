@@ -935,3 +935,117 @@ describe("repoDetailRenderKey", () => {
     expect(keyA).not.toBe(keyB);
   });
 });
+
+describe("session clustering + zoom expand", () => {
+  const sessionGraph: CommitGraph = {
+    lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+    commits: [
+      { hash: "a", message: "a", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
+      { hash: "b", message: "b", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 1, isMerge: false },
+      { hash: "c", message: "c", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 2, isMerge: false },
+    ],
+  };
+
+  function renderSession() {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    return container;
+  }
+
+  it("renders a session as one capsule labeled with a count only, no individual commit nodes", () => {
+    const container = renderSession();
+    const capsules = container.querySelectorAll(".cd-capsule");
+    expect(capsules).toHaveLength(1);
+    expect(capsules[0].querySelector(".cd-capsule-label")?.textContent).toBe("3 commits");
+    expect(container.querySelectorAll(".cd-node")).toHaveLength(0);
+  });
+
+  it("expands the capsule into individual commit nodes once zoom crosses the threshold", () => {
+    const container = renderSession();
+    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+    // ZOOM_STEP is 0.2, starting at 1 — 5 clicks lands exactly at 2.0 (ZOOM_EXPAND_THRESHOLD)
+    for (let i = 0; i < 5; i++) zoomIn.click();
+    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
+    expect(container.querySelectorAll(".cd-node")).toHaveLength(3);
+  });
+
+  it("re-collapses back into a capsule when zooming back out below the threshold", () => {
+    const container = renderSession();
+    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+    const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
+    for (let i = 0; i < 5; i++) zoomIn.click();
+    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
+    zoomOut.click();
+    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
+    expect(container.querySelectorAll(".cd-node")).toHaveLength(0);
+  });
+
+  it("draws a branch-off curve into a capsule's left edge and a merge-back curve from its right edge", () => {
+    const multiLaneSessionGraph: CommitGraph = {
+      lanes: [
+        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "feature", merged: true, branchPointHash: "root", mergeCommitHash: "merge" },
+      ],
+      commits: [
+        { hash: "root", message: "root", authorDate: "2026-01-01T08:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "f1", message: "f1", authorDate: "2026-01-01T09:00:00Z", lane: 1, x: 1, isMerge: false },
+        { hash: "f2", message: "f2", authorDate: "2026-01-01T09:05:00Z", lane: 1, x: 2, isMerge: false },
+        { hash: "f3", message: "f3", authorDate: "2026-01-01T09:10:00Z", lane: 1, x: 3, isMerge: false },
+        { hash: "merge", message: "merge", authorDate: "2026-01-01T10:00:00Z", lane: 0, x: 4, isMerge: true },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: multiLaneSessionGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const capsule = container.querySelector(".cd-capsule") as SVGGraphicsElement;
+    const capsuleX = Number(capsule.getAttribute("x"));
+    const capsuleWidth = Number(capsule.getAttribute("width"));
+    const branchEdge = container.querySelector(".cd-branch-edge") as SVGPathElement;
+    const mergeEdge = container.querySelector(".cd-merge-edge") as SVGPathElement;
+    // branch-off curve ends at the capsule's left edge
+    expect(branchEdge.getAttribute("d")).toContain(`${capsuleX} `);
+    // merge-back curve starts at the capsule's right edge
+    expect(mergeEdge.getAttribute("d")).toContain(`${capsuleX + capsuleWidth} `);
+  });
+
+  it("resolves a branch point and merge commit that are themselves inside a trunk capsule to that capsule's edges", () => {
+    // trunk's own burst (x1, x2, x3) collapses into one capsule; x3 is both the last
+    // member of that session AND the commit the feature branch merges back into.
+    const trunkBurstGraph: CommitGraph = {
+      lanes: [
+        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "feature", merged: true, branchPointHash: "x1", mergeCommitHash: "x3" },
+      ],
+      commits: [
+        { hash: "x1", message: "x1", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "f1", message: "f1", authorDate: "2026-01-01T09:02:00Z", lane: 1, x: 1, isMerge: false },
+        { hash: "x2", message: "x2", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 2, isMerge: false },
+        { hash: "x3", message: "x3", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 3, isMerge: true },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: trunkBurstGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const capsule = container.querySelector(".cd-capsule") as SVGGraphicsElement;
+    expect(capsule).not.toBeNull(); // x1, x2, x3 collapsed into trunk's own capsule
+    const capsuleX = Number(capsule.getAttribute("x"));
+    const capsuleWidth = Number(capsule.getAttribute("width"));
+    const branchEdge = container.querySelector(".cd-branch-edge") as SVGPathElement;
+    const mergeEdge = container.querySelector(".cd-merge-edge") as SVGPathElement;
+    // x1 (branch point) is hidden inside the capsule — branch-off sources from its right edge
+    expect(branchEdge.getAttribute("d")).toContain(`M ${capsuleX + capsuleWidth} `);
+    // x3 (merge commit) is hidden inside the same capsule — merge-back targets its left edge
+    expect(mergeEdge.getAttribute("d")).toContain(`${capsuleX} `);
+    expect(container.querySelectorAll(".cd-node")).toHaveLength(1); // only f1 has its own node
+  });
+});
