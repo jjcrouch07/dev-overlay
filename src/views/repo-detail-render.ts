@@ -209,13 +209,13 @@ export function renderRepoDetail(
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
-  const graphLayout = layoutGraph(data.graph);
-  const laidOut = graphLayout.expanded.nodes.filter(
+  const layout = layoutGraph(data.graph);
+  const laidOut = layout.expanded.nodes.filter(
     (n): n is LaidOutCommit => n.kind === "commit"
   );
 
   const NODE_RADIUS = 6;
-  const { minX, minY, width: baseWidth, height: baseHeight } = graphLayout.expanded.viewBox;
+  const { minX, minY, width: baseWidth, height: baseHeight } = layout.expanded.viewBox;
   svg.setAttribute("viewBox", `${minX} ${minY} ${baseWidth} ${baseHeight}`);
   svg.setAttribute("width", String(baseWidth));
   svg.setAttribute("height", String(baseHeight));
@@ -448,8 +448,8 @@ export function renderRepoDetail(
   graphContainer.appendChild(svg);
   container.appendChild(graphContainer);
 
-  const layout = document.createElement("div");
-  layout.className = "cd-layout";
+  const pageLayout = document.createElement("div");
+  pageLayout.className = "cd-layout";
 
   const treePanel = document.createElement("div");
   treePanel.className = "cd-tree-panel";
@@ -562,9 +562,9 @@ export function renderRepoDetail(
     renderNode(node, treePanel, 0);
   }
 
-  layout.appendChild(treePanel);
-  layout.appendChild(contentPanel);
-  container.appendChild(layout);
+  pageLayout.appendChild(treePanel);
+  pageLayout.appendChild(contentPanel);
+  container.appendChild(pageLayout);
 
   if (data.scrollToHash) jumpToCommitHash(data.scrollToHash);
 }
