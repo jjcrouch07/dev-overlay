@@ -89,6 +89,23 @@ describe("renderRepoDetail", () => {
     expect(tooltip.hidden).toBe(true);
   });
 
+  it("positions the tooltip relative to the container's own bounding box, not raw viewport coordinates (position: fixed renders wrong inside Obsidian's transformed pane wrapper)", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(container, data, {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c) => c,
+    });
+    container.getBoundingClientRect = () =>
+      ({ left: 200, top: 100, right: 0, bottom: 0, width: 0, height: 0, x: 200, y: 100, toJSON() {} }) as DOMRect;
+
+    const circle = container.querySelector(".cd-node")!;
+    circle.dispatchEvent(new MouseEvent("mouseenter", { clientX: 250, clientY: 150 }));
+    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
+    expect(tooltip.style.left).toBe("64px"); // 250 - 200 + 14
+    expect(tooltip.style.top).toBe("64px"); // 150 - 100 + 14
+  });
+
   it("does not use the native SVG title element for commit nodes or labels (replaced by the custom tooltip)", () => {
     const container = document.createElement("div");
     renderRepoDetail(container, data, {

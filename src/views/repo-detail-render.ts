@@ -67,6 +67,11 @@ export function renderRepoDetail(
   callbacks: RepoDetailCallbacks
 ): void {
   container.innerHTML = "";
+  // The tooltip below is positioned absolutely against this element, which
+  // needs a positioned ancestor to anchor to. Set directly rather than via
+  // CSS since `container` is Obsidian's raw contentEl — no selector in this
+  // plugin's stylesheet targets it.
+  container.style.position = "relative";
   const now = data.now ?? Date.now();
 
   const header = document.createElement("div");
@@ -106,10 +111,16 @@ export function renderRepoDetail(
   header.appendChild(startButton);
   container.appendChild(header);
 
-  // A single shared tooltip, positioned with the mouse event's viewport
-  // coordinates (fixed positioning), so it needs no scroll/zoom math
-  // relative to the scrollable graph container. Replaces native SVG
-  // <title> tooltips, which are slow to appear and can't be styled.
+  // A single shared tooltip, absolutely positioned relative to `container`
+  // (which has position: relative in CSS) and computed from the mouse
+  // event's viewport coordinates minus the container's own bounding rect.
+  // `position: fixed` was tried first but renders offset inside Obsidian's
+  // pane wrapper, which applies a CSS transform for tab/resize animations —
+  // a transformed ancestor becomes the containing block for fixed-position
+  // descendants, so `fixed` coordinates end up relative to that pane's
+  // on-screen offset instead of the real viewport. Computing the offset
+  // ourselves against `container`'s rect sidesteps that entirely. Replaces
+  // native SVG <title> tooltips, which are slow to appear and can't be styled.
   const tooltip = document.createElement("div");
   tooltip.className = "cd-tooltip";
   tooltip.hidden = true;
@@ -117,8 +128,9 @@ export function renderRepoDetail(
   function showTooltip(event: MouseEvent, text: string): void {
     tooltip.textContent = text;
     tooltip.hidden = false;
-    tooltip.style.left = `${event.clientX + 14}px`;
-    tooltip.style.top = `${event.clientY + 14}px`;
+    const rect = container.getBoundingClientRect();
+    tooltip.style.left = `${event.clientX - rect.left + 14}px`;
+    tooltip.style.top = `${event.clientY - rect.top + 14}px`;
   }
   function hideTooltip(): void {
     tooltip.hidden = true;

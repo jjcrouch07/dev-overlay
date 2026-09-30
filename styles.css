@@ -206,7 +206,7 @@
   color: var(--text-muted);
 }
 .cd-tooltip {
-  position: fixed;
+  position: absolute;
   z-index: 100;
   max-width: 320px;
   padding: 4px 8px;
