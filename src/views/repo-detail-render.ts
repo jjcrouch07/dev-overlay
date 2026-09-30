@@ -229,7 +229,11 @@ export function renderRepoDetail(
   const BUBBLE_RADIUS = BUBBLE_RADIUS_PX;
 
   const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-  const MIN_VISIBLE_RANGE_MS = 60_000; // ~1 minute — practical zoom-in floor (spec: Scope decisions)
+  // Practical zoom-in floor (spec: Scope decisions). The spec assumed commit timestamps have no
+  // sub-minute resolution; git-log.ts actually reads %aI (second resolution), and a 60s floor
+  // can force a window wider than a tight real burst needs, silently re-merging the very commit
+  // jumpToCommitHash is trying to isolate. 2s is comfortably below any real single-second gap.
+  const MIN_VISIBLE_RANGE_MS = 2_000;
   const DEFAULT_GRAPH_WIDTH_PX = 800; // fallback when the container has no real layout yet (e.g. tests, first paint)
   const ZOOM_STEP_FACTOR = 0.2; // 20% of current range per +/- button click
 

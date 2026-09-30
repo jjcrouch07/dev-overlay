@@ -669,13 +669,13 @@ describe("renderRepoDetail", () => {
       // The + button narrows symmetrically around the CURRENT center, not toward a cursor
       // position (that's wheel-zoom, added later) — so this fixture places the close pair
       // exactly at the epoch's midpoint (far1..far2 span 1000 minutes, a sits at minute 500,
-      // b ten seconds after) so repeated center-preserving narrowing converges on them.
+      // b half a second after) so repeated center-preserving narrowing converges on them.
       const symmetricGraph: CommitGraph = {
         lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
         commits: [
           { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
           { hash: "a", message: "a", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
-          { hash: "b", message: "b", authorDate: "2026-01-01T08:20:10Z", lane: 0, x: 2, isMerge: false },
+          { hash: "b", message: "b", authorDate: "2026-01-01T08:20:00.500Z", lane: 0, x: 2, isMerge: false },
           { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 3, isMerge: false },
         ],
       };
@@ -1100,6 +1100,31 @@ describe("jumpToCommitHash", () => {
     );
     (container.querySelector(".cd-worktree-row") as HTMLElement).click();
     expect(container.querySelectorAll(".cd-node[data-hash='a2']")).toHaveLength(1);
+  });
+
+  it("dissolves a 1-second-apart burst (real git timestamp resolution) into its own dot", () => {
+    // git commits have second, not minute, resolution (git-log.ts uses %aI) — a 60s zoom floor
+    // can never narrow enough to separate a 1-second-apart burst, leaving jumpToCommitHash
+    // silently unable to isolate its target (resolved stays undefined, no flash, no dot).
+    function tightBurstGraph(): CommitGraph {
+      return {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "anchor", message: "anchor", authorDate: "2020-01-01T00:00:00Z", lane: 0, x: -1, isMerge: false },
+          { hash: "b1", message: "b1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "b2", message: "b2", authorDate: "2026-01-01T00:00:01Z", lane: 0, x: 1, isMerge: false },
+        ],
+      };
+    }
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: tightBurstGraph(), originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("b2")] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    (container.querySelector(".cd-worktree-row") as HTMLElement).click();
+    expect(container.querySelectorAll(".cd-node[data-hash='b2']")).toHaveLength(1);
+    expect(container.querySelector(".cd-node-jump-flash")).not.toBeNull();
   });
 
   it("lands within the current filter bounds, not outside them", () => {

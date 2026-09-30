@@ -1,7 +1,7 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 const BRUSH_WIDTH = 300;
 const BRUSH_HEIGHT = 16;
-const MIN_FILTER_RANGE_MS = 60_000; // ~1 minute — matches the render's practical zoom-in floor
+const MIN_FILTER_RANGE_MS = 2_000; // matches repo-detail-render.ts's MIN_VISIBLE_RANGE_MS zoom-in floor
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface GraphFilterOptions {
