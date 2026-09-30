@@ -378,6 +378,20 @@ export function renderRepoDetail(
     const capsuleNodes = nodes.filter((n): n is LaidOutCapsule => n.kind === "capsule");
     const commitsByHash = new Map(commitNodes.map((c) => [c.hash, c]));
 
+    function ciGlyphFor(ciStatus: string): string {
+      return ciStatus === "passing" ? "✓" : ciStatus === "failing" ? "✗" : "◐";
+    }
+
+    function appendSvgText(className: string, x: number, y: number, text: string): void {
+      const element = document.createElementNS(SVG_NS, "text");
+      element.setAttribute("class", className);
+      element.setAttribute("x", String(x));
+      element.setAttribute("y", String(y));
+      element.setAttribute("text-anchor", "middle");
+      element.textContent = text;
+      svg.appendChild(element);
+    }
+
     function laneOf(n: LaidOutCommit | LaidOutCapsule): number {
       return n.kind === "commit" ? n.lane : n.laneIndex;
     }
@@ -494,23 +508,10 @@ export function renderRepoDetail(
       const status = data.githubStatus?.[commit.hash];
       if (status) {
         if (status.ciStatus !== "none") {
-          const glyphText = status.ciStatus === "passing" ? "✓" : status.ciStatus === "failing" ? "✗" : "◐";
-          const ciGlyph = document.createElementNS(SVG_NS, "text");
-          ciGlyph.setAttribute("class", "cd-node-ci");
-          ciGlyph.setAttribute("x", String(commit.px));
-          ciGlyph.setAttribute("y", String(commit.py + NODE_RADIUS + 44));
-          ciGlyph.setAttribute("text-anchor", "middle");
-          ciGlyph.textContent = glyphText;
-          svg.appendChild(ciGlyph);
+          appendSvgText("cd-node-ci", commit.px, commit.py + NODE_RADIUS + 44, ciGlyphFor(status.ciStatus));
         }
         if (status.prNumber !== undefined) {
-          const prPill = document.createElementNS(SVG_NS, "text");
-          prPill.setAttribute("class", "cd-node-pr");
-          prPill.setAttribute("x", String(commit.px));
-          prPill.setAttribute("y", String(commit.py - NODE_RADIUS - 8));
-          prPill.setAttribute("text-anchor", "middle");
-          prPill.textContent = `#${status.prNumber}`;
-          svg.appendChild(prPill);
+          appendSvgText("cd-node-pr", commit.px, commit.py - NODE_RADIUS - 8, `#${status.prNumber}`);
         }
       }
     }
@@ -561,23 +562,10 @@ export function renderRepoDetail(
         if (status.prNumber !== undefined && prNumber === undefined) prNumber = status.prNumber;
       }
       if (worstCi !== "none") {
-        const glyphText = worstCi === "passing" ? "✓" : worstCi === "failing" ? "✗" : "◐";
-        const ciGlyph = document.createElementNS(SVG_NS, "text");
-        ciGlyph.setAttribute("class", "cd-node-ci");
-        ciGlyph.setAttribute("x", String(capsule.px + capsule.width / 2));
-        ciGlyph.setAttribute("y", String(capsule.py + CAPSULE_HEIGHT / 2 + 16));
-        ciGlyph.setAttribute("text-anchor", "middle");
-        ciGlyph.textContent = glyphText;
-        svg.appendChild(ciGlyph);
+        appendSvgText("cd-node-ci", capsule.px + capsule.width / 2, capsule.py + CAPSULE_HEIGHT / 2 + 16, ciGlyphFor(worstCi));
       }
       if (prNumber !== undefined) {
-        const prPill = document.createElementNS(SVG_NS, "text");
-        prPill.setAttribute("class", "cd-node-pr");
-        prPill.setAttribute("x", String(capsule.px + capsule.width / 2));
-        prPill.setAttribute("y", String(capsule.py - CAPSULE_HEIGHT / 2 - 8));
-        prPill.setAttribute("text-anchor", "middle");
-        prPill.textContent = `#${prNumber}`;
-        svg.appendChild(prPill);
+        appendSvgText("cd-node-pr", capsule.px + capsule.width / 2, capsule.py - CAPSULE_HEIGHT / 2 - 8, `#${prNumber}`);
       }
     }
 
