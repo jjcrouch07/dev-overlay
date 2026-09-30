@@ -427,9 +427,20 @@
   padding: 16px;
 }
 
+/* default stroke = lane 0 (trunk), matching .cd-node's lane-0 accent fill;
+   the .cd-capsule.cd-lane-N rules above are more specific and still win */
 .cd-capsule {
   fill: var(--background-secondary);
+  stroke: var(--interactive-accent);
   stroke-width: 2;
+}
+/* marks a capsule holding a worktree's current HEAD; text-normal contrasts
+   with the capsule's neutral fill in both themes (an unstyled SVG shape
+   defaults to black fill, invisible in dark mode). Hover passes through to
+   the capsule underneath, like its label. */
+.cd-capsule-worktree-marker {
+  fill: var(--text-normal);
+  pointer-events: none;
 }
 .cd-capsule-label {
   font-size: 12px;
