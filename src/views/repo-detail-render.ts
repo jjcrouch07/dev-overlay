@@ -766,6 +766,30 @@ export function renderRepoDetail(
 
     const MAX_MESSAGE_CHARS = 20;
 
+    // Below this screen-pixel gap, a commit's message+meta text would overlap its neighbor's —
+    // the dot-merge threshold (MIN_DOT_GAP_PX, 20px) only keeps the small dots themselves from
+    // touching, but the text labels beneath them are much wider. Labels are dropped (not the dot
+    // itself — hovering it still shows the full message via tooltip) for whichever commit in a
+    // lane sits too close to the last one that kept its label.
+    const LABEL_MIN_GAP_PX = 70;
+    const hideLabelForHash = new Set<string>();
+    const commitsByLaneForLabels = new Map<number, (GraphCommit & { px: number; py: number })[]>();
+    for (const commit of visibleCommitNodes) {
+      if (!commitsByLaneForLabels.has(commit.lane)) commitsByLaneForLabels.set(commit.lane, []);
+      commitsByLaneForLabels.get(commit.lane)!.push(commit);
+    }
+    for (const laneCommits of commitsByLaneForLabels.values()) {
+      const sorted = [...laneCommits].sort((a, b) => a.px - b.px);
+      let lastShownPx: number | null = null;
+      for (const c of sorted) {
+        if (lastShownPx !== null && c.px - lastShownPx < LABEL_MIN_GAP_PX) {
+          hideLabelForHash.add(c.hash);
+        } else {
+          lastShownPx = c.px;
+        }
+      }
+    }
+
     for (const commit of visibleCommitNodes) {
       const isWorktreeTip = worktreeTipsByHash.has(commit.hash);
       const nodeClass = commit.isMerge
@@ -800,24 +824,26 @@ export function renderRepoDetail(
       nodeEl.addEventListener("mouseleave", hideTooltip);
       svg.appendChild(nodeEl);
 
-      const messageText = document.createElementNS(SVG_NS, "text");
-      messageText.setAttribute("class", "cd-node-message");
-      messageText.setAttribute("x", String(commit.px));
-      messageText.setAttribute("y", String(commit.py + NODE_RADIUS + 16));
-      messageText.setAttribute("text-anchor", "middle");
-      messageText.textContent = truncate(commit.message, MAX_MESSAGE_CHARS);
-      messageText.addEventListener("mouseenter", (event) => showTooltip(event, commit.message));
-      messageText.addEventListener("mousemove", (event) => showTooltip(event, commit.message));
-      messageText.addEventListener("mouseleave", hideTooltip);
-      svg.appendChild(messageText);
+      if (!hideLabelForHash.has(commit.hash)) {
+        const messageText = document.createElementNS(SVG_NS, "text");
+        messageText.setAttribute("class", "cd-node-message");
+        messageText.setAttribute("x", String(commit.px));
+        messageText.setAttribute("y", String(commit.py + NODE_RADIUS + 16));
+        messageText.setAttribute("text-anchor", "middle");
+        messageText.textContent = truncate(commit.message, MAX_MESSAGE_CHARS);
+        messageText.addEventListener("mouseenter", (event) => showTooltip(event, commit.message));
+        messageText.addEventListener("mousemove", (event) => showTooltip(event, commit.message));
+        messageText.addEventListener("mouseleave", hideTooltip);
+        svg.appendChild(messageText);
 
-      const metaText = document.createElementNS(SVG_NS, "text");
-      metaText.setAttribute("class", "cd-node-meta");
-      metaText.setAttribute("x", String(commit.px));
-      metaText.setAttribute("y", String(commit.py + NODE_RADIUS + 30));
-      metaText.setAttribute("text-anchor", "middle");
-      metaText.textContent = `${formatCommitDate(commit.authorDate)} · ${shortHash(commit.hash)}`;
-      svg.appendChild(metaText);
+        const metaText = document.createElementNS(SVG_NS, "text");
+        metaText.setAttribute("class", "cd-node-meta");
+        metaText.setAttribute("x", String(commit.px));
+        metaText.setAttribute("y", String(commit.py + NODE_RADIUS + 30));
+        metaText.setAttribute("text-anchor", "middle");
+        metaText.textContent = `${formatCommitDate(commit.authorDate)} · ${shortHash(commit.hash)}`;
+        svg.appendChild(metaText);
+      }
 
       const status = data.githubStatus?.[commit.hash];
       if (status) {

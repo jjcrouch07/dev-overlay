@@ -274,6 +274,36 @@ describe("renderRepoDetail", () => {
     expect(metas[1].textContent).not.toContain("ago");
   });
 
+  it("hides a commit's message/meta labels when it's too close to its neighbor for them to fit, but keeps the dot", () => {
+    // anchor(t=0) and far2(t=20min) set pxPerMinute to exactly 800/20 = 40 at full-history zoom.
+    // a/b/c sit 1 minute apart (40px gaps) — above the 20px dot-merge threshold, so they stay
+    // separate dots, but well under a label's width, so every other label must be dropped to
+    // avoid the kind of illegible overlapping text a full label row would produce here.
+    const graph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        { hash: "anchor", message: "anchor", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "a", message: "a", authorDate: "2026-01-01T00:09:00Z", lane: 0, x: 1, isMerge: false },
+        { hash: "b", message: "b", authorDate: "2026-01-01T00:10:00Z", lane: 0, x: 2, isMerge: false },
+        { hash: "c", message: "c", authorDate: "2026-01-01T00:11:00Z", lane: 0, x: 3, isMerge: false },
+        { hash: "far2", message: "far2", authorDate: "2026-01-01T00:20:00Z", lane: 0, x: 4, isMerge: false },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0); // confirms these are dots, not a bubble
+    expect(container.querySelectorAll(".cd-node")).toHaveLength(5); // every dot still renders
+    const bNode = container.querySelector('[data-hash="b"]')!;
+    expect(bNode).not.toBeNull(); // the dot itself is never hidden
+    const messages = Array.from(container.querySelectorAll(".cd-node-message"));
+    expect(messages.some((m) => m.textContent === "b")).toBe(false); // its label is dropped
+    expect(messages.some((m) => m.textContent === "a")).toBe(true); // its neighbors keep theirs
+  });
+
   it("truncates a long commit message in the label, but the tooltip shows the full text", () => {
     const longMessageGraph: CommitGraph = {
       lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
