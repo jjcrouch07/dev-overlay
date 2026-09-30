@@ -8,8 +8,8 @@ export const BUBBLE_RADIUS_PX = 14;
 
 const BASELINE_Y = 110;
 const LANE_HEIGHT = 70;
-const VIEWBOX_MARGIN = 30;
-const LABEL_HEIGHT = 40; // room for the message + meta text below each node
+export const VIEWBOX_MARGIN = 30;
+export const LABEL_HEIGHT = 40; // room for the message + meta text below each node
 
 export interface LaidOutCommit extends GraphCommit {
   kind: "commit";
@@ -111,10 +111,11 @@ function buildLayout(graph: CommitGraph, sessions: CommitSession[]): GraphLayout
   // px, even when the unit it's connected to was already placed further right. So a unit
   // joining a span is also pushed right, just enough, to clear the units with an edge into it:
   //   - a lane's first unit is never left of its branch point (a capsule holding the branch
-  //     point counts from its left edge — the render layer leaves a capsule from there when the
-  //     branch starts inside it);
+  //     point counts from its left edge — `px`, not its visual center — since that's the point
+  //     every other unit in a span aligns against, and what the render layer's blended position
+  //     for a hidden member is anchored to as well);
   //   - a unit holding a merge commit never ends left of the merging lane's last unit's right
-  //     edge (a capsule holding the merge commit is entered at its right edge in that case).
+  //     edge (`px + radius * 2`, the same footprint used everywhere else in this sweep).
   // Only real edges push. Pushing unrelated units too — e.g. anything that starts after some
   // other span member finished — spreads the span out past capsules already placed, and a
   // merge into one of those capsules then draws backward instead.

@@ -1,6 +1,7 @@
-import { layoutGraph, type LaidOutCommit, type LaidOutCapsule } from "../graph/layout-graph";
+import { layoutGraph, BUBBLE_RADIUS_PX, type LaidOutCommit, type LaidOutCapsule } from "../graph/layout-graph";
 import {
   blendLayout,
+  blendedViewBox,
   findZoomForCapsule,
   ZOOM_MIN,
   ZOOM_MAX,
@@ -223,7 +224,7 @@ export function renderRepoDetail(
   const layout = layoutGraph(data.graph);
 
   const NODE_RADIUS = 6;
-  const BUBBLE_RADIUS = 14; // matches BUBBLE_RADIUS_PX in layout-graph.ts — render-side constant, not imported to keep this file decoupled from the layout algorithm's internals
+  const BUBBLE_RADIUS = BUBBLE_RADIUS_PX;
   const ZOOM_STEP = 0.2;
   let zoom = 1;
   let capsuleShowDotsState = new Map<string, boolean>();
@@ -232,10 +233,10 @@ export function renderRepoDetail(
     return blendLayout(layout, zoom, capsuleShowDotsState);
   }
 
-  function setSvgSize(): void {
-    // The viewBox tracks the expanded layout's extent — the widest the graph can ever be —
-    // so blended positions (which range between collapsed and expanded) never exceed it.
-    const vb = layout.expanded.viewBox;
+  function setSvgSize(blendResult: BlendResult): void {
+    // Sized to the actual blended extent, not the (always-wider) expanded layout's fixed
+    // extent — otherwise most of the scrollable width sits empty at any zoom below ZOOM_MAX.
+    const vb = blendedViewBox(blendResult);
     svg.setAttribute("viewBox", `${vb.minX} ${vb.minY} ${vb.width} ${vb.height}`);
     svg.setAttribute("width", String(vb.width * zoom));
     svg.setAttribute("height", String(vb.height * zoom));
@@ -274,9 +275,11 @@ export function renderRepoDetail(
   // previous render's DOM down before the click's own scroll would land).
   function jumpToCommitHash(hash: string): void {
     forceExpand(hash);
-    const target = currentBlend().commits.find((n) => n.hash === hash);
+    const blendResult = currentBlend();
+    const target = blendResult.commits.find((n) => n.hash === hash);
     if (!target) return;
-    const targetScrollLeft = (target.px - layout.expanded.viewBox.minX) * zoom - graphContainer.clientWidth / 2;
+    const targetScrollLeft =
+      (target.px - blendedViewBox(blendResult).minX) * zoom - graphContainer.clientWidth / 2;
     graphContainer.scrollLeft = Math.max(0, targetScrollLeft);
 
     const flash = document.createElementNS(SVG_NS, "circle");
@@ -336,16 +339,19 @@ export function renderRepoDetail(
     svg.appendChild(path);
   }
 
+  // Resolves any commit hash to its own blended position, whether or not it's currently
+  // rendered as its own dot. blendLayout computes a blended position for every commit
+  // regardless of capsule membership, so a hidden member's own position — not its bubble's
+  // averaged center — is what keeps cross-lane branch/merge curves forward at every zoom: a
+  // bubble's center can sit ahead of an early member and behind a later one, drawing curves
+  // that touch it backward.
   function resolvePoint(
     hash: string,
-    commitsByHash: Map<string, BlendedCommit>,
-    capsulesByMemberHash: Map<string, BlendedCapsule>
+    blendedByHash: Map<string, BlendedCommit>
   ): { px: number; py: number } | undefined {
-    const commit = commitsByHash.get(hash);
-    if (commit) return { px: commit.px, py: commit.py };
-    const capsule = capsulesByMemberHash.get(hash);
-    if (!capsule) return undefined;
-    return { px: capsule.centerPx, py: capsule.centerPy };
+    const commit = blendedByHash.get(hash);
+    if (!commit) return undefined;
+    return { px: commit.px, py: commit.py };
   }
 
   function renderGraphContent(): void {
@@ -359,7 +365,11 @@ export function renderRepoDetail(
     const oldScrollWidth = graphContainer.scrollWidth;
     const centerFraction =
       oldScrollWidth > 0 ? (graphContainer.scrollLeft + graphContainer.clientWidth / 2) / oldScrollWidth : null;
-    setSvgSize();
+
+    const blendResult = currentBlend();
+    capsuleShowDotsState = new Map(blendResult.capsules.map((c) => [c.hashes.join(","), c.showDots]));
+
+    setSvgSize(blendResult);
     if (centerFraction !== null) {
       graphContainer.scrollLeft = Math.max(
         0,
@@ -368,9 +378,6 @@ export function renderRepoDetail(
     }
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-
-    const blendResult = currentBlend();
-    capsuleShowDotsState = new Map(blendResult.capsules.map((c) => [c.hashes.join(","), c.showDots]));
 
     const graphCommitsByHash = new Map(data.graph.commits.map((c) => [c.hash, c]));
     const blendedByHash = new Map(blendResult.commits.map((c) => [c.hash, c]));
@@ -389,12 +396,6 @@ export function renderRepoDetail(
       visibleCommitNodes.push({ ...raw, kind: "commit", px: blended.px, py: blended.py });
     }
     const visibleCapsules = blendResult.capsules.filter((c) => !c.showDots);
-
-    const commitsByHash = new Map(visibleCommitNodes.map((c) => [c.hash, blendedByHash.get(c.hash)!]));
-    const capsulesByMemberHash = new Map<string, BlendedCapsule>();
-    for (const capsule of visibleCapsules) {
-      for (const h of capsule.hashes) capsulesByMemberHash.set(h, capsule);
-    }
 
     function ciGlyphFor(ciStatus: string): string {
       return ciStatus === "passing" ? "✓" : ciStatus === "failing" ? "✗" : "◐";
@@ -447,18 +448,18 @@ export function renderRepoDetail(
       const last = laneItems[laneItems.length - 1];
 
       if (lane.branchPointHash) {
-        const branchPoint = resolvePoint(lane.branchPointHash, commitsByHash, capsulesByMemberHash);
+        const branchPoint = resolvePoint(lane.branchPointHash, blendedByHash);
         if (branchPoint) drawCurve(branchPoint, { px: first.px, py: first.py }, `cd-branch-edge cd-lane-${lane.index}`);
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const mergeCommit = resolvePoint(lane.mergeCommitHash, commitsByHash, capsulesByMemberHash);
+        const mergeCommit = resolvePoint(lane.mergeCommitHash, blendedByHash);
         if (mergeCommit) drawCurve({ px: last.px, py: last.py }, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
       }
     }
 
     let originPoint: { px: number; py: number } | undefined;
     if (data.originHash) {
-      originPoint = resolvePoint(data.originHash, commitsByHash, capsulesByMemberHash);
+      originPoint = resolvePoint(data.originHash, blendedByHash);
     }
     if (originPoint && data.ahead > 0) {
       const trunkItems = byLane.get(0) ?? [];

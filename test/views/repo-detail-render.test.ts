@@ -1063,16 +1063,61 @@ describe("session clustering + continuous zoom blend", () => {
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
     const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
-    let looseSwapped = false;
+    let sawLooseOnlySwapped = false; // an intermediate zoom where a1..a3 are dots, b1..b3 still a bubble
     let tightSwapped = false;
     for (let i = 0; i < 20 && !tightSwapped; i++) {
       zoomIn.click();
-      const swappedCount = 2 - container.querySelectorAll(".cd-capsule").length;
-      if (swappedCount >= 1) looseSwapped = true;
-      if (swappedCount === 2) tightSwapped = true;
+      const looseIsDots = container.querySelector('[data-hash="a1"]') !== null;
+      const tightIsDots = container.querySelector('[data-hash="b1"]') !== null;
+      if (looseIsDots && !tightIsDots) sawLooseOnlySwapped = true;
+      if (tightIsDots) tightSwapped = true;
     }
-    expect(looseSwapped).toBe(true);
+    // The loose (15-min-gap) capsule must swap to dots strictly before the tight (1-min-gap)
+    // one — not just "both eventually swap," which a bug that swapped them in lock-step would
+    // also satisfy.
+    expect(sawLooseOnlySwapped).toBe(true);
     expect(tightSwapped).toBe(true);
+  });
+
+  it("resolves a branch point and merge commit hidden inside a trunk bubble without drawing backward curves, at several zoom levels", () => {
+    // trunk's own burst (x1, x2, x3) collapses into one bubble; x3 is both the last member of
+    // that session AND the commit the feature branch merges back into. f1 is made during that
+    // burst. Regression guard for a bug where resolving a hidden endpoint to the bubble's
+    // averaged center (instead of that commit's own blended position) drew curves backward.
+    const trunkBurstGraph: CommitGraph = {
+      lanes: [
+        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "feature", merged: true, branchPointHash: "x1", mergeCommitHash: "x3" },
+      ],
+      commits: [
+        { hash: "x1", message: "x1", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "f1", message: "f1", authorDate: "2026-01-01T09:02:00Z", lane: 1, x: 1, isMerge: false },
+        { hash: "x2", message: "x2", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 2, isMerge: false },
+        { hash: "x3", message: "x3", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 3, isMerge: true },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: trunkBurstGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+    const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
+    for (let i = 0; i < 20; i++) zoomOut.click(); // walk to ZOOM_MIN
+    for (let i = 0; i < 25; i++) {
+      const branchEl = container.querySelector(".cd-branch-edge");
+      const mergeEl = container.querySelector(".cd-merge-edge");
+      if (branchEl) {
+        const branch = curveEndpoints(branchEl);
+        expect(branch.start.x).toBeLessThanOrEqual(branch.end.x);
+      }
+      if (mergeEl) {
+        const merge = curveEndpoints(mergeEl);
+        expect(merge.start.x).toBeLessThanOrEqual(merge.end.x);
+      }
+      zoomIn.click();
+    }
   });
 });
 
@@ -1144,8 +1189,12 @@ describe("jumping into a collapsed session", () => {
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
       )
     ).not.toThrow();
-    const zoomAttr = Number((container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("width"));
-    expect(Number.isFinite(zoomAttr)).toBe(true);
+    const widthAttr = Number((container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("width"));
+    expect(Number.isFinite(widthAttr)).toBe(true);
+    // The force-expand search is bounded to ZOOM_MAX — the rendered width can't exceed what
+    // ZOOM_MAX over the full expanded extent would produce.
+    expect(widthAttr).toBeLessThanOrEqual(200 * 3 + 1); // generous bound: expanded width << 200px here, zoom <= ZOOM_MAX (3)
+    expect(container.querySelector('.cd-node[data-hash="b"]')).not.toBeNull();
   });
 });
 
