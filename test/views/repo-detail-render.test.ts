@@ -1278,7 +1278,14 @@ describe("renderRepoDetail", () => {
       expect(container.querySelectorAll(".cd-edge").length).toBeGreaterThan(0);
     });
 
-    it("a branch-off curve still draws when the branch point is off-screen", () => {
+    it("a branch-off connector still draws when the branch point is off-screen, as a straight line rather than a curve", () => {
+      // No smooth S-curve can meaningfully represent an endpoint whose real position is off-
+      // screen (it's clamped to a bounded stand-in — see resolveAnyPoint) — every attempt at a
+      // compact curved stub toward it either dominates the viewport, kinks, or loops back on
+      // itself (see the loop-prevention tests below). A plain straight line toward the clamped
+      // position has none of those failure modes and reads unambiguously as "continues off-
+      // screen," matching the lane-internal off-screen edges. Only a genuinely on-screen branch
+      // point gets the curved treatment (see "branch/merge curve smoothness" below).
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1297,15 +1304,17 @@ describe("renderRepoDetail", () => {
       );
       (container.querySelector(".cd-worktree-row") as HTMLElement).click();
       expect(container.querySelector('[data-hash="root"]')).toBeNull(); // off-screen, 5 months away
-      expect(container.querySelector(".cd-branch-edge")).not.toBeNull();
+      expect(container.querySelector(".cd-branch-edge")).toBeNull(); // no curve toward an off-screen point
+      const straightStub = container.querySelector(".cd-edge.cd-lane-1");
+      expect(straightStub).not.toBeNull();
+      expect(straightStub!.tagName.toLowerCase()).toBe("line"); // a straight connector, not a <path>
     });
 
-    it("bounds how far off-screen a curve reaches toward, instead of scaling with the real distance", () => {
+    it("bounds how far off-screen a straight connector reaches toward, instead of scaling with the real distance", () => {
       // A branch point YEARS before its on-screen branch commit has a real position millions of
-      // screen-px off to the left at any reasonable zoom. A curve whose control points scale
-      // proportionally to that real distance is mostly a flat near-horizontal line for its
-      // entire visible portion (the S-curve's actual bend happens far off-canvas) — the stub
-      // must be clamped to a bounded distance past the viewport edge, not the literal real gap.
+      // screen-px off to the left at any reasonable zoom — resolveAnyPoint clamps it to a bounded
+      // distance past the viewport edge rather than the literal real gap, or the straight
+      // connector would be drawn (and clipped by the viewBox) from somewhere absurdly far away.
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1323,36 +1332,18 @@ describe("renderRepoDetail", () => {
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
       );
       (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      const branchEdge = container.querySelector(".cd-branch-edge")!;
-      const d = branchEdge.getAttribute("d") ?? "";
-      const match = d.match(/^M (-?[\d.]+) /);
-      if (!match) throw new Error(`unexpected curve path: ${d}`);
-      const startX = Number(match[1]);
-      // A stub that merely clamps to "somewhere past the viewport edge" can still be hundreds of
-      // px from the visible node it connects to, producing a long, dominant sweep across most of
-      // the viewport instead of a short "continues off-screen" indicator — the stub's distance
-      // must be short RELATIVE TO the on-screen endpoint it actually connects to, not just
-      // bounded in absolute terms. It's no longer a flat 36px regardless of lane gap, though (see
-      // the loop-prevention test below) — root (lane 0, y=110) and f1 (lane 1, y=40) are 70px
-      // apart, and the stub must reach at least that far to keep drawCurve's control points from
-      // crossing, so 70px here is the correct bounded distance, not the old fixed 36.
-      const f1Node = container.querySelector('[data-hash="f1"]')!;
-      // f1 is also the worktree tip here, so it renders as a <rect> diamond (no cx) rather
-      // than a <circle> — derive its center either way.
-      const f1X =
-        f1Node.getAttribute("cx") !== null
-          ? Number(f1Node.getAttribute("cx"))
-          : Number(f1Node.getAttribute("x")) + Number(f1Node.getAttribute("width")) / 2;
-      expect(Math.abs(startX - f1X)).toBeLessThan(100);
+      // drawLaneConnector draws anchor (the on-screen branch commit) as (x1,y1) and the resolved,
+      // possibly-clamped off-screen point as (x2,y2).
+      const straightStub = container.querySelector(".cd-edge.cd-lane-1")!;
+      const clampedX = Number(straightStub.getAttribute("x2"));
+      expect(Math.abs(clampedX)).toBeLessThan(200); // clamped near the edge, not millions of px away
     });
 
-    it("doesn't kink into a tight hook when an off-screen branch point's lane sits far away vertically", () => {
-      // The off-screen stub deliberately keeps its horizontal reach tiny (CURVE_STUB_LENGTH_PX,
-      // 36px) so a branch point that's merely far away IN TIME doesn't produce a long dominant
-      // sweep (see the test above). But that stub's y is the real, unclamped vertical gap between
-      // the two lanes — lane 3 sits 140px from lane 0 here. A curve whose S-control-points only
-      // widen for horizontal distance (not vertical) squeezes that 140px drop into a ~36px-wide
-      // S, producing a sharp hook instead of a smooth curve.
+    it("never draws a self-intersecting loop for an off-screen branch point, at any lane gap — there's no curve to loop", () => {
+      // The old bug: a curve toward an off-screen stub could get bezier control points that cross
+      // each other in x, producing a self-intersecting loop instead of a smooth line. Since the
+      // off-screen case is now always a straight <line> (no control points at all), this is
+      // structurally impossible regardless of how far apart the two lanes are.
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1372,57 +1363,10 @@ describe("renderRepoDetail", () => {
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
       );
       (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      const branchEdge = container.querySelector(".cd-branch-edge")!;
-      const d = branchEdge.getAttribute("d") ?? "";
-      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+)/);
-      if (!match) throw new Error(`unexpected curve path: ${d}`);
-      const [, fromX, fromY, c1x, , , toY, toX] = match.map(Number);
-      const dy = Math.abs(toY - fromY);
-      const reach = Math.abs(c1x - fromX);
-      // The control point's horizontal reach must scale with the vertical gap it's bridging, not
-      // just the (here, tiny) horizontal one — otherwise the curve kinks into a hook.
-      expect(reach).toBeGreaterThanOrEqual(dy / 2 - 1);
-      void toX;
-    });
-
-    it("never draws a self-intersecting loop for an off-screen branch point (the common case, any lane gap)", () => {
-      // drawCurve's bezier control points are c1 = from + reach (toward `to`) and
-      // c2 = to - reach (back toward `from`). If reach exceeds half of the real horizontal gap
-      // between the endpoints, c1 ends up PAST c2 in the direction of travel — the curve
-      // overshoots forward, doubles back past its own start, then continues to the end. That's
-      // not a kink, it's a self-intersecting loop. The off-screen stub's horizontal distance is a
-      // fixed 36px (CURVE_STUB_LENGTH_PX) by design (to avoid a dominant sweep), which is already
-      // less than 2×MIN_CURVE_REACH_PX (48) — so BEFORE any lane-gap widening, and for literally
-      // every off-screen branch/merge curve regardless of lane gap, the control points already
-      // cross. This must never happen: the stub's own horizontal distance has to grow to stay
-      // ahead of whatever reach drawCurve computes for it.
-      const graph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: false, branchPointHash: "root", mergeCommitHash: null },
-          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "root", message: "root", authorDate: "2010-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      const branchEdge = container.querySelector(".cd-branch-edge")!;
-      const d = branchEdge.getAttribute("d") ?? "";
-      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+)/);
-      if (!match) throw new Error(`unexpected curve path: ${d}`);
-      const [, fromX, , c1x, , c2x] = match.map(Number);
-      // fromX -> f1's on-screen x is left-to-right (dx > 0 here), so a non-crossing curve must
-      // have c1x <= c2x. If the curve instead ran right-to-left, the inequality would flip —
-      // this fixture is constructed so the direction is known (root is chronologically first).
-      expect(c1x).toBeLessThanOrEqual(c2x);
-      void fromX;
+      expect(container.querySelector(".cd-branch-edge")).toBeNull();
+      const straightStub = container.querySelector(".cd-edge.cd-lane-3");
+      expect(straightStub).not.toBeNull();
+      expect(straightStub!.tagName.toLowerCase()).toBe("line");
     });
   });
 
