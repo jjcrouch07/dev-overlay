@@ -106,6 +106,30 @@ function buildLayout(graph: CommitGraph, sessions: CommitSession[]): GraphLayout
   // what keeps a plain commit made during another lane's session inside that session's span
   // instead of past its right edge. Only a unit that starts after the span's (possibly
   // extended) end advances the cursor, from the span's rightmost visual extent.
+  //
+  // Alignment alone can draw a branch-off or merge-back curve backward once 3+ lanes share a
+  // span: a unit with nothing earlier on its own lane in the span falls back to the span's base
+  // px, even when the unit it's connected to was already placed further right. So a unit
+  // joining a span is also pushed right, just enough, to clear the units with an edge into it:
+  //   - a lane's first unit is never left of its branch point (a capsule holding the branch
+  //     point counts from its left edge — the render layer leaves a capsule from there when the
+  //     branch starts inside it);
+  //   - a unit holding a merge commit never ends left of the merging lane's last unit's right
+  //     edge (a capsule holding the merge commit is entered at its right edge in that case).
+  // Only real edges push. Pushing unrelated units too — e.g. anything that starts after some
+  // other span member finished — spreads the span out past capsules already placed, and a
+  // merge into one of those capsules then draws backward instead.
+  const lanesByIndex = new Map(graph.lanes.map((lane) => [lane.index, lane]));
+  const lanesMergingInto = new Map<string, number[]>();
+  for (const lane of graph.lanes) {
+    if (!lane.merged || !lane.mergeCommitHash) continue;
+    const merging = lanesMergingInto.get(lane.mergeCommitHash) ?? [];
+    merging.push(lane.index);
+    lanesMergingInto.set(lane.mergeCommitHash, merging);
+  }
+  const placedPxByHash = new Map<string, number>(); // a commit's px, or its capsule's left edge
+  const laneExitPx = new Map<number, number>(); // right edge of each lane's latest-placed unit
+
   const nodes: LaidOutNode[] = [];
   let span: {
     px: number; // where every unit joining this span is aligned to
@@ -119,18 +143,35 @@ function buildLayout(graph: CommitGraph, sessions: CommitSession[]): GraphLayout
     const lane = unit.type === "commit" ? unit.commit.lane : unit.laneIndex;
     const unitEndMs = unit.type === "commit" ? unit.startMs : unit.endMs;
     const unitWidth = unit.type === "commit" ? 0 : CAPSULE_WIDTH_PX;
+    const unitHashes = unit.type === "commit" ? [unit.commit.hash] : unit.hashes;
 
     let px: number;
     if (span !== null && unit.startMs <= span.endMs) {
       const tail = span.laneTails.get(lane);
       px = tail ? tail.rightPx + gapPxFor((unit.startMs - tail.endMs) / 60000) : span.px;
+
+      const branchPointHash = lanesByIndex.get(lane)?.branchPointHash;
+      if (!laneExitPx.has(lane) && branchPointHash) {
+        const branchPointPx = placedPxByHash.get(branchPointHash);
+        if (branchPointPx !== undefined) px = Math.max(px, branchPointPx);
+      }
+      for (const hash of unitHashes) {
+        for (const mergingLane of lanesMergingInto.get(hash) ?? []) {
+          const exitPx = laneExitPx.get(mergingLane);
+          if (exitPx !== undefined) px = Math.max(px, exitPx - unitWidth);
+        }
+      }
+
       span.endMs = Math.max(span.endMs, unitEndMs);
     } else {
+      // starting past span.rightPx already clears every unit placed so far
       px = span === null ? 0 : span.rightPx + gapPxFor((unit.startMs - span.endMs) / 60000);
       span = { px, endMs: unitEndMs, rightPx: px, laneTails: new Map() };
     }
     span.rightPx = Math.max(span.rightPx, px + unitWidth);
     span.laneTails.set(lane, { rightPx: px + unitWidth, endMs: unitEndMs });
+    laneExitPx.set(lane, px + unitWidth);
+    for (const hash of unitHashes) placedPxByHash.set(hash, px);
 
     if (unit.type === "commit") {
       nodes.push({ ...unit.commit, kind: "commit", px, py: laneY(lane) });

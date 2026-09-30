@@ -1,7 +1,7 @@
 // test/graph/layout-graph.test.ts
 import { describe, it, expect } from "vitest";
 import { layoutGraph, ZOOM_EXPAND_THRESHOLD, CAPSULE_WIDTH_PX } from "../../src/graph/layout-graph";
-import type { CommitGraph, GraphCommit } from "../../src/types";
+import type { CommitGraph, GraphCommit, GraphLane } from "../../src/types";
 import type { LaidOutCommit, LaidOutCapsule } from "../../src/graph/layout-graph";
 
 function commit(hash: string, lane: number, isoDate: string): GraphCommit {
@@ -206,6 +206,91 @@ describe("layoutGraph", () => {
       const f2 = commitNode(collapsed, "f2");
       expect(f1.px).toBe(trunk.px);
       expect(f2.px).toBeCloseTo(f1.px + 26 * Math.sqrt(35));
+    });
+  });
+
+  describe("branch-off and merge-back edges inside a merged span", () => {
+    function capsuleOn(layout: { nodes: unknown[] }, lane: number): LaidOutCapsule {
+      return (layout.nodes as LaidOutCapsule[]).find((n) => n.kind === "capsule" && n.laneIndex === lane)!;
+    }
+    function commitNode(layout: { nodes: unknown[] }, hash: string): LaidOutCommit {
+      return (layout.nodes as LaidOutCommit[]).find((n) => n.kind === "commit" && n.hash === hash)!;
+    }
+    function lane(index: number, extra: Partial<GraphLane> = {}): GraphLane {
+      return { index, branchName: `lane-${index}`, merged: false, branchPointHash: null, mergeCommitHash: null, ...extra };
+    }
+
+    it("places a plain merge commit no further left than the merging lane's right edge (3 concurrent lanes)", () => {
+      // lane 2's long session (09:00-10:00) keeps the span open while lane 1's short session
+      // (09:05-09:20) ends and merges into trunk commit m at 09:35. m's own lane has nothing
+      // earlier in the span, so without an edge constraint it takes the span's base px and the
+      // merge curve from lane 1's right edge runs backward to it.
+      const graph: CommitGraph = {
+        lanes: [lane(0), lane(1, { merged: true, mergeCommitHash: "m" }), lane(2)],
+        commits: [
+          commit("c1", 2, "2026-01-01T09:00:00Z"),
+          commit("c2", 2, "2026-01-01T09:20:00Z"),
+          commit("c3", 2, "2026-01-01T09:40:00Z"),
+          commit("c4", 2, "2026-01-01T10:00:00Z"),
+          commit("b1", 1, "2026-01-01T09:05:00Z"),
+          commit("b2", 1, "2026-01-01T09:12:00Z"),
+          commit("b3", 1, "2026-01-01T09:20:00Z"),
+          { ...commit("m", 0, "2026-01-01T09:35:00Z"), isMerge: true },
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const laneTwo = capsuleOn(collapsed, 2);
+      const laneOne = capsuleOn(collapsed, 1);
+      expect(laneTwo.px).toBe(0);
+      expect(laneOne.px).toBe(0); // still aligned: the two sessions overlap in time
+      expect(commitNode(collapsed, "m").px).toBe(laneOne.px + CAPSULE_WIDTH_PX);
+    });
+
+    it("places a lane's first unit no further left than its plain branch point (3 concurrent lanes)", () => {
+      // lane 2's long session keeps the span open; trunk commit b is spaced along lane 0 after a,
+      // and lane 1's session branches off b. Lane 1 has nothing earlier in the span, so without an
+      // edge constraint it takes the span's base px and the branch-off curve runs backward.
+      const graph: CommitGraph = {
+        lanes: [lane(0), lane(1, { branchPointHash: "b" }), lane(2)],
+        commits: [
+          commit("c1", 2, "2026-01-01T09:00:00Z"),
+          commit("c2", 2, "2026-01-01T09:20:00Z"),
+          commit("c3", 2, "2026-01-01T09:40:00Z"),
+          commit("c4", 2, "2026-01-01T10:00:00Z"),
+          commit("a", 0, "2026-01-01T09:02:00Z"),
+          commit("b", 0, "2026-01-01T09:30:00Z"), // 28 min after a: not a session
+          commit("f1", 1, "2026-01-01T09:35:00Z"),
+          commit("f2", 1, "2026-01-01T09:42:00Z"),
+          commit("f3", 1, "2026-01-01T09:50:00Z"),
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const b = commitNode(collapsed, "b");
+      expect(capsuleOn(collapsed, 2).px).toBe(0);
+      expect(commitNode(collapsed, "a").px).toBe(0);
+      expect(b.px).toBeCloseTo(26 * Math.sqrt(28)); // per-lane tail spacing after a
+      expect(capsuleOn(collapsed, 1).px).toBe(b.px);
+    });
+
+    it("leaves a 2-lane feature inside a trunk session aligned to the trunk capsule", () => {
+      // Regression guard, not a bug repro: the branch point (t1) and merge target (t4) are both
+      // hidden inside the trunk capsule, which is placed before the feature's commits. The edge
+      // constraints must not move anything here — the render layer's edge flip handles it.
+      const graph: CommitGraph = {
+        lanes: [lane(0), lane(1, { branchPointHash: "t1", merged: true, mergeCommitHash: "t4" })],
+        commits: [
+          commit("t1", 0, "2026-01-01T09:00:00Z"),
+          commit("t2", 0, "2026-01-01T09:15:00Z"),
+          commit("t3", 0, "2026-01-01T09:30:00Z"),
+          { ...commit("t4", 0, "2026-01-01T09:45:00Z"), isMerge: true },
+          commit("f1", 1, "2026-01-01T09:05:00Z"),
+          commit("f2", 1, "2026-01-01T09:12:00Z"),
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      expect(capsuleOn(collapsed, 0).px).toBe(0);
+      expect(commitNode(collapsed, "f1").px).toBe(0);
+      expect(commitNode(collapsed, "f2").px).toBeCloseTo(26 * Math.sqrt(7));
     });
   });
 
