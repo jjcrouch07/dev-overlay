@@ -1,4 +1,4 @@
-import { layoutGraph } from "../graph/layout-graph";
+import { layoutGraph, type LaidOutCommit } from "../graph/layout-graph";
 import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
@@ -209,19 +209,13 @@ export function renderRepoDetail(
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
-  const laidOut = layoutGraph(data.graph);
+  const graphLayout = layoutGraph(data.graph);
+  const laidOut = graphLayout.expanded.nodes.filter(
+    (n): n is LaidOutCommit => n.kind === "commit"
+  );
 
   const NODE_RADIUS = 6;
-  const PADDING = NODE_RADIUS + 20;
-  const LABEL_HEIGHT = 40; // room for the message + meta text below each node
-  const xs = laidOut.map((c) => c.px);
-  const ys = laidOut.map((c) => c.py);
-  const minX = Math.min(0, ...xs) - PADDING;
-  const maxX = Math.max(0, ...xs) + PADDING;
-  const minY = Math.min(0, ...ys) - PADDING;
-  const maxY = Math.max(0, ...ys) + PADDING + LABEL_HEIGHT;
-  const baseWidth = maxX - minX;
-  const baseHeight = maxY - minY;
+  const { minX, minY, width: baseWidth, height: baseHeight } = graphLayout.expanded.viewBox;
   svg.setAttribute("viewBox", `${minX} ${minY} ${baseWidth} ${baseHeight}`);
   svg.setAttribute("width", String(baseWidth));
   svg.setAttribute("height", String(baseHeight));
