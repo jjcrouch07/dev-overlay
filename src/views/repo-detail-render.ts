@@ -544,6 +544,52 @@ export function renderRepoDetail(
       svg.appendChild(label);
     }
 
+    // "now" — highlights the current moment when it's within the visible window, so it's always
+    // clear where "the present" sits relative to whatever range of history is on screen.
+    const nowMs = data.now ?? Date.now();
+    if (nowMs >= visibleStartMs && nowMs <= visibleEndMs) {
+      const nowX = ((nowMs - visibleStartMs) / 60000) * pxPerMinute;
+      const nowLine = document.createElementNS(SVG_NS, "line");
+      nowLine.setAttribute("class", "cd-now-line");
+      nowLine.setAttribute("x1", String(nowX));
+      nowLine.setAttribute("x2", String(nowX));
+      nowLine.setAttribute("y1", String(minY));
+      nowLine.setAttribute("y2", String(rulerTop));
+      svg.appendChild(nowLine);
+
+      const nowLabel = document.createElementNS(SVG_NS, "text");
+      nowLabel.setAttribute("class", "cd-now-label");
+      nowLabel.setAttribute("x", String(nowX));
+      nowLabel.setAttribute("y", String(minY + 12));
+      nowLabel.setAttribute("text-anchor", "middle");
+      nowLabel.textContent = "now";
+      svg.appendChild(nowLabel);
+    }
+
+    // "Start" — marks the repo's very first commit, so there's always a clear anchor for where
+    // the history begins, the same way "now" anchors the other end.
+    if (layout.commits.length > 0) {
+      const startMs = layout.epochStartMs;
+      if (startMs >= visibleStartMs && startMs <= visibleEndMs) {
+        const startX = ((startMs - visibleStartMs) / 60000) * pxPerMinute;
+        const startLine = document.createElementNS(SVG_NS, "line");
+        startLine.setAttribute("class", "cd-start-line");
+        startLine.setAttribute("x1", String(startX));
+        startLine.setAttribute("x2", String(startX));
+        startLine.setAttribute("y1", String(minY));
+        startLine.setAttribute("y2", String(rulerTop));
+        svg.appendChild(startLine);
+
+        const startLabel = document.createElementNS(SVG_NS, "text");
+        startLabel.setAttribute("class", "cd-start-label");
+        startLabel.setAttribute("x", String(startX));
+        startLabel.setAttribute("y", String(minY + 24));
+        startLabel.setAttribute("text-anchor", "middle");
+        startLabel.textContent = "Start";
+        svg.appendChild(startLabel);
+      }
+    }
+
     const graphCommitsByHash = new Map(data.graph.commits.map((c) => [c.hash, c]));
     const visibleNodes = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs);
 

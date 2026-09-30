@@ -360,6 +360,28 @@
   fill: var(--text-normal);
   font-weight: 600;
 }
+.cd-now-line {
+  stroke: var(--text-error);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.cd-now-label {
+  fill: var(--text-error);
+  font-family: var(--font-monospace);
+  font-size: 10px;
+  font-weight: 600;
+}
+.cd-start-line {
+  stroke: var(--color-green, var(--interactive-accent));
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.cd-start-label {
+  fill: var(--color-green, var(--interactive-accent));
+  font-family: var(--font-monospace);
+  font-size: 10px;
+  font-weight: 600;
+}
 .cd-node-message {
   fill: var(--text-normal);
   font-family: var(--font-text);

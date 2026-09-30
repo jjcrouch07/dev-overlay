@@ -1000,6 +1000,69 @@ describe("renderRepoDetail", () => {
       expect(firstContentIndex).toBeGreaterThan(-1);
       expect(lastGridLineIndex).toBeLessThan(firstContentIndex);
     });
+
+    it("shows a 'now' indicator when the current moment is within the visible range", () => {
+      const container = document.createElement("div");
+      const nowMs = Date.parse("2026-01-01T12:00:00Z");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [], now: nowMs },
+        basicCallbacks
+      );
+      const nowLine = container.querySelector(".cd-now-line");
+      const nowLabel = container.querySelector(".cd-now-label");
+      expect(nowLine).not.toBeNull();
+      expect(nowLabel).not.toBeNull();
+      expect(nowLabel!.textContent).toBe("now");
+    });
+
+    it("hides the 'now' indicator when the current moment is outside the visible range", () => {
+      const container = document.createElement("div");
+      const nowMs = Date.parse("2030-01-01T00:00:00Z"); // years after denseGraph's history
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [], now: nowMs },
+        basicCallbacks
+      );
+      expect(container.querySelector(".cd-now-line")).toBeNull();
+    });
+
+    it("shows a 'Start' indicator at the earliest commit when it's within the visible range", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const startLine = container.querySelector(".cd-start-line");
+      const startLabel = container.querySelector(".cd-start-label");
+      expect(startLine).not.toBeNull();
+      expect(startLabel).not.toBeNull();
+      expect(startLabel!.textContent).toBe("Start");
+    });
+
+    it("hides the 'Start' indicator once zoomed away from the earliest commit", () => {
+      // far1 is the epoch start; zooming in on mid (center-preserving) narrows the range until
+      // far1 falls outside it.
+      const symmetricGraph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      expect(container.querySelector(".cd-start-label")).not.toBeNull(); // present at full history
+      const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+      for (let i = 0; i < 5; i++) zoomIn.click();
+      expect(container.querySelector(".cd-start-line")).toBeNull();
+    });
   });
 
   describe("drag-to-pan", () => {
