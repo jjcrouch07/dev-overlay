@@ -100,28 +100,50 @@ function buildLayout(graph: CommitGraph, sessions: CommitSession[]): GraphLayout
   }
   units.sort((a, b) => a.startMs - b.startMs);
 
+  // Interval-merge sweep. Units are walked in start-time order; an "open span" is a run of
+  // units whose time windows overlap (transitively). Every unit joining a span is aligned to
+  // the span's px — that's what puts a multi-lane session's capsules on the same x-span, and
+  // what keeps a plain commit made during another lane's session inside that session's span
+  // instead of past its right edge. Only a unit that starts after the span's (possibly
+  // extended) end advances the cursor, from the span's rightmost visual extent.
   const nodes: LaidOutNode[] = [];
-  let cursorPx = 0;
-  let prevEndMs: number | null = null;
+  let span: {
+    px: number; // where every unit joining this span is aligned to
+    endMs: number; // latest time covered so far — a unit starting at/before this joins the span
+    rightPx: number; // rightmost visual extent so far — the next span advances from here
+    // Per-lane tail inside this span, so two units on the same lane (e.g. two plain commits
+    // made during another lane's long session) are spaced along the lane instead of stacked.
+    laneTails: Map<number, { rightPx: number; endMs: number }>;
+  } | null = null;
   for (const unit of units) {
-    if (prevEndMs !== null) {
-      cursorPx += gapPxFor((unit.startMs - prevEndMs) / 60000);
+    const lane = unit.type === "commit" ? unit.commit.lane : unit.laneIndex;
+    const unitEndMs = unit.type === "commit" ? unit.startMs : unit.endMs;
+    const unitWidth = unit.type === "commit" ? 0 : CAPSULE_WIDTH_PX;
+
+    let px: number;
+    if (span !== null && unit.startMs <= span.endMs) {
+      const tail = span.laneTails.get(lane);
+      px = tail ? tail.rightPx + gapPxFor((unit.startMs - tail.endMs) / 60000) : span.px;
+      span.endMs = Math.max(span.endMs, unitEndMs);
+    } else {
+      px = span === null ? 0 : span.rightPx + gapPxFor((unit.startMs - span.endMs) / 60000);
+      span = { px, endMs: unitEndMs, rightPx: px, laneTails: new Map() };
     }
+    span.rightPx = Math.max(span.rightPx, px + unitWidth);
+    span.laneTails.set(lane, { rightPx: px + unitWidth, endMs: unitEndMs });
+
     if (unit.type === "commit") {
-      nodes.push({ ...unit.commit, kind: "commit", px: cursorPx, py: laneY(unit.commit.lane) });
-      prevEndMs = unit.startMs;
+      nodes.push({ ...unit.commit, kind: "commit", px, py: laneY(lane) });
     } else {
       nodes.push({
         kind: "capsule",
         laneIndex: unit.laneIndex,
         hashes: unit.hashes,
         count: unit.hashes.length,
-        px: cursorPx,
-        py: laneY(unit.laneIndex),
+        px,
+        py: laneY(lane),
         width: CAPSULE_WIDTH_PX,
       });
-      cursorPx += CAPSULE_WIDTH_PX;
-      prevEndMs = unit.endMs;
     }
   }
 

@@ -95,6 +95,120 @@ describe("layoutGraph", () => {
     }
   });
 
+  describe("overlapping time windows (interval-merge sweep)", () => {
+    function capsuleOn(layout: { nodes: unknown[] }, lane: number): LaidOutCapsule {
+      return (layout.nodes as LaidOutCapsule[]).find((n) => n.kind === "capsule" && n.laneIndex === lane)!;
+    }
+    function commitNode(layout: { nodes: unknown[] }, hash: string): LaidOutCommit {
+      return (layout.nodes as LaidOutCommit[]).find((n) => n.kind === "commit" && n.hash === hash)!;
+    }
+
+    it("places two non-overlapping single-lane sessions end to end, spaced by the gap formula", () => {
+      const graph: CommitGraph = {
+        lanes: [],
+        commits: [
+          commit("a1", 0, "2026-01-01T09:00:00Z"),
+          commit("a2", 0, "2026-01-01T09:05:00Z"),
+          commit("a3", 0, "2026-01-01T09:10:00Z"),
+          commit("b1", 0, "2026-01-02T09:00:00Z"),
+          commit("b2", 0, "2026-01-02T09:05:00Z"),
+          commit("b3", 0, "2026-01-02T09:10:00Z"),
+        ],
+      };
+      const [first, second] = layoutGraph(graph).collapsed.nodes as LaidOutCapsule[];
+      expect(first.px).toBe(0);
+      expect(second.px).toBe(CAPSULE_WIDTH_PX + 220); // a day apart -> SPACING_MAX_PX clamp
+    });
+
+    it("aligns two capsules on different lanes with overlapping time windows to the same px", () => {
+      const graph: CommitGraph = {
+        lanes: [],
+        commits: [
+          commit("root", 0, "2026-01-01T06:00:00Z"),
+          commit("m1", 0, "2026-01-01T09:00:00Z"),
+          commit("m2", 0, "2026-01-01T09:05:00Z"),
+          commit("m3", 0, "2026-01-01T09:10:00Z"),
+          commit("f1", 1, "2026-01-01T09:03:00Z"),
+          commit("f2", 1, "2026-01-01T09:08:00Z"),
+          commit("f3", 1, "2026-01-01T09:20:00Z"),
+          commit("after", 0, "2026-01-01T12:00:00Z"),
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const trunk = capsuleOn(collapsed, 0);
+      const feature = capsuleOn(collapsed, 1);
+      expect(commitNode(collapsed, "root").px).toBe(0);
+      expect(trunk.px).toBe(220); // 3h after root -> SPACING_MAX_PX clamp
+      expect(feature.px).toBe(trunk.px);
+      // the next unit advances from the cluster's right edge, measured from the cluster's
+      // latest time (f3 at 09:20) -> 160 min later -> sqrt clamp at SPACING_MAX_PX
+      expect(commitNode(collapsed, "after").px).toBe(trunk.px + CAPSULE_WIDTH_PX + 220);
+    });
+
+    it("aligns a plain commit made during another lane's session to that capsule's px, not past its right edge", () => {
+      const graph: CommitGraph = {
+        lanes: [],
+        commits: [
+          commit("x1", 0, "2026-01-01T09:00:00Z"),
+          commit("f1", 1, "2026-01-01T09:02:00Z"),
+          commit("x2", 0, "2026-01-01T09:05:00Z"),
+          commit("x3", 0, "2026-01-01T09:10:00Z"),
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const trunk = capsuleOn(collapsed, 0);
+      expect(trunk.px).toBe(0);
+      expect(commitNode(collapsed, "f1").px).toBe(trunk.px);
+    });
+
+    it("merges a chain of 3+ transitively-overlapping capsules across lanes into one aligned span", () => {
+      const graph: CommitGraph = {
+        lanes: [],
+        commits: [
+          // lane 0: 09:00-09:10; lane 1: 09:05-09:25 (overlaps lane 0);
+          // lane 2: 09:20-09:40 (overlaps only lane 1's extension, not lane 0's own window)
+          commit("a1", 0, "2026-01-01T09:00:00Z"),
+          commit("a2", 0, "2026-01-01T09:05:00Z"),
+          commit("a3", 0, "2026-01-01T09:10:00Z"),
+          commit("b1", 1, "2026-01-01T09:05:00Z"),
+          commit("b2", 1, "2026-01-01T09:15:00Z"),
+          commit("b3", 1, "2026-01-01T09:25:00Z"),
+          commit("c1", 2, "2026-01-01T09:20:00Z"),
+          commit("c2", 2, "2026-01-01T09:30:00Z"),
+          commit("c3", 2, "2026-01-01T09:40:00Z"),
+          commit("d", 0, "2026-01-01T09:41:00Z"),
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const [a, b, c] = [0, 1, 2].map((lane) => capsuleOn(collapsed, lane));
+      expect(a.px).toBe(0);
+      expect(b.px).toBe(0);
+      expect(c.px).toBe(0);
+      // d comes 1 minute after the whole cluster's end -> SPACING_MIN_PX past its right edge
+      expect(commitNode(collapsed, "d").px).toBe(CAPSULE_WIDTH_PX + 40);
+    });
+
+    it("spaces two plain commits on the same lane along that lane when both fall inside another lane's session", () => {
+      const graph: CommitGraph = {
+        lanes: [],
+        commits: [
+          commit("t1", 0, "2026-01-01T09:00:00Z"),
+          commit("t2", 0, "2026-01-01T09:15:00Z"),
+          commit("t3", 0, "2026-01-01T09:30:00Z"),
+          commit("t4", 0, "2026-01-01T09:45:00Z"),
+          commit("f1", 1, "2026-01-01T09:05:00Z"),
+          commit("f2", 1, "2026-01-01T09:40:00Z"), // 35 min after f1: not a session of its own
+        ],
+      };
+      const { collapsed } = layoutGraph(graph);
+      const trunk = capsuleOn(collapsed, 0);
+      const f1 = commitNode(collapsed, "f1");
+      const f2 = commitNode(collapsed, "f2");
+      expect(f1.px).toBe(trunk.px);
+      expect(f2.px).toBeCloseTo(f1.px + 26 * Math.sqrt(35));
+    });
+  });
+
   it("exports the zoom-expand threshold used by the render layer", () => {
     expect(ZOOM_EXPAND_THRESHOLD).toBe(2.0);
   });

@@ -354,18 +354,31 @@ export function renderRepoDetail(
   // a capsule to use when the hash is hidden inside one: "right" for a point flow exits from
   // (already happened — a branch point, a branch's own last commit), "left" for a point flow
   // enters (a branch's first commit, a merge target). Ignored for a plain commit node.
+  //
+  // `otherPx` is the curve's opposite endpoint, when there is one. The layout aligns units that
+  // overlap in time to the same x-span, so the other endpoint can sit *inside* this capsule's
+  // span (e.g. a feature branch that lived entirely within a trunk session). There the
+  // preferred edge would draw the curve backward, so it flips to the capsule's other edge: a
+  // source exits from its left edge when the target isn't past its right edge, and a target is
+  // entered at its right edge when the source isn't strictly before its left edge.
   function resolveEdgePoint(
     hash: string,
     commitsByHash: Map<string, LaidOutCommit>,
     capsules: LaidOutCapsule[],
-    edge: "left" | "right" | "center"
+    edge: "left" | "right",
+    otherPx?: number
   ): { px: number; py: number } | undefined {
     const commit = commitsByHash.get(hash);
     if (commit) return { px: commit.px, py: commit.py };
     const capsule = capsuleContaining(hash, capsules);
     if (!capsule) return undefined;
-    const px =
-      edge === "left" ? capsule.px : edge === "right" ? capsule.px + capsule.width : capsule.px + capsule.width / 2;
+    const left = capsule.px;
+    const right = capsule.px + capsule.width;
+    let px = edge === "left" ? left : right;
+    if (otherPx !== undefined) {
+      if (edge === "right" && otherPx < right) px = left;
+      if (edge === "left" && otherPx >= left) px = right;
+    }
     return { px, py: capsule.py };
   }
 
@@ -426,11 +439,11 @@ export function renderRepoDetail(
       const lastExit = { px: last.kind === "capsule" ? last.px + last.width : last.px, py: last.py };
 
       if (lane.branchPointHash) {
-        const branchPoint = resolveEdgePoint(lane.branchPointHash, commitsByHash, capsuleNodes, "right");
+        const branchPoint = resolveEdgePoint(lane.branchPointHash, commitsByHash, capsuleNodes, "right", firstEntry.px);
         if (branchPoint) drawCurve(branchPoint, firstEntry, `cd-branch-edge cd-lane-${lane.index}`);
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const mergeCommit = resolveEdgePoint(lane.mergeCommitHash, commitsByHash, capsuleNodes, "left");
+        const mergeCommit = resolveEdgePoint(lane.mergeCommitHash, commitsByHash, capsuleNodes, "left", lastExit.px);
         if (mergeCommit) drawCurve(lastExit, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
       }
     }

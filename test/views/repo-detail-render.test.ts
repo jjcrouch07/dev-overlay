@@ -936,6 +936,20 @@ describe("repoDetailRenderKey", () => {
   });
 });
 
+// Parses drawCurve's `M x0 y0 C cx1 cy1, cx2 cy2, x1 y1` into its numeric start and end points,
+// so edge assertions compare exact coordinates instead of substring-matching the path string.
+function curveEndpoints(path: Element): { start: { x: number; y: number }; end: { x: number; y: number } } {
+  const d = path.getAttribute("d") ?? "";
+  const num = "(-?[\\d.]+)";
+  const skip = "-?[\\d.]+";
+  const match = d.match(
+    new RegExp(`^M ${num} ${num} C ${skip} ${skip}, ${skip} ${skip}, ${num} ${num}$`)
+  );
+  if (!match) throw new Error(`unexpected curve path: ${d}`);
+  const [x0, y0, x1, y1] = match.slice(1).map(Number);
+  return { start: { x: x0, y: y0 }, end: { x: x1, y: y1 } };
+}
+
 describe("session clustering + zoom expand", () => {
   const sessionGraph: CommitGraph = {
     lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
@@ -1007,17 +1021,27 @@ describe("session clustering + zoom expand", () => {
     const capsule = container.querySelector(".cd-capsule") as SVGGraphicsElement;
     const capsuleX = Number(capsule.getAttribute("x"));
     const capsuleWidth = Number(capsule.getAttribute("width"));
-    const branchEdge = container.querySelector(".cd-branch-edge") as SVGPathElement;
-    const mergeEdge = container.querySelector(".cd-merge-edge") as SVGPathElement;
-    // branch-off curve ends at the capsule's left edge
-    expect(branchEdge.getAttribute("d")).toContain(`${capsuleX} `);
-    // merge-back curve starts at the capsule's right edge
-    expect(mergeEdge.getAttribute("d")).toContain(`${capsuleX + capsuleWidth} `);
+    const capsuleY = Number(capsule.getAttribute("y")) + Number(capsule.getAttribute("height")) / 2;
+    const rootNode = container.querySelector('[data-hash="root"]') as SVGCircleElement;
+    const mergeNode = container.querySelector('[data-hash="merge"]') as SVGCircleElement;
+    const branch = curveEndpoints(container.querySelector(".cd-branch-edge")!);
+    const merge = curveEndpoints(container.querySelector(".cd-merge-edge")!);
+    // branch-off curve runs from the root commit to the capsule's left edge
+    expect(branch.start).toEqual({ x: Number(rootNode.getAttribute("cx")), y: Number(rootNode.getAttribute("cy")) });
+    expect(branch.end).toEqual({ x: capsuleX, y: capsuleY });
+    // merge-back curve runs from the capsule's right edge to the merge commit
+    expect(merge.start).toEqual({ x: capsuleX + capsuleWidth, y: capsuleY });
+    expect(merge.end).toEqual({ x: Number(mergeNode.getAttribute("cx")), y: Number(mergeNode.getAttribute("cy")) });
+    // both drawn forward in time
+    expect(branch.start.x).toBeLessThan(branch.end.x);
+    expect(merge.start.x).toBeLessThan(merge.end.x);
   });
 
   it("resolves a branch point and merge commit that are themselves inside a trunk capsule to that capsule's edges", () => {
     // trunk's own burst (x1, x2, x3) collapses into one capsule; x3 is both the last
-    // member of that session AND the commit the feature branch merges back into.
+    // member of that session AND the commit the feature branch merges back into. f1 is made
+    // during that burst, so the layout aligns it into the capsule's x-span (not past its right
+    // edge) — which means both curves must use the capsule edge that keeps them drawn forward.
     const trunkBurstGraph: CommitGraph = {
       lanes: [
         { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
@@ -1040,12 +1064,26 @@ describe("session clustering + zoom expand", () => {
     expect(capsule).not.toBeNull(); // x1, x2, x3 collapsed into trunk's own capsule
     const capsuleX = Number(capsule.getAttribute("x"));
     const capsuleWidth = Number(capsule.getAttribute("width"));
-    const branchEdge = container.querySelector(".cd-branch-edge") as SVGPathElement;
-    const mergeEdge = container.querySelector(".cd-merge-edge") as SVGPathElement;
-    // x1 (branch point) is hidden inside the capsule — branch-off sources from its right edge
-    expect(branchEdge.getAttribute("d")).toContain(`M ${capsuleX + capsuleWidth} `);
-    // x3 (merge commit) is hidden inside the same capsule — merge-back targets its left edge
-    expect(mergeEdge.getAttribute("d")).toContain(`${capsuleX} `);
+    const capsuleY = Number(capsule.getAttribute("y")) + Number(capsule.getAttribute("height")) / 2;
+    const f1Node = container.querySelector('[data-hash="f1"]') as SVGCircleElement;
+    const f1 = { x: Number(f1Node.getAttribute("cx")), y: Number(f1Node.getAttribute("cy")) };
+    // f1 lies within the trunk capsule's x-span, not past its right edge
+    expect(f1.x).toBeGreaterThanOrEqual(capsuleX);
+    expect(f1.x).toBeLessThan(capsuleX + capsuleWidth);
+    const branch = curveEndpoints(container.querySelector(".cd-branch-edge")!);
+    const merge = curveEndpoints(container.querySelector(".cd-merge-edge")!);
+    // x1 (branch point) is hidden inside the capsule; f1 isn't past the capsule's right edge, so
+    // branch-off leaves from its left edge (its right edge would draw the curve backward)
+    expect(branch.start).toEqual({ x: capsuleX, y: capsuleY });
+    expect(branch.end).toEqual(f1);
+    // x3 (merge commit) is hidden inside the same capsule; f1 isn't before its left edge, so
+    // merge-back enters at its right edge (its left edge would draw it backward, or on top of
+    // the branch-off curve)
+    expect(merge.start).toEqual(f1);
+    expect(merge.end).toEqual({ x: capsuleX + capsuleWidth, y: capsuleY });
+    // neither curve is drawn backward
+    expect(branch.start.x).toBeLessThanOrEqual(branch.end.x);
+    expect(merge.start.x).toBeLessThanOrEqual(merge.end.x);
     expect(container.querySelectorAll(".cd-node")).toHaveLength(1); // only f1 has its own node
   });
 });
