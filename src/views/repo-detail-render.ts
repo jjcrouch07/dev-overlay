@@ -152,9 +152,16 @@ export function renderRepoDetail(
   // A worktree points at exactly one commit (its current HEAD) — this maps
   // that commit's hash back to the worktree, and separately tracks which
   // branch names currently have a live worktree, for the legend glyph.
+  // Excludes isMain: git's own worktree list always includes the primary
+  // checkout as its first entry — that's not an extra worktree someone set
+  // up for parallel work, it's just the repo, and it's always "checked
+  // out" by definition. Marking it would mark every repo's current branch
+  // permanently, which isn't the "multiple worktrees open right now" signal
+  // this is meant to give.
   const worktreeTipsByHash = new Map<string, WorktreeInfo>();
   const worktreeBranches = new Set<string>();
   for (const wt of data.worktrees ?? []) {
+    if (wt.isMain) continue;
     if (wt.lastCommitHash) worktreeTipsByHash.set(wt.lastCommitHash, wt);
     if (wt.branch) worktreeBranches.add(wt.branch);
   }

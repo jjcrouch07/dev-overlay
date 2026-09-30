@@ -459,10 +459,20 @@ describe("renderRepoDetail", () => {
     });
 
     it("renders a diamond (rect), not a circle, for the commit that is a worktree's current tip", () => {
+      // git's own worktree list always includes the primary checkout as its
+      // first entry (isMain: true) — that's not an "extra" worktree someone
+      // spun up, it's just the repo. Only a genuine secondary worktree
+      // should get the diamond marker, so its tip needs a real match in
+      // the graph; main's tip (c2) must NOT get one just because main also
+      // happens to be "a worktree" in git's technical sense.
+      const secondaryWorktrees: WorktreeInfo[] = [
+        { path: "/repo", branch: "main", isMain: true, lastCommitHash: "c2", lastCommitMessage: "second", lastCommitDate: "2026-01-02T00:00:00Z" },
+        { path: "/repo/.claude/worktrees/feat-x", branch: "feat-x", isMain: false, lastCommitHash: "c1", lastCommitMessage: "init", lastCommitDate: "2026-01-01T00:00:00Z" },
+      ];
       const container = document.createElement("div");
       renderRepoDetail(
         container,
-        { ...data, worktrees, selectedWorktreePath: "/repo" },
+        { ...data, worktrees: secondaryWorktrees, selectedWorktreePath: "/repo" },
         {
           onStartClaudeCode: () => {},
           loadFileContent: async () => ({ isBinary: false, content: "" }),
@@ -470,28 +480,38 @@ describe("renderRepoDetail", () => {
           onSelectWorktree: () => {},
         }
       );
-      const tipNode = container.querySelector('.cd-node[data-hash="c2"]')!;
-      const otherNode = container.querySelector('.cd-node[data-hash="c1"]')!;
-      expect(tipNode.tagName.toLowerCase()).toBe("rect");
-      expect(otherNode.tagName.toLowerCase()).toBe("circle");
+      const mainTipNode = container.querySelector('.cd-node[data-hash="c2"]')!;
+      const secondaryTipNode = container.querySelector('.cd-node[data-hash="c1"]')!;
+      expect(mainTipNode.tagName.toLowerCase()).toBe("circle"); // main's own tip is not marked
+      expect(secondaryTipNode.tagName.toLowerCase()).toBe("rect"); // the actual secondary worktree's tip is
     });
 
-    it("adds a worktree glyph to the legend item for a branch with an active worktree, not for one without", () => {
+    it("adds a worktree glyph to the legend for a branch with a secondary worktree, not for main's own (always-present) entry", () => {
+      const twoLaneGraph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature/x", merged: false, branchPointHash: "c1", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "feature work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        ],
+      };
+      const secondaryWorktrees: WorktreeInfo[] = [
+        { path: "/repo", branch: "main", isMain: true, lastCommitHash: "c1", lastCommitMessage: "init", lastCommitDate: "2026-01-01T00:00:00Z" },
+        { path: "/repo/.claude/worktrees/feat-x", branch: "feature/x", isMain: false, lastCommitHash: "f1", lastCommitMessage: "feature work", lastCommitDate: "2026-01-02T00:00:00Z" },
+      ];
       const container = document.createElement("div");
       renderRepoDetail(
         container,
-        { ...data, worktrees, selectedWorktreePath: "/repo" },
-        {
-          onStartClaudeCode: () => {},
-          loadFileContent: async () => ({ isBinary: false, content: "" }),
-          highlight: (c) => c,
-          onSelectWorktree: () => {},
-        }
+        { repoName: "r", repoPath: "/repo", graph: twoLaneGraph, originHash: null, ahead: 0, fileTree: [], worktrees: secondaryWorktrees, selectedWorktreePath: "/repo" },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c, onSelectWorktree: () => {} }
       );
-      const mainItem = Array.from(container.querySelectorAll(".cd-legend-item")).find(
-        (el) => el.querySelector(".cd-legend-label")?.textContent === "main"
-      )!;
-      expect(mainItem.querySelector(".cd-legend-worktree-glyph")).not.toBeNull();
+      const items = Array.from(container.querySelectorAll(".cd-legend-item"));
+      const mainItem = items.find((el) => el.querySelector(".cd-legend-label")?.textContent === "main")!;
+      const featureItem = items.find((el) => el.querySelector(".cd-legend-label")?.textContent === "feature/x")!;
+      expect(mainItem.querySelector(".cd-legend-worktree-glyph")).toBeNull();
+      expect(featureItem.querySelector(".cd-legend-worktree-glyph")).not.toBeNull();
     });
 
     it("clicking a worktree row scrolls the graph to bring its tip commit into view and flashes it", () => {
