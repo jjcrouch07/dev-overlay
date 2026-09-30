@@ -1110,6 +1110,70 @@ describe("renderRepoDetail", () => {
     });
   });
 
+  describe("edges persist when one endpoint is off-screen", () => {
+    function worktree(lastCommitHash: string): WorktreeInfo {
+      return {
+        path: `/wt/${lastCommitHash}`,
+        branch: lastCommitHash,
+        isMain: false,
+        lastCommitHash,
+        lastCommitMessage: "m",
+        lastCommitDate: "2026-01-01T00:00:00Z",
+      };
+    }
+
+    it("a lane-internal edge still draws toward an off-screen neighbor, not just between two on-screen dots", () => {
+      // far1 (t=0), mid (t=500min), far2 (t=1000min) — one ctrl+wheel zoom step centered on mid
+      // (the proven pattern from the wheel-zoom anchor tests) narrows the window enough that
+      // far1 and far2 both fall off-screen, leaving mid the only visible node in its lane.
+      const graph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const event = ctrlWheelEvent(-50);
+      Object.defineProperty(event, "clientX", { value: 400, configurable: true });
+      svg.dispatchEvent(event);
+
+      expect(container.querySelector('[data-hash="mid"]')).not.toBeNull();
+      expect(container.querySelector('[data-hash="far1"]')).toBeNull();
+      expect(container.querySelector('[data-hash="far2"]')).toBeNull();
+      expect(container.querySelectorAll(".cd-edge").length).toBeGreaterThan(0);
+    });
+
+    it("a branch-off curve still draws when the branch point is off-screen", () => {
+      const graph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "f1", authorDate: "2026-06-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
+      expect(container.querySelector('[data-hash="root"]')).toBeNull(); // off-screen, 5 months away
+      expect(container.querySelector(".cd-branch-edge")).not.toBeNull();
+    });
+  });
+
   describe("merge commit marker", () => {
     it("marks a merge commit's node distinctly from a regular commit", () => {
       const mergeGraph: CommitGraph = {

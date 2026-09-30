@@ -557,6 +557,19 @@ export function renderRepoDetail(
       }
     }
 
+    const layoutCommitsByHash = new Map(layout.commits.map((c) => [c.hash, c]));
+    // Resolves a hash to a drawable point even when it's off-screen (unlike pointsByHash, which
+    // only covers what clusterVisible decided to actually render) — an edge whose target has
+    // panned out of view should still point toward its real position and get clipped by the SVG's
+    // own viewBox, not vanish outright.
+    function resolveAnyPoint(hash: string): { px: number; py: number } | undefined {
+      const visible = pointsByHash.get(hash);
+      if (visible) return visible;
+      const commit = layoutCommitsByHash.get(hash);
+      if (!commit) return undefined;
+      return { px: screenXFromLayoutX(commit.x), py: commit.y };
+    }
+
     const visibleCommitNodes: (GraphCommit & { px: number; py: number })[] = [];
     for (const node of visibleNodes) {
       if (node.kind !== "dot") continue;
@@ -588,12 +601,22 @@ export function renderRepoDetail(
       return graphCommitsByHash.get(capsule.hashes[0])!.lane;
     }
 
-    type LaneItem = { hash: string; kind: "commit" | "capsule"; px: number; py: number };
+    // earliestHash/latestHash track a capsule's boundary real commits (hashes is chronological,
+    // set by clusterVisible) so an off-screen neighbor can be found for the visible boundary
+    // items below — a plain commit's own hash is both its earliest and latest.
+    type LaneItem = {
+      hash: string;
+      kind: "commit" | "capsule";
+      px: number;
+      py: number;
+      earliestHash: string;
+      latestHash: string;
+    };
     const byLane = new Map<number, LaneItem[]>();
     for (const node of visibleCommitNodes) {
       const lane = node.lane;
       if (!byLane.has(lane)) byLane.set(lane, []);
-      byLane.get(lane)!.push({ hash: node.hash, kind: "commit", px: node.px, py: node.py });
+      byLane.get(lane)!.push({ hash: node.hash, kind: "commit", px: node.px, py: node.py, earliestHash: node.hash, latestHash: node.hash });
     }
     for (const capsule of visibleCapsules) {
       const lane = laneOf(capsule);
@@ -603,6 +626,8 @@ export function renderRepoDetail(
         kind: "capsule",
         px: capsule.centerX,
         py: capsule.y,
+        earliestHash: capsule.hashes[0],
+        latestHash: capsule.hashes[capsule.hashes.length - 1],
       });
     }
     for (const laneItems of byLane.values()) laneItems.sort((a, b) => a.px - b.px);
@@ -616,6 +641,27 @@ export function renderRepoDetail(
       }
     }
 
+    // An edge to an off-screen neighbor: find the visible boundary item's real predecessor/
+    // successor in the full lane (not just what's currently rendered) and draw a stub toward its
+    // real — possibly off-screen — position. The SVG clips anything outside its viewBox, so this
+    // draws as a line running to the edge instead of vanishing outright when panned past.
+    for (const [laneIndex, laneItems] of byLane) {
+      if (laneItems.length === 0) continue;
+      const laneCommits = layout.commits.filter((c) => c.lane === laneIndex); // x-ascending
+      const first = laneItems[0];
+      const firstRealIndex = laneCommits.findIndex((c) => c.hash === first.earliestHash);
+      if (firstRealIndex > 0) {
+        const predecessor = resolveAnyPoint(laneCommits[firstRealIndex - 1].hash);
+        if (predecessor) drawEdge(predecessor, { px: first.px, py: first.py }, `cd-edge cd-lane-${laneIndex}`);
+      }
+      const last = laneItems[laneItems.length - 1];
+      const lastRealIndex = laneCommits.findIndex((c) => c.hash === last.latestHash);
+      if (lastRealIndex !== -1 && lastRealIndex < laneCommits.length - 1) {
+        const successor = resolveAnyPoint(laneCommits[lastRealIndex + 1].hash);
+        if (successor) drawEdge({ px: last.px, py: last.py }, successor, `cd-edge cd-lane-${laneIndex}`);
+      }
+    }
+
     // branch-off and merge-back edges connecting a lane to its parent lane
     for (const lane of data.graph.lanes) {
       if (lane.index === 0) continue;
@@ -625,18 +671,18 @@ export function renderRepoDetail(
       const last = laneItems[laneItems.length - 1];
 
       if (lane.branchPointHash) {
-        const branchPoint = resolvePoint(lane.branchPointHash, pointsByHash);
+        const branchPoint = resolveAnyPoint(lane.branchPointHash);
         if (branchPoint) drawCurve(branchPoint, { px: first.px, py: first.py }, `cd-branch-edge cd-lane-${lane.index}`);
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const mergeCommit = resolvePoint(lane.mergeCommitHash, pointsByHash);
+        const mergeCommit = resolveAnyPoint(lane.mergeCommitHash);
         if (mergeCommit) drawCurve({ px: last.px, py: last.py }, mergeCommit, `cd-merge-edge cd-lane-${lane.index}`);
       }
     }
 
     let originPoint: { px: number; py: number } | undefined;
     if (data.originHash) {
-      originPoint = resolvePoint(data.originHash, pointsByHash);
+      originPoint = resolveAnyPoint(data.originHash);
     }
     if (originPoint && data.ahead > 0) {
       const trunkItems = byLane.get(0) ?? [];
