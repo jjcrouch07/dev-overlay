@@ -114,3 +114,28 @@ export function blendLayout(
 
   return { commits, capsules };
 }
+
+export function findZoomForCapsule(
+  layout: ClusteredLayout,
+  hashes: string[],
+  fromZoom: number
+): number {
+  const capsuleId = capsuleIdFor(hashes);
+  const clearsAt = (zoom: number): boolean => {
+    const capsule = blendLayout(layout, zoom).capsules.find(
+      (c) => capsuleIdFor(c.hashes) === capsuleId
+    );
+    return capsule ? capsule.showDots : true;
+  };
+
+  if (!clearsAt(ZOOM_MAX)) return ZOOM_MAX; // best effort — can't clear the floor at all
+
+  let lo = fromZoom;
+  let hi = ZOOM_MAX;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (clearsAt(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}

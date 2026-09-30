@@ -127,3 +127,37 @@ describe("blendLayout", () => {
     expect(withHistory).toBe(true);
   });
 });
+
+describe("findZoomForCapsule", () => {
+  it("finds a zoom within [ZOOM_MIN, ZOOM_MAX] where the target capsule's dots become visible", () => {
+    const graph: CommitGraph = {
+      lanes: [],
+      commits: [
+        commit("a", 0, "2026-01-01T09:00:00Z"),
+        commit("b", 0, "2026-01-01T09:05:00Z"),
+        commit("c", 0, "2026-01-01T09:10:00Z"),
+      ],
+    };
+    const layout = layoutGraph(graph);
+    const zoom = findZoomForCapsule(layout, ["a", "b", "c"], ZOOM_MIN);
+    expect(zoom).toBeGreaterThanOrEqual(ZOOM_MIN);
+    expect(zoom).toBeLessThanOrEqual(ZOOM_MAX);
+    expect(blendLayout(layout, zoom).capsules[0].showDots).toBe(true);
+  });
+
+  it("never returns a zoom above ZOOM_MAX even for a capsule whose members never legibly separate", () => {
+    // A session where all three commits share the same instant: expanded positions collapse
+    // to nearly the same px too, so no zoom clears the floor.
+    const graph: CommitGraph = {
+      lanes: [],
+      commits: [
+        commit("a", 0, "2026-01-01T09:00:00Z"),
+        commit("b", 0, "2026-01-01T09:00:00Z"),
+        commit("c", 0, "2026-01-01T09:00:00Z"),
+      ],
+    };
+    const layout = layoutGraph(graph);
+    const zoom = findZoomForCapsule(layout, ["a", "b", "c"], ZOOM_MIN);
+    expect(zoom).toBeLessThanOrEqual(ZOOM_MAX);
+  });
+});
