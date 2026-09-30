@@ -175,6 +175,48 @@
 .cd-graph-svg {
   display: block;
 }
+.cd-graph-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  position: sticky;
+  left: 0;
+}
+.cd-filter-brush {
+  display: block;
+}
+.cd-filter-track {
+  fill: var(--background-modifier-border);
+}
+.cd-filter-selected {
+  fill: var(--interactive-accent);
+  opacity: 0.4;
+}
+.cd-filter-handle {
+  fill: var(--interactive-accent);
+  cursor: ew-resize;
+}
+.cd-filter-dates {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cd-filter-dates input[type="date"] {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+}
+.cd-filter-reset {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.cd-graph-empty-state {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-style: italic;
+}
 .cd-lane-legend {
   display: flex;
   flex-wrap: wrap;
