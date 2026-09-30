@@ -5,7 +5,7 @@ import {
   BUBBLE_RADIUS_PX,
   type LaidOutCommit,
 } from "../graph/layout-graph";
-import { clusterVisible, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
+import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
 import { formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
@@ -323,11 +323,47 @@ export function renderRepoDetail(
     dragState = null;
   });
 
-  // Placeholder — replaced in Task 8 with a direct computation that narrows the visible range
-  // until the target's own cluster dissolves to a dot.
   function jumpToCommitHash(hash: string): void {
-    setVisibleRange(filterStartMs, filterEndMs);
-    void hash;
+    const target = layout.commits.find((c) => c.hash === hash);
+    if (!target) return;
+    const targetMs = Date.parse(target.authorDate);
+
+    const laneCommits = layout.commits.filter((c) => c.lane === target.lane); // already x-ascending
+    const idx = laneCommits.findIndex((c) => c.hash === hash);
+    const gapsMinutes: number[] = [];
+    if (idx > 0) gapsMinutes.push(target.x - laneCommits[idx - 1].x);
+    if (idx < laneCommits.length - 1) gapsMinutes.push(laneCommits[idx + 1].x - target.x);
+    const minGapMinutes = gapsMinutes.length ? Math.min(...gapsMinutes) : Infinity;
+
+    const containerWidth = currentContainerWidth();
+    let widthMs: number;
+    if (!Number.isFinite(minGapMinutes) || minGapMinutes <= 0) {
+      widthMs = MIN_VISIBLE_RANGE_MS;
+    } else {
+      // Invert clusterVisible's merge condition (screenGapPx = gapMinutes * pxPerMinute < MIN_DOT_GAP_PX)
+      // for a pxPerMinute that clears it, with a small safety margin against floating-point equality
+      // at the exact threshold.
+      const SAFETY_FACTOR = 1.1;
+      const requiredPxPerMinute = (MIN_DOT_GAP_PX / minGapMinutes) * SAFETY_FACTOR;
+      widthMs = Math.max(MIN_VISIBLE_RANGE_MS, (containerWidth / requiredPxPerMinute) * 60000);
+    }
+
+    setVisibleRange(targetMs - widthMs / 2, targetMs + widthMs / 2);
+
+    const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
+    const pxPerMinute = rangeMinutes > 0 ? containerWidth / rangeMinutes : containerWidth;
+    const resolved = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs).find(
+      (n) => n.kind === "dot" && n.hash === hash
+    ) as VisibleDot | undefined;
+    if (!resolved) return;
+
+    const flash = document.createElementNS(SVG_NS, "circle");
+    flash.setAttribute("cx", String(resolved.x));
+    flash.setAttribute("cy", String(resolved.y));
+    flash.setAttribute("r", String(NODE_RADIUS));
+    flash.setAttribute("class", "cd-node-jump-flash");
+    flash.addEventListener("animationend", () => flash.remove());
+    svg.appendChild(flash);
   }
 
   function drawEdge(
