@@ -550,6 +550,35 @@ export function renderRepoDetail(
         marker.setAttribute("class", "cd-capsule-worktree-marker");
         svg.appendChild(marker);
       }
+
+      const CI_RANK: Record<string, number> = { failing: 3, running: 2, passing: 1, none: 0 };
+      let worstCi: string = "none";
+      let prNumber: number | undefined;
+      for (const h of capsule.hashes) {
+        const status = data.githubStatus?.[h];
+        if (!status) continue;
+        if (CI_RANK[status.ciStatus] > CI_RANK[worstCi]) worstCi = status.ciStatus;
+        if (status.prNumber !== undefined && prNumber === undefined) prNumber = status.prNumber;
+      }
+      if (worstCi !== "none") {
+        const glyphText = worstCi === "passing" ? "✓" : worstCi === "failing" ? "✗" : "◐";
+        const ciGlyph = document.createElementNS(SVG_NS, "text");
+        ciGlyph.setAttribute("class", "cd-node-ci");
+        ciGlyph.setAttribute("x", String(capsule.px + capsule.width / 2));
+        ciGlyph.setAttribute("y", String(capsule.py + CAPSULE_HEIGHT / 2 + 16));
+        ciGlyph.setAttribute("text-anchor", "middle");
+        ciGlyph.textContent = glyphText;
+        svg.appendChild(ciGlyph);
+      }
+      if (prNumber !== undefined) {
+        const prPill = document.createElementNS(SVG_NS, "text");
+        prPill.setAttribute("class", "cd-node-pr");
+        prPill.setAttribute("x", String(capsule.px + capsule.width / 2));
+        prPill.setAttribute("y", String(capsule.py - CAPSULE_HEIGHT / 2 - 8));
+        prPill.setAttribute("text-anchor", "middle");
+        prPill.textContent = `#${prNumber}`;
+        svg.appendChild(prPill);
+      }
     }
 
     if (originPoint) {

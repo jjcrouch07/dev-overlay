@@ -1101,3 +1101,51 @@ describe("jumping into a collapsed session", () => {
     expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
   });
 });
+
+describe("GitHub status on a capsule", () => {
+  const sessionGraph: CommitGraph = {
+    lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+    commits: [
+      { hash: "a", message: "a", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
+      { hash: "b", message: "b", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 1, isMerge: false },
+      { hash: "c", message: "c", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 2, isMerge: false },
+    ],
+  };
+
+  it("shows the worst-of CI status across session members", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      {
+        repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [],
+        githubStatus: { a: { ciStatus: "passing" }, b: { ciStatus: "failing" }, c: { ciStatus: "running" } },
+      },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelector(".cd-node-ci")?.textContent).toBe("✗");
+  });
+
+  it("surfaces a PR pill from a member buried in the middle of the session", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      {
+        repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [],
+        githubStatus: { a: { ciStatus: "none" }, b: { ciStatus: "none", prNumber: 42 }, c: { ciStatus: "none" } },
+      },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelector(".cd-node-pr")?.textContent).toBe("#42");
+  });
+
+  it("shows no glyph or pill when no member has any GitHub status", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    expect(container.querySelector(".cd-node-ci")).toBeNull();
+    expect(container.querySelector(".cd-node-pr")).toBeNull();
+  });
+});
