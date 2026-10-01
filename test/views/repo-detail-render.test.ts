@@ -1100,6 +1100,51 @@ describe("renderRepoDetail", () => {
       expect(heights[0]).toBeCloseTo(900, 5);
     });
 
+    it("compresses lane spacing to fit a many-branch repo within the graph canvas, instead of overflowing and needing a vertical scroll", () => {
+      // Scrolling the graph canvas vertically isn't really possible in practice — the svg's own
+      // wheel handler claims every wheel/trackpad gesture over it, horizontal or vertical, for
+      // time-panning, and the scrollbar (the only remaining way down) is easy to miss. A
+      // many-branch repo's natural lane spacing (7 lanes here) is squeezed just enough to fit
+      // entirely within whatever room is actually available, rather than running past it.
+      const manyLanesGraph: CommitGraph = {
+        lanes: Array.from({ length: 7 }, (_, i) => ({
+          index: i,
+          branchName: `branch-${i}`,
+          merged: i !== 0,
+          branchPointHash: i === 0 ? null : "root",
+          mergeCommitHash: null,
+        })),
+        commits: Array.from({ length: 7 }, (_, i) => ({
+          hash: `c${i}`,
+          message: `c${i}`,
+          authorDate: "2026-01-01T00:00:00Z",
+          lane: i,
+          x: 0,
+          isMerge: false,
+        })),
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: manyLanesGraph, originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const graphCanvas = container.querySelector(".cd-graph-canvas") as HTMLElement;
+      const naturalHeight = Number(
+        (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
+      );
+      const shorterThanContent = naturalHeight - 200;
+      expect(shorterThanContent).toBeGreaterThan(0); // sanity: the fixture really does need compressing
+      Object.defineProperty(graphCanvas, "clientHeight", { value: shorterThanContent, configurable: true });
+
+      (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // forces a re-render pass
+
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      expect(Number(svg.getAttribute("height"))).toBeCloseTo(shorterThanContent, 5);
+      const nodeYs = Array.from(container.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy")));
+      expect(new Set(nodeYs).size).toBe(7); // every lane still lands at a distinct, ordered position
+    });
+
     it("keeps the legend/zoom-bar/filter rows inside the graph box's own fixed height, not pushed out by the stretched svg", () => {
       // The legend/zoom-bar/filter rows and the svg used to share ONE scrolling box
       // (.cd-graph). Stretching the svg to fill that box's FULL clientHeight ignored that those
