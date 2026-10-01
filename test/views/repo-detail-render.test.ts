@@ -335,6 +335,45 @@ describe("renderRepoDetail", () => {
     expect(tooltip.textContent).toBe("this is a very long commit message that will not fit on the graph");
   });
 
+  it("wraps a long commit message onto two lines instead of just truncating one", () => {
+    const longMessageGraph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        {
+          hash: "c1",
+          message: "this is a very long commit message that will not fit on one line",
+          authorDate: "2026-01-01T00:00:00Z",
+          lane: 0,
+          x: 0,
+          isMerge: false,
+        },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(
+      container,
+      { repoName: "r", repoPath: "/r", graph: longMessageGraph, originHash: null, ahead: 0, fileTree: [] },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+    );
+    const message = container.querySelector(".cd-node-message")!;
+    const tspans = message.querySelectorAll("tspan");
+    expect(tspans).toHaveLength(2);
+    // Together the two lines show more of the message than the old single truncated line did.
+    expect(message.textContent!.length).toBeGreaterThan(20);
+    expect(tspans[1].getAttribute("dy")).not.toBeNull(); // second line offset down from the first
+
+    // A short message still renders as a single line, with no second (empty) tspan.
+    const container2 = document.createElement("div");
+    renderRepoDetail(container2, data, {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c) => c,
+    });
+    const shortMessage = container2.querySelector(".cd-node-message")!;
+    expect(shortMessage.querySelectorAll("tspan")).toHaveLength(1);
+    expect(shortMessage.textContent).toBe("init");
+  });
+
   it("draws a dashed ahead segment from the origin marker to the trunk tip when ahead > 0", () => {
     const container = document.createElement("div");
     renderRepoDetail(container, data, {
