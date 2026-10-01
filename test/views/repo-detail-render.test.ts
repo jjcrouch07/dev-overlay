@@ -1322,8 +1322,8 @@ describe("renderRepoDetail", () => {
       // forked off — not "whatever's leftmost on screen right now." far1 is the feature lane's
       // real first commit; mid and far2 come later. Zooming in on mid excludes both far1 and
       // far2, leaving mid the only visible feature-lane item. The connector must still be anchored
-      // to far1's real (here, off-screen) position — drawn as a straight stub, exactly like any
-      // other off-screen connection — not to mid, as if the lane forked off again right there.
+      // to far1's real (here, off-screen, clamped) position — not to mid, as if the lane forked
+      // off again right there.
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1355,28 +1355,27 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector('[data-hash="mid"]')).not.toBeNull();
       expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // true first — off-screen
       expect(container.querySelector('[data-hash="far2"]')).toBeNull();
-      // far1 (the anchor) isn't genuinely on-screen, so this can't be a followable curve.
-      expect(container.querySelector(".cd-branch-edge")).toBeNull();
-      // Three straight lane-1 edges now: the two legitimate lane-internal stubs toward far1 and
-      // far2 (both same y as mid, 40), PLUS the branch-off connector itself, correctly anchored
-      // to far1's real position (y=40) and reaching toward root on lane 0 (y=110) — not mid.
-      const lane1StraightEdges = Array.from(container.querySelectorAll(".cd-edge.cd-lane-1"));
-      expect(lane1StraightEdges.length).toBe(3);
-      const connectorStub = lane1StraightEdges.find((edge) => {
-        const ys = [Number(edge.getAttribute("y1")), Number(edge.getAttribute("y2"))];
-        return ys.includes(110);
-      });
-      expect(connectorStub).toBeDefined();
+      // The connector always draws as a curve now — one endpoint is far1's clamped position
+      // (y=40, same lane as mid), the other is root's position (y=110, lane 0) — not mid's.
+      const branchEdge = container.querySelector(".cd-branch-edge");
+      expect(branchEdge).not.toBeNull();
+      const d = branchEdge!.getAttribute("d") ?? "";
+      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C .*, (-?[\d.]+) (-?[\d.]+)$/);
+      if (!match) throw new Error(`unexpected curve path: ${d}`);
+      const ys = [Number(match[2]), Number(match[4])];
+      expect(ys).toContain(40);
+      expect(ys).toContain(110);
+      // Just the two legitimate lane-internal stubs toward far1 and far2 — no substitute drawn
+      // from mid.
+      expect(container.querySelectorAll(".cd-edge.cd-lane-1").length).toBe(2);
     });
 
-    it("a branch-off connector still draws when the branch point is off-screen, as a straight line rather than a curve", () => {
-      // No smooth S-curve can meaningfully represent an endpoint whose real position is off-
-      // screen (it's clamped to a bounded stand-in — see resolveAnyPoint) — every attempt at a
-      // compact curved stub toward it either dominates the viewport, kinks, or loops back on
-      // itself (see the loop-prevention tests below). A plain straight line toward the clamped
-      // position has none of those failure modes and reads unambiguously as "continues off-
-      // screen," matching the lane-internal off-screen edges. Only a genuinely on-screen branch
-      // point gets the curved treatment (see "branch/merge curve smoothness" below).
+    it("a branch-off connector still draws as a curve when the branch point is off-screen", () => {
+      // A connector always draws as a curve, whether or not either end is currently visible —
+      // resolveAnyPoint clamps an off-screen endpoint to a bounded stand-in position, and
+      // drawCurve's reach is capped to half that (possibly short, clamped) horizontal distance,
+      // so it still can't dominate the viewport or kink sharply (see "branch/merge curve
+      // smoothness" and the loop-prevention test below).
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1395,19 +1394,18 @@ describe("renderRepoDetail", () => {
       );
       (container.querySelector(".cd-worktree-row") as HTMLElement).click();
       expect(container.querySelector('[data-hash="root"]')).toBeNull(); // off-screen, 5 months away
-      expect(container.querySelector(".cd-branch-edge")).toBeNull(); // no curve toward an off-screen point
-      const straightStub = container.querySelector(".cd-edge.cd-lane-1");
-      expect(straightStub).not.toBeNull();
-      expect(straightStub!.tagName.toLowerCase()).toBe("line"); // a straight connector, not a <path>
+      const branchEdge = container.querySelector(".cd-branch-edge");
+      expect(branchEdge).not.toBeNull();
+      expect(branchEdge!.tagName.toLowerCase()).toBe("path");
     });
 
-    it("still draws the connector when the branch point IS on-screen but the lane has ZERO visible dots of its own", () => {
+    it("still draws the connector as a curve when the branch point IS on-screen but the lane has ZERO visible dots of its own", () => {
       // The reverse of the test above: here it's the lane's own commit (f1) that's far enough
       // off-screen that NOTHING from its lane is visible at all — byLane has no entry for it,
       // same as the "a lane's line no longer vanishes" fix for lane-internal edges. The branch
       // point itself (root) is genuinely on-screen. The connector must still draw, anchored at
-      // f1's real (off-screen) position, not disappear just because its lane currently has no
-      // dot on screen to hang off of.
+      // f1's real (off-screen, clamped) position, not disappear just because its lane currently
+      // has no dot on screen to hang off of.
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1428,17 +1426,16 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector('[data-hash="root"]')).not.toBeNull(); // branch point — on-screen
       expect(container.querySelector('[data-hash="f1"]')).toBeNull(); // lane's own commit — off-screen
       expect(container.querySelectorAll(".cd-node.cd-lane-1, .cd-capsule.cd-lane-1").length).toBe(0);
-      expect(container.querySelector(".cd-branch-edge")).toBeNull(); // f1 not on-screen — no curve
-      const straightStub = container.querySelector(".cd-edge.cd-lane-1");
-      expect(straightStub).not.toBeNull();
-      expect(straightStub!.tagName.toLowerCase()).toBe("line");
+      const branchEdge = container.querySelector(".cd-branch-edge");
+      expect(branchEdge).not.toBeNull();
+      expect(branchEdge!.tagName.toLowerCase()).toBe("path");
     });
 
-    it("bounds how far off-screen a straight connector reaches toward, instead of scaling with the real distance", () => {
+    it("bounds how far off-screen a connector's curve reaches toward, instead of scaling with the real distance", () => {
       // A branch point YEARS before its on-screen branch commit has a real position millions of
       // screen-px off to the left at any reasonable zoom — resolveAnyPoint clamps it to a bounded
-      // distance past the viewport edge rather than the literal real gap, or the straight
-      // connector would be drawn (and clipped by the viewBox) from somewhere absurdly far away.
+      // distance past the viewport edge rather than the literal real gap, or the curve would be
+      // drawn (and clipped by the viewBox) from somewhere absurdly far away.
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1456,18 +1453,20 @@ describe("renderRepoDetail", () => {
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
       );
       (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      // drawLaneConnector draws anchor (the on-screen branch commit) as (x1,y1) and the resolved,
-      // possibly-clamped off-screen point as (x2,y2).
-      const straightStub = container.querySelector(".cd-edge.cd-lane-1")!;
-      const clampedX = Number(straightStub.getAttribute("x2"));
+      // The curve's "M" start point is root's (possibly-clamped) resolved position.
+      const branchEdge = container.querySelector(".cd-branch-edge")!;
+      const d = branchEdge.getAttribute("d") ?? "";
+      const match = d.match(/^M (-?[\d.]+) /);
+      if (!match) throw new Error(`unexpected curve path: ${d}`);
+      const clampedX = Number(match[1]);
       expect(Math.abs(clampedX)).toBeLessThan(200); // clamped near the edge, not millions of px away
     });
 
-    it("never draws a self-intersecting loop for an off-screen branch point, at any lane gap — there's no curve to loop", () => {
+    it("never draws a self-intersecting loop for an off-screen branch point, at any lane gap", () => {
       // The old bug: a curve toward an off-screen stub could get bezier control points that cross
-      // each other in x, producing a self-intersecting loop instead of a smooth line. Since the
-      // off-screen case is now always a straight <line> (no control points at all), this is
-      // structurally impossible regardless of how far apart the two lanes are.
+      // each other in x, producing a self-intersecting loop instead of a smooth line. Verifies
+      // drawCurve's reach-capping (half the real horizontal distance, once that distance reads as
+      // visually distinct) holds even at a large lane gap (lane 3 vs lane 0, 140px apart).
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1487,10 +1486,14 @@ describe("renderRepoDetail", () => {
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
       );
       (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      expect(container.querySelector(".cd-branch-edge")).toBeNull();
-      const straightStub = container.querySelector(".cd-edge.cd-lane-3");
-      expect(straightStub).not.toBeNull();
-      expect(straightStub!.tagName.toLowerCase()).toBe("line");
+      const branchEdge = container.querySelector(".cd-branch-edge")!;
+      const d = branchEdge.getAttribute("d") ?? "";
+      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+)/);
+      if (!match) throw new Error(`unexpected curve path: ${d}`);
+      const [, fromX, , c1x, , c2x, , toX] = match.map(Number);
+      const forward = toX >= fromX;
+      if (forward) expect(c1x).toBeLessThanOrEqual(c2x);
+      else expect(c1x).toBeGreaterThanOrEqual(c2x);
     });
   });
 

@@ -776,36 +776,25 @@ export function renderRepoDetail(
       }
     }
 
-    // A branch-off/merge-back connector is only ever a smooth curve when BOTH ends are genuinely
-    // on-screen real points — that's the only case where the eye can actually follow an S-shaped
-    // lane change from one visible dot to another. When the far end is off-screen, no curve shape
-    // can represent its real, unbounded-distance position anyway (see resolveAnyPoint) — every
-    // attempt at a compact curved "stub" toward it (shrinking the endpoint distance, widening the
-    // bezier reach, or both) either dominates the viewport, kinks sharply, or — worse — produces a
-    // self-intersecting loop, because a smooth S-curve fundamentally assumes room to move in both
-    // directions its endpoints actually differ in. A plain straight line toward the edge-clamped
-    // position has none of those failure modes: it can't loop or kink, and it reads unambiguously
-    // as "this continues off-screen," exactly like the lane-internal off-screen edges above.
+    // A branch-off/merge-back connector always draws as a curve, whether or not either end is
+    // currently on-screen — a deliberate, consistent look rather than switching shape as you pan.
+    // resolveAnyPoint already bounds an off-screen point to a stand-in near the viewport edge
+    // (not the literal, possibly huge, real distance), and drawCurve's reach is capped at half the
+    // real horizontal distance between the two draw points once that distance reads as visually
+    // distinct — together these keep the curve from dominating the viewport, kinking sharply, or
+    // self-intersecting into a loop, the same guarantees the straight-line fallback used to exist
+    // for, so there's no longer a reason to switch shape based on visibility.
     function drawLaneConnector(
       hash: string,
-      anchorHash: string,
       anchor: { px: number; py: number },
       curveClassName: string,
-      straightClassName: string,
       curveFrom: "anchor-to-other" | "other-to-anchor"
     ): void {
       const resolved = resolveAnyPoint(hash);
       if (!resolved) return;
-      // A curve only reads as a followable lane change when BOTH ends are genuinely on-screen —
-      // the anchor itself can now also be an off-screen, edge-clamped stand-in (see the lane loop
-      // below), not only ever a real visible point like before.
-      if (pointsByHash.has(hash) && pointsByHash.has(anchorHash)) {
-        const from = curveFrom === "anchor-to-other" ? anchor : resolved;
-        const to = curveFrom === "anchor-to-other" ? resolved : anchor;
-        drawCurve(from, to, curveClassName);
-      } else {
-        drawEdge(anchor, resolved, straightClassName);
-      }
+      const from = curveFrom === "anchor-to-other" ? anchor : resolved;
+      const to = curveFrom === "anchor-to-other" ? resolved : anchor;
+      drawCurve(from, to, curveClassName);
     }
 
     // branch-off and merge-back edges connecting a lane to its parent lane. These represent a
@@ -822,29 +811,23 @@ export function renderRepoDetail(
       if (laneCommits.length === 0) continue;
 
       if (lane.branchPointHash) {
-        const firstHash = laneCommits[0].hash;
-        const trueFirst = resolveAnyPoint(firstHash);
+        const trueFirst = resolveAnyPoint(laneCommits[0].hash);
         if (trueFirst) {
           drawLaneConnector(
             lane.branchPointHash,
-            firstHash,
             trueFirst,
             `cd-branch-edge cd-lane-${lane.index}`,
-            `cd-edge cd-lane-${lane.index}`,
             "other-to-anchor"
           );
         }
       }
       if (lane.merged && lane.mergeCommitHash) {
-        const lastHash = laneCommits[laneCommits.length - 1].hash;
-        const trueLast = resolveAnyPoint(lastHash);
+        const trueLast = resolveAnyPoint(laneCommits[laneCommits.length - 1].hash);
         if (trueLast) {
           drawLaneConnector(
             lane.mergeCommitHash,
-            lastHash,
             trueLast,
             `cd-merge-edge cd-lane-${lane.index}`,
-            `cd-edge cd-lane-${lane.index}`,
             "anchor-to-other"
           );
         }
