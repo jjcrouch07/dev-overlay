@@ -9,7 +9,7 @@ export async function getCommitLog(worktreePath: string): Promise<CommitInfo[]> 
   try {
     ({ stdout } = await execFileAsync(
       "git",
-      ["log", "--all", "--topo-order", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI"],
+      ["log", "--all", "--topo-order", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI%x1f%an"],
       { cwd: worktreePath }
     ));
   } catch {
@@ -19,13 +19,14 @@ export async function getCommitLog(worktreePath: string): Promise<CommitInfo[]> 
     .split("\n")
     .filter((line) => line.length > 0)
     .map((line) => {
-      const [hash, parents, refs, message, authorDate] = line.split("\x1f");
+      const [hash, parents, refs, message, authorDate, authorName] = line.split("\x1f");
       return {
         hash,
         parents: parents ? parents.split(" ").filter(Boolean) : [],
         refs: refs ? refs.split(", ").filter(Boolean) : [],
         message,
         authorDate,
+        authorName,
       };
     });
 }
@@ -156,18 +157,19 @@ export async function getHeadCommit(worktreePath: string): Promise<CommitInfo | 
   try {
     const { stdout } = await execFileAsync(
       "git",
-      ["log", "-1", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI", "HEAD"],
+      ["log", "-1", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI%x1f%an", "HEAD"],
       { cwd: worktreePath }
     );
     const line = stdout.trim();
     if (!line) return null;
-    const [hash, parents, refs, message, authorDate] = line.split("\x1f");
+    const [hash, parents, refs, message, authorDate, authorName] = line.split("\x1f");
     return {
       hash,
       parents: parents ? parents.split(" ").filter(Boolean) : [],
       refs: refs ? refs.split(", ").filter(Boolean) : [],
       message,
       authorDate,
+      authorName,
     };
   } catch {
     return null;

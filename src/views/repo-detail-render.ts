@@ -157,6 +157,18 @@ function syncZoneChipTitle(zone: SyncZone): string {
     : syncZoneLabel(zone).toLowerCase();
 }
 
+/** What hovering a commit says: its message, then who wrote it when git knows. */
+function commitHoverText(commit: { message: string; authorName?: string }): string {
+  return commit.authorName ? `${commit.message} · ${commit.authorName}` : commit.message;
+}
+
+/** "Josh May 3, jjcrouch07 1": authors of a group of commits, busiest first (ties keep first-seen order). */
+function authorSummary(commits: { authorName?: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const c of commits) if (c.authorName) counts.set(c.authorName, (counts.get(c.authorName) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${name} ${n}`).join(", ");
+}
+
 // Sets the `hidden` attribute AND forces `display` inline. Obsidian's own theme CSS resets
 // `display` on <button> elements (for consistent icon-button layout) — ANY author rule for
 // `display`, at any specificity, beats the UA default `[hidden] { display: none }` in the
@@ -283,6 +295,12 @@ export function renderRepoDetail(
       const msgEl = document.createElement("span");
       msgEl.textContent = commit.message;
       row.append(hashEl, msgEl);
+      if (commit.authorName) {
+        const authorEl = document.createElement("span");
+        authorEl.className = "cd-cluster-popup-author";
+        authorEl.textContent = commit.authorName;
+        row.appendChild(authorEl);
+      }
       row.addEventListener("click", () => {
         hideClusterPopup();
         jumpToCommitHash(commit.hash);
@@ -375,6 +393,35 @@ export function renderRepoDetail(
       legend.appendChild(item);
     }
     graphContainer.appendChild(legend);
+  }
+
+  // Author filter: one chip per person, busiest first. Picking one fades everyone else's commits.
+  // Only worth showing when there is more than one author to choose between.
+  let selectedAuthor: string | null = null;
+  const authorCounts = new Map<string, number>();
+  for (const c of data.graph.commits) {
+    if (c.authorName) authorCounts.set(c.authorName, (authorCounts.get(c.authorName) ?? 0) + 1);
+  }
+  if (authorCounts.size > 1) {
+    const authorRow = document.createElement("div");
+    authorRow.className = "cd-author-row";
+    for (const [name, count] of [...authorCounts].sort((a, b) => b[1] - a[1])) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "cd-author-chip";
+      chip.textContent = `${name} · ${count}`;
+      chip.setAttribute("aria-pressed", "false");
+      chip.title = `Show only ${name}'s commits`;
+      chip.addEventListener("click", () => {
+        selectedAuthor = selectedAuthor === name ? null : name;
+        authorRow.querySelectorAll<HTMLElement>(".cd-author-chip").forEach((other) => {
+          other.setAttribute("aria-pressed", String(other === chip && selectedAuthor === name));
+        });
+        renderGraphContent();
+      });
+      authorRow.appendChild(chip);
+    }
+    graphContainer.appendChild(authorRow);
   }
 
   const zoomBar = document.createElement("div");
@@ -1365,10 +1412,10 @@ export function renderRepoDetail(
         circle.setAttribute("r", String(NODE_RADIUS));
         nodeEl = circle;
       }
-      nodeEl.setAttribute("class", nodeClass);
+      nodeEl.setAttribute("class", nodeClass + (selectedAuthor !== null && commit.authorName !== selectedAuthor ? " cd-dimmed" : ""));
       nodeEl.dataset.hash = commit.hash;
-      nodeEl.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, commit.message));
-      nodeEl.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, commit.message));
+      nodeEl.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, commitHoverText(commit)));
+      nodeEl.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, commitHoverText(commit)));
       nodeEl.addEventListener("mouseleave", hideTooltip);
       svg.appendChild(nodeEl);
 
@@ -1391,8 +1438,8 @@ export function renderRepoDetail(
           line2Tspan.textContent = messageLine2;
           messageText.appendChild(line2Tspan);
         }
-        messageText.addEventListener("mouseenter", (event) => showTooltip(event, commit.message));
-        messageText.addEventListener("mousemove", (event) => showTooltip(event, commit.message));
+        messageText.addEventListener("mouseenter", (event) => showTooltip(event, commitHoverText(commit)));
+        messageText.addEventListener("mousemove", (event) => showTooltip(event, commitHoverText(commit)));
         messageText.addEventListener("mouseleave", hideTooltip);
         svg.appendChild(messageText);
 
@@ -1424,11 +1471,18 @@ export function renderRepoDetail(
       // commit inside it is, otherwise it is left plain rather than claiming a mixed group.
       const capsuleSides = new Set(capsule.hashes.map((h) => graphCommitsByHash.get(h)?.side));
       const capsuleSide = capsuleSides.size === 1 ? [...capsuleSides][0] : undefined;
-      circle.setAttribute("class", `cd-capsule cd-lane-${laneSlot(laneOf(capsule))}${sideClassFor(capsuleSide)}`);
+      circle.setAttribute(
+        "class",
+        `cd-capsule cd-lane-${laneSlot(laneOf(capsule))}${sideClassFor(capsuleSide)}` +
+          (selectedAuthor !== null && !capsule.hashes.some((h) => graphCommitsByHash.get(h)?.authorName === selectedAuthor) ? " cd-dimmed" : "")
+      );
       circle.setAttribute("cx", String(capsule.centerX));
       circle.setAttribute("cy", String(capsule.y));
       circle.setAttribute("r", String(BUBBLE_RADIUS));
-      const tooltipText = `${capsule.count} commits on ${data.graph.lanes.find((l) => l.index === laneOf(capsule))?.branchName ?? "this branch"}`;
+      const capsuleAuthors = authorSummary(capsule.hashes.map((h) => graphCommitsByHash.get(h) ?? {}));
+      const tooltipText =
+        `${capsule.count} commits on ${data.graph.lanes.find((l) => l.index === laneOf(capsule))?.branchName ?? "this branch"}` +
+        (capsuleAuthors ? ` · ${capsuleAuthors}` : "");
       circle.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, tooltipText));
       circle.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, tooltipText));
       circle.addEventListener("mouseleave", hideTooltip);
