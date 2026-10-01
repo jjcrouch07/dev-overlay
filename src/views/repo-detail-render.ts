@@ -1225,10 +1225,14 @@ export function renderRepoDetail(
     }
   );
 
-  renderGraphContent();
-
+  // Attached to the live document BEFORE the first renderGraphContent() call — currentContainerHeight()
+  // reads graphContainer.clientHeight, which is always 0 for a detached element regardless of CSS,
+  // so measuring it one statement too early silently defeated the svg's fill-the-box stretch on
+  // every initial render (it only ever took effect after some later re-render, e.g. a zoom/pan).
   graphContainer.appendChild(svg);
   container.appendChild(graphContainer);
+
+  renderGraphContent();
 
   const pageLayout = document.createElement("div");
   pageLayout.className = "cd-layout";

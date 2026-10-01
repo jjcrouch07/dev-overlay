@@ -1051,6 +1051,43 @@ describe("renderRepoDetail", () => {
       expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler still reaches the (now taller) bottom
     });
 
+    it("stretches the svg on the very first render, not only after some later re-render", () => {
+      // .cd-graph must already be attached to the live document when its clientHeight is first
+      // read — reading it one statement too early (before graphContainer/svg were appended)
+      // always measures 0 for a still-detached element regardless of CSS, so the stretch would
+      // silently only ever kick in starting from a SECOND render pass (e.g. a later zoom/pan),
+      // never on initial paint. Mocked on the prototype, not an instance, since the real .cd-graph
+      // element doesn't exist yet until renderRepoDetail creates it.
+      // `isConnected` (not just the class check) is what actually makes this mock catch the bug:
+      // a real browser reports clientHeight 0 for a detached element regardless of its CSS, so the
+      // mock only returns 900 once .cd-graph has actually been appended into `container` — exactly
+      // mirroring why measuring one statement too early broke this.
+      const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("cd-graph") && this.isConnected ? 900 : 0;
+        },
+      });
+      // `isConnected` only reflects reality once `container` itself is rooted in `document` —
+      // a container floating with no parent would report `isConnected: false` for every
+      // descendant regardless of appendChild order, making the mock meaningless.
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      try {
+        renderRepoDetail(
+          container,
+          { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+          basicCallbacks
+        );
+        const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+        expect(Number(svg.getAttribute("height"))).toBeCloseTo(900, 5);
+      } finally {
+        if (original) Object.defineProperty(HTMLElement.prototype, "clientHeight", original);
+        container.remove();
+      }
+    });
+
     it("ruler ticks shift with pan, same as the commit nodes", () => {
       const symmetricGraph: CommitGraph = {
         lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
