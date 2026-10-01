@@ -1278,6 +1278,43 @@ describe("renderRepoDetail", () => {
       expect(container.querySelectorAll(".cd-edge").length).toBeGreaterThan(0);
     });
 
+    it("still draws a lane's line across the screen when NO dot from that lane is currently visible at all", () => {
+      // a (t=0) and b (t=1000min) are the lane's only two commits — far enough apart that zooming
+      // in on the empty gap between them (the midpoint, t=500min) excludes BOTH from view. Every
+      // edge-drawing pass keyed off byLane (which only has entries for lanes with at least one
+      // visible node) would therefore skip this lane entirely — the line should vanish only
+      // because you panned past its actual endpoints, not because neither endpoint happens to be
+      // on screen right now; the line itself still crosses the visible window and should render.
+      const graph: CommitGraph = {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "a", message: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "b", message: "b", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      // Zoom in centered on the midpoint (clientX=400 = 50% of the fallback 800px width, which
+      // maps to the exact midpoint of the a..b epoch) — repeated steps shrink the window around
+      // that empty midpoint without ever reaching either real commit.
+      for (let i = 0; i < 6; i++) {
+        const event = ctrlWheelEvent(-50);
+        Object.defineProperty(event, "clientX", { value: 400, configurable: true });
+        svg.dispatchEvent(event);
+      }
+
+      expect(container.querySelector('[data-hash="a"]')).toBeNull();
+      expect(container.querySelector('[data-hash="b"]')).toBeNull();
+      expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBe(0); // confirms zero visible dots
+      const edges = container.querySelectorAll(".cd-edge.cd-lane-0");
+      expect(edges.length).toBeGreaterThan(0);
+    });
+
     it("does NOT draw a branch-off connector from a lane's currently-leftmost VISIBLE item when that item isn't the lane's true first commit", () => {
       // The branch-off connector represents one fixed real event — where this lane actually
       // forked off — not "whatever's leftmost on screen right now." far1 is the feature lane's
