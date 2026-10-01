@@ -1956,4 +1956,187 @@ describe("date-range filter", () => {
     endInput.dispatchEvent(new Event("change"));
     expect(container.querySelector('[data-hash="mar"]')).not.toBeNull();
   });
+
+  describe("cluster popup", () => {
+    const basicCallbacks = {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c: string) => c,
+    };
+
+    function denseGraph(): CommitGraph {
+      return {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "a", message: "first of the pair", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "b", message: "second of the pair", authorDate: "2026-01-01T00:01:00Z", lane: 0, x: 1, isMerge: false },
+          { hash: "c", message: "a lone commit", authorDate: "2026-01-02T00:00:00Z", lane: 0, x: 2, isMerge: false },
+        ],
+      };
+    }
+
+    it("clicking a capsule opens a popup listing each of its commits", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
+      expect(popup.hidden).toBe(true);
+
+      const capsule = container.querySelector(".cd-capsule") as SVGElement;
+      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
+
+      expect(popup.hidden).toBe(false);
+      const rows = popup.querySelectorAll(".cd-cluster-popup-row");
+      expect(rows).toHaveLength(2);
+      expect(popup.textContent).toContain("first of the pair");
+      expect(popup.textContent).toContain("second of the pair");
+    });
+
+    it("clicking a commit row in the popup jumps to that commit and closes the popup", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const capsule = container.querySelector(".cd-capsule") as SVGElement;
+      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
+      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
+      const row = popup.querySelector('.cd-cluster-popup-row[data-hash="b"]') as HTMLElement;
+
+      row.click();
+
+      expect(popup.hidden).toBe(true);
+      // Isolating "b" zooms in until it's no longer merged into the capsule with "a".
+      expect(container.querySelector('[data-hash="b"]')).not.toBeNull();
+      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
+    });
+
+    it("clicking outside the popup closes it", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const capsule = container.querySelector(".cd-capsule") as SVGElement;
+      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
+      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
+      expect(popup.hidden).toBe(false);
+
+      container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+
+      expect(popup.hidden).toBe(true);
+    });
+  });
+
+  describe("off-screen navigation arrows", () => {
+    const basicCallbacks = {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c: string) => c,
+    };
+
+    // a (t=0) and b (t=1000min) are the only two commits, far enough apart that zooming in on
+    // their empty midpoint (the proven pattern from the off-screen-edge tests above) excludes
+    // both from view while both remain within the (unfiltered) filter range.
+    function gappedGraph(): CommitGraph {
+      return {
+        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+        commits: [
+          { hash: "a", message: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "b", message: "b", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 1, isMerge: false },
+        ],
+      };
+    }
+
+    function zoomToEmptyMidpoint(svg: SVGSVGElement): void {
+      for (let i = 0; i < 6; i++) {
+        const event = ctrlWheelEvent(-50);
+        Object.defineProperty(event, "clientX", { value: 400, configurable: true });
+        svg.dispatchEvent(event);
+      }
+    }
+
+    it("shows both nav arrows are hidden while commits are visible", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: gappedGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      expect((container.querySelector(".cd-nav-arrow-left") as HTMLElement).hidden).toBe(true);
+      expect((container.querySelector(".cd-nav-arrow-right") as HTMLElement).hidden).toBe(true);
+    });
+
+    it("shows both arrows when panned to a gap with no commits on screen, between two real commits", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: gappedGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      zoomToEmptyMidpoint(svg);
+      expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBe(0); // confirms the gap
+
+      expect((container.querySelector(".cd-nav-arrow-left") as HTMLElement).hidden).toBe(false);
+      expect((container.querySelector(".cd-nav-arrow-right") as HTMLElement).hidden).toBe(false);
+    });
+
+    it("clicking the right arrow jumps forward to the next commit", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: gappedGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      zoomToEmptyMidpoint(svg);
+
+      (container.querySelector(".cd-nav-arrow-right") as HTMLElement).click();
+
+      expect(container.querySelector('[data-hash="b"]')).not.toBeNull();
+    });
+
+    it("clicking the left arrow jumps backward to the previous commit", () => {
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: gappedGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      zoomToEmptyMidpoint(svg);
+
+      (container.querySelector(".cd-nav-arrow-left") as HTMLElement).click();
+
+      expect(container.querySelector('[data-hash="a"]')).not.toBeNull();
+    });
+
+    it("hides the side arrow when there is no commit in that direction within the active filter", () => {
+      // Narrowing the date filter to exclude "jan" leaves "mar" as the only candidate, sitting
+      // at the very right edge of the (now narrower) filter range. Repeated center-zoom shrinks
+      // the visible window symmetrically around its midpoint, converging away from that edge —
+      // "mar" falls out of view with nothing before it left in the filter to jump back to.
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
+      startInput.value = "2026-02-01";
+      startInput.dispatchEvent(new Event("change"));
+      const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+      for (let i = 0; i < 60; i++) zoomIn.click();
+
+      expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBe(0);
+      expect((container.querySelector(".cd-nav-arrow-left") as HTMLElement).hidden).toBe(true);
+      expect((container.querySelector(".cd-nav-arrow-right") as HTMLElement).hidden).toBe(false);
+    });
+  });
 });
