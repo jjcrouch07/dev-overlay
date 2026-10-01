@@ -108,6 +108,7 @@ export function buildCommitGraph(
         hash,
         message: commit.message,
         authorDate: commit.authorDate,
+        ...(commit.authorName ? { authorName: commit.authorName } : {}),
         lane: laneIndex,
         x: 0, // placeholder, replaced below with a global chronological index
         isMerge: commit.parents.length > 1,

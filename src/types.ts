@@ -26,6 +26,8 @@ export interface CommitInfo {
   refs: string[];
   message: string;
   authorDate: string; // ISO 8601
+  /** Git author name. Git records the author, not who pushed. */
+  authorName?: string;
 }
 
 export interface BranchTip {
@@ -56,6 +58,7 @@ export interface GraphCommit {
   hash: string;
   message: string;
   authorDate: string;
+  authorName?: string;
   lane: number;
   x: number;
   isMerge: boolean;

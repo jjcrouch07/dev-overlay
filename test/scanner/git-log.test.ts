@@ -49,6 +49,16 @@ describe("git-log", () => {
     expect(commits[1].parents).toEqual([]);
   });
 
+  it("records who authored each commit", async () => {
+    const commits = await getCommitLog(repoPath);
+    expect(commits.map((c) => c.authorName)).toEqual(["Test", "Test"]);
+  });
+
+  it("keeps the author on the HEAD commit too", async () => {
+    const head = await getHeadCommit(repoPath);
+    expect(head?.authorName).toBe("Test");
+  });
+
   it("reports ahead count against origin", async () => {
     const status = await getOriginStatus(repoPath);
     expect(status.hasUpstream).toBe(true);

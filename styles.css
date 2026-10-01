@@ -407,6 +407,40 @@
   color: var(--text-muted);
   margin-right: 6px;
 }
+.cd-cluster-popup-author {
+  color: var(--text-muted);
+  margin-left: 10px;
+  white-space: nowrap;
+}
+
+/* Author filter: a row of pill buttons under the legend; the pressed one is the active filter */
+.cd-author-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  position: sticky;
+  left: 0;
+  flex-shrink: 0;
+}
+.cd-author-chip {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.cd-author-chip:hover { background: var(--background-modifier-hover); }
+.cd-author-chip[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+/* Commits by someone other than the picked author */
+.cd-node.cd-dimmed, .cd-capsule.cd-dimmed { opacity: 0.2; }
 
 /* trunk (lane 0) nodes use the accent color, its connecting line stays
    neutral; other lanes/worktree branches cycle through Obsidian's
