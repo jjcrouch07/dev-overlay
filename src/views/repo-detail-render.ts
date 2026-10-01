@@ -271,6 +271,11 @@ export function renderRepoDetail(
   function hideTooltip(): void {
     tooltip.hidden = true;
   }
+  function attachTooltip(el: Element, text: string): void {
+    el.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, text));
+    el.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, text));
+    el.addEventListener("mouseleave", hideTooltip);
+  }
 
   // Lists every commit in a clicked capsule so the user can jump straight to one without
   // zooming in manually first. Positioned the same way as the tooltip above.
@@ -526,6 +531,23 @@ export function renderRepoDetail(
   // node's label needs roughly half that on each side to avoid getting clipped itself.
   const GRAPH_EDGE_PADDING_PX = 70;
 
+  // Branch name rail: a column at the left of the drawing, one row per lane, so names never sit
+  // on top of the graph. The time axis starts to its right. Without lanes there is no rail and
+  // the left margin stays the plain edge padding.
+  const RAIL_NAME_MAX_CHARS = 30;
+  const RAIL_CHAR_PX = 6.6;
+  const RAIL_ICONS_PX = 66; // laptop + cloud + "+N" chip
+  const railWidth =
+    data.graph.lanes.length > 0
+      ? Math.ceil(
+          16 +
+            Math.max(...data.graph.lanes.map((l) => Math.min(l.branchName.length, RAIL_NAME_MAX_CHARS))) *
+              RAIL_CHAR_PX +
+            RAIL_ICONS_PX
+        )
+      : 0;
+  const graphLeftPx = railWidth > 0 ? railWidth + 24 : GRAPH_EDGE_PADDING_PX;
+
   // Empty repo / single commit: epochEndMs - epochStartMs is 0. Clamp to a ±1 day window around
   // the single timestamp so pxPerMinute never divides by zero.
   const hasZeroSpan = layout.epochEndMs - layout.epochStartMs === 0;
@@ -558,7 +580,7 @@ export function renderRepoDetail(
   // a final screen x — otherwise the padding would just shrink the drawing without actually
   // moving it off the edges.
   function currentEffectiveWidth(): number {
-    return Math.max(currentContainerWidth() - GRAPH_EDGE_PADDING_PX * 2, 1);
+    return Math.max(currentContainerWidth() - graphLeftPx - GRAPH_EDGE_PADDING_PX, 1);
   }
 
   function setVisibleRange(startMs: number, endMs: number): void {
@@ -705,7 +727,7 @@ export function renderRepoDetail(
     // setVisibleRange's own render already redrew the SVG in screen coordinates.
     const visibleStartLayoutX = ((visibleStartMs - layout.epochStartMs) / 60000) * PX_PER_MINUTE_BASE;
     const screenScale = PX_PER_MINUTE_BASE > 0 ? pxPerMinute / PX_PER_MINUTE_BASE : 0;
-    const flashX = (resolved.x - visibleStartLayoutX) * screenScale + GRAPH_EDGE_PADDING_PX;
+    const flashX = (resolved.x - visibleStartLayoutX) * screenScale + graphLeftPx;
 
     const flash = document.createElementNS(SVG_NS, "circle");
     flash.setAttribute("cx", String(flashX));
@@ -868,7 +890,7 @@ export function renderRepoDetail(
     const visibleStartLayoutX = ((visibleStartMs - layout.epochStartMs) / 60000) * PX_PER_MINUTE_BASE;
     const screenScale = PX_PER_MINUTE_BASE > 0 ? pxPerMinute / PX_PER_MINUTE_BASE : 0;
     function screenXFromLayoutX(layoutX: number): number {
-      return (layoutX - visibleStartLayoutX) * screenScale + GRAPH_EDGE_PADDING_PX;
+      return (layoutX - visibleStartLayoutX) * screenScale + graphLeftPx;
     }
 
     const minX = 0;
@@ -978,9 +1000,7 @@ export function renderRepoDetail(
             heldRect.setAttribute("width", String(zoneX - heldX));
             heldRect.setAttribute("height", String(bandHeight));
             const heldText = `${heldCount} ALREADY ON YOUR OTHER BRANCHES`;
-            const heldTitle = document.createElementNS(SVG_NS, "title");
-            heldTitle.textContent = heldText.toLowerCase();
-            heldRect.appendChild(heldTitle);
+            attachTooltip(heldRect, heldText.toLowerCase());
             svg.appendChild(heldRect);
             // Only print the words when they fit; the tooltip carries them otherwise.
             if (heldX + 8 + heldText.length * SYNC_LABEL_CHAR_PX <= zoneX) {
@@ -1026,7 +1046,7 @@ export function renderRepoDetail(
 
     const ticks = computeTimelineTicks(visibleStartMs, visibleEndMs);
     for (const tick of ticks) {
-      const tickX = ((tick.ms - visibleStartMs) / 60000) * pxPerMinute + GRAPH_EDGE_PADDING_PX;
+      const tickX = ((tick.ms - visibleStartMs) / 60000) * pxPerMinute + graphLeftPx;
 
       const gridLine = document.createElementNS(SVG_NS, "line");
       gridLine.setAttribute("class", tick.major ? "cd-grid-line cd-grid-line-major" : "cd-grid-line");
@@ -1065,7 +1085,7 @@ export function renderRepoDetail(
     // clear where "the present" sits relative to whatever range of history is on screen.
     const nowMs = data.now ?? Date.now();
     if (nowMs >= visibleStartMs && nowMs <= visibleEndMs) {
-      const nowX = ((nowMs - visibleStartMs) / 60000) * pxPerMinute + GRAPH_EDGE_PADDING_PX;
+      const nowX = ((nowMs - visibleStartMs) / 60000) * pxPerMinute + graphLeftPx;
       const nowLine = document.createElementNS(SVG_NS, "line");
       nowLine.setAttribute("class", "cd-now-line");
       nowLine.setAttribute("x1", String(nowX));
@@ -1088,7 +1108,7 @@ export function renderRepoDetail(
     if (layout.commits.length > 0) {
       const startMs = layout.epochStartMs;
       if (startMs >= visibleStartMs && startMs <= visibleEndMs) {
-        const startX = ((startMs - visibleStartMs) / 60000) * pxPerMinute + GRAPH_EDGE_PADDING_PX;
+        const startX = ((startMs - visibleStartMs) / 60000) * pxPerMinute + graphLeftPx;
         const startLine = document.createElementNS(SVG_NS, "line");
         startLine.setAttribute("class", "cd-start-line");
         startLine.setAttribute("x1", String(startX));
@@ -1542,69 +1562,146 @@ export function renderRepoDetail(
       svg.appendChild(tick);
     }
 
-    // Branch tags: every branch's name, pinned beside the commit its tip is on. A branch with no
-    // commits of its own to draw (fast-forwarded into the trunk, say) would otherwise be
-    // invisible. Drawn last so a tag is never hidden under a commit or an edge. Several tags on
-    // one commit stack downward instead of overlapping.
-    const BRANCH_TAG_GAP_PX = 5;
-    const BRANCH_TAG_HEIGHT_PX = 15;
-    const BRANCH_TAG_CHAR_PX = 6.2;
-    const BRANCH_TAG_MAX_CHARS = 24;
+    // Tip flags: a small flag on the commit each lane's branch ends at, in the branch's color; a
+    // GitHub pointer is dashed. Names live in the rail, so nothing here can overlap. A branch with
+    // no lane of its own (fast-forwarded into the trunk, say) has no flag; it is listed on the rail
+    // row of the lane its tip sits on instead.
+    const TIP_FLAG_POLE_PX = 14;
+    const TIP_FLAG_PENNANT_PX = 9;
     const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
-    const placedTags: { left: number; top: number; width: number }[] = [];
+    const laneByName = new Map(data.graph.lanes.map((l) => [l.branchName, l]));
+    const alsoAtLane = new Map<number, string[]>();
     for (const tag of data.graph.branchTags ?? []) {
-      const point = pointsByHash.get(tag.hash);
       const commit = graphCommitsByHash.get(tag.hash);
-      if (!point || !commit) continue; // off-screen, clustered away, or not in this graph
+      if (!commit) continue; // not in this graph
+      const lane = laneByName.get(tag.remote ? tag.name.replace(/^origin\//, "") : tag.name);
+      if (!lane) {
+        alsoAtLane.set(commit.lane, [...(alsoAtLane.get(commit.lane) ?? []), tag.name]);
+        continue;
+      }
+      const point = pointsByHash.get(tag.hash);
+      if (!point) continue; // off-screen or clustered away
 
       const radius = capsuleMemberHashes.has(tag.hash) ? BUBBLE_RADIUS : NODE_RADIUS;
-      // A cloud marks what GitHub has: in front for a GitHub-only pointer, behind for a local
-      // branch GitHub also has at the same commit. A bare name is local only.
-      const shown = tag.remote ? tag.name.replace(/^origin\//, "") : tag.name;
-      const label = tag.remote
-        ? `☁ ${truncate(shown, BRANCH_TAG_MAX_CHARS)}`
-        : tag.both
-          ? `${truncate(shown, BRANCH_TAG_MAX_CHARS)} ☁`
-          : truncate(shown, BRANCH_TAG_MAX_CHARS);
-      const width = label.length * BRANCH_TAG_CHAR_PX + 10;
-      const left = point.px + radius + BRANCH_TAG_GAP_PX;
-      // Slide down past any tag already placed there, whether on this commit or a neighbour.
-      let top = point.py - BRANCH_TAG_HEIGHT_PX / 2;
-      while (
-        placedTags.some(
-          (p) =>
-            left < p.left + p.width &&
-            p.left < left + width &&
-            top < p.top + BRANCH_TAG_HEIGHT_PX + 2 &&
-            p.top < top + BRANCH_TAG_HEIGHT_PX + 2
-        )
-      ) {
-        top += BRANCH_TAG_HEIGHT_PX + 2;
-      }
-      placedTags.push({ left, top, width });
+      const topY = point.py - radius - 1;
+      const flag = document.createElementNS(SVG_NS, "g");
+      flag.setAttribute(
+        "class",
+        `cd-tip-flag cd-lane-${laneSlot(lane.index)}${tag.remote ? " cd-tip-flag-remote" : ""}`
+      );
+      flag.setAttribute("data-hash", tag.hash);
+      const shape = document.createElementNS(SVG_NS, "path");
+      shape.setAttribute(
+        "d",
+        `M${point.px} ${topY} v${-TIP_FLAG_POLE_PX} l${TIP_FLAG_PENNANT_PX} 4 l${-TIP_FLAG_PENNANT_PX} 4`
+      );
+      attachTooltip(
+        flag,
+        tag.remote
+          ? `${tag.name} (only on GitHub)`
+          : tag.both
+            ? `${tag.name} (local and on GitHub)`
+            : tag.name
+      );
+      flag.appendChild(shape);
+      svg.appendChild(flag);
+    }
 
-      const group = document.createElementNS(SVG_NS, "g");
-      group.setAttribute("class", tag.remote ? "cd-branch-tag cd-branch-tag-remote" : "cd-branch-tag");
-      const box = document.createElementNS(SVG_NS, "rect");
-      box.setAttribute("class", `cd-branch-tag-box cd-lane-${laneSlot(commit.lane)}`);
-      box.setAttribute("x", String(left));
-      box.setAttribute("y", String(top));
-      box.setAttribute("width", String(width));
-      box.setAttribute("height", String(BRANCH_TAG_HEIGHT_PX));
-      box.setAttribute("rx", "3");
-      const text = document.createElementNS(SVG_NS, "text");
-      text.setAttribute("class", "cd-branch-tag-text");
-      text.setAttribute("x", String(left + 5));
-      text.setAttribute("y", String(top + BRANCH_TAG_HEIGHT_PX / 2 + 3.5));
-      text.textContent = label;
-      const title = document.createElementNS(SVG_NS, "title");
-      title.textContent = tag.remote
-        ? `${tag.name} (only on GitHub)`
-        : tag.both
-          ? `${tag.name} (local and on GitHub)`
-          : tag.name;
-      group.append(box, text, title);
-      svg.appendChild(group);
+    // The rail: drawn last so it also hides anything panned underneath it. One row per lane, level
+    // with that lane, with the full branch name and two icons: a laptop (this machine has the
+    // branch) and a cloud (GitHub has it). A dimmed icon means that side doesn't have it.
+    if (railWidth > 0) {
+      const rail = document.createElementNS(SVG_NS, "g");
+      rail.setAttribute("class", "cd-rail");
+      const railBg = document.createElementNS(SVG_NS, "rect");
+      railBg.setAttribute("class", "cd-rail-bg");
+      railBg.setAttribute("x", String(minX));
+      railBg.setAttribute("y", String(minY));
+      railBg.setAttribute("width", String(railWidth));
+      railBg.setAttribute("height", String(rulerTop - minY));
+      rail.appendChild(railBg);
+
+      const addIcon = (parent: Element, cls: string, x: number, y: number, on: boolean, drawShape: (g: SVGGElement) => void): void => {
+        const icon = document.createElementNS(SVG_NS, "g");
+        icon.setAttribute("class", `cd-rail-icon ${cls}${on ? " cd-rail-icon-on" : ""}`);
+        icon.setAttribute("transform", `translate(${x} ${y - 7})`);
+        drawShape(icon);
+        parent.appendChild(icon);
+      };
+
+      for (const lane of data.graph.lanes) {
+        const y = screenYFromLaneY(laneY(lane.index));
+        const row = document.createElementNS(SVG_NS, "g");
+        row.setAttribute("class", "cd-rail-row");
+        row.setAttribute("data-branch", lane.branchName);
+        rail.appendChild(row);
+
+        const where =
+          lane.onMachine && lane.onGithub
+            ? `on your machine and on GitHub${lane.pointersDiffer ? " (on different commits)" : ""}`
+            : lane.onGithub
+              ? "only on GitHub"
+              : lane.onMachine
+                ? "only on your machine"
+                : "";
+        attachTooltip(row, where ? `${lane.branchName}: ${where}` : lane.branchName);
+        // A transparent strip so the whole row answers to the pointer, not just its glyphs.
+        const hit = document.createElementNS(SVG_NS, "rect");
+        hit.setAttribute("class", "cd-rail-hit");
+        hit.setAttribute("x", String(minX));
+        hit.setAttribute("y", String(y - 14));
+        hit.setAttribute("width", String(railWidth));
+        hit.setAttribute("height", "28");
+        row.appendChild(hit);
+
+        const dot = document.createElementNS(SVG_NS, "circle");
+        dot.setAttribute("class", `cd-rail-dot cd-lane-${laneSlot(lane.index)}`);
+        dot.setAttribute("cx", String(minX + 10));
+        dot.setAttribute("cy", String(y));
+        dot.setAttribute("r", "4");
+        row.appendChild(dot);
+
+        const name = document.createElementNS(SVG_NS, "text");
+        name.setAttribute("class", "cd-rail-name");
+        name.setAttribute("x", String(minX + 22));
+        name.setAttribute("y", String(y + 4));
+        name.textContent = truncate(lane.branchName, RAIL_NAME_MAX_CHARS);
+        row.appendChild(name);
+
+        addIcon(row, "cd-rail-laptop", railWidth - 62, y, lane.onMachine === true, (g) => {
+          const screen = document.createElementNS(SVG_NS, "rect");
+          screen.setAttribute("x", "3");
+          screen.setAttribute("y", "1.5");
+          screen.setAttribute("width", "12");
+          screen.setAttribute("height", "8");
+          screen.setAttribute("rx", "1");
+          const base = document.createElementNS(SVG_NS, "path");
+          base.setAttribute("d", "M1 12.5h16");
+          g.append(screen, base);
+        });
+        addIcon(row, "cd-rail-cloud", railWidth - 40, y, lane.onGithub === true, (g) => {
+          const cloud = document.createElementNS(SVG_NS, "path");
+          cloud.setAttribute("d", "M5.5 12.5a3.5 3.5 0 0 1-.4-7 5 5 0 0 1 9.6-.6A3.8 3.8 0 0 1 14.8 12.5z");
+          g.appendChild(cloud);
+        });
+
+        const also = alsoAtLane.get(lane.index);
+        if (also && also.length > 0) {
+          const more = document.createElementNS(SVG_NS, "g");
+          more.setAttribute("class", "cd-rail-more");
+          const moreText = document.createElementNS(SVG_NS, "text");
+          moreText.setAttribute("x", String(railWidth - 6));
+          moreText.setAttribute("y", String(y + 4));
+          moreText.setAttribute("text-anchor", "end");
+          moreText.textContent = `+${also.length}`;
+          attachTooltip(more, `Also at this branch's tip: ${also.join(", ")}`);
+          // mousemove bubbles to the row, whose own tooltip would otherwise replace this one.
+          more.addEventListener("mousemove", (event) => event.stopPropagation());
+          more.appendChild(moreText);
+          row.appendChild(more);
+        }
+      }
+      svg.appendChild(rail);
     }
   }
 

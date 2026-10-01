@@ -150,6 +150,37 @@ describe("branch color slots", () => {
   });
 });
 
+describe("where each lane's branch lives", () => {
+  const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
+  const laneNamed = (g: ReturnType<typeof buildGraphForView>, name: string) =>
+    g.lanes.find((l) => l.branchName === name)!;
+
+  it("says whether the branch is on this machine and on GitHub, in every view", () => {
+    for (const view of ["mine", "gh", "compare"] as const) {
+      const g = buildGraphForView({ ...base, view });
+      expect(laneNamed(g, "main")).toMatchObject({ onMachine: true, onGithub: true });
+      if (view !== "gh") expect(laneNamed(g, "feat")).toMatchObject({ onMachine: true, onGithub: false });
+      if (view !== "mine") expect(laneNamed(g, "gh-branch")).toMatchObject({ onMachine: false, onGithub: true });
+    }
+  });
+
+  it("flags a branch whose local and GitHub pointers are on different commits", () => {
+    const g = buildGraphForView({ ...base, view: "compare" });
+    expect(laneNamed(g, "main").pointersDiffer).toBe(true);
+    expect(laneNamed(g, "feat").pointersDiffer).toBeFalsy();
+  });
+
+  it("does not flag a branch whose two pointers agree", () => {
+    const g = buildGraphForView({
+      ...base,
+      localTips: [{ name: "main", tipHash: "c2" }],
+      remoteTips: [{ name: "main", tipHash: "c2" }],
+      view: "compare",
+    });
+    expect(laneNamed(g, "main").pointersDiffer).toBeFalsy();
+  });
+});
+
 describe("hasRemoteTrunk", () => {
   it("is true only when origin has the trunk branch", () => {
     expect(hasRemoteTrunk(remoteTips, "main")).toBe(true);

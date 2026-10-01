@@ -104,10 +104,19 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   // Colors come from the whole repo's branch names, not from the lanes this view happens to draw,
   // so a branch keeps its color when the view changes.
   const slots = branchColorSlots(localTips, remoteTips, trunkName);
-  const lanes = graph.lanes.map((lane) => ({
-    ...lane,
-    colorSlot: lane.branchName === trunkName ? 0 : (slots.get(lane.branchName) ?? lane.index),
-  }));
+  const localByName = new Map(localTips.map((tip) => [tip.name, tip]));
+  const remoteByName = new Map(remoteTips.map((tip) => [tip.name, tip]));
+  const lanes = graph.lanes.map((lane) => {
+    const local = localByName.get(lane.branchName);
+    const remote = remoteByName.get(lane.branchName);
+    return {
+      ...lane,
+      colorSlot: lane.branchName === trunkName ? 0 : (slots.get(lane.branchName) ?? lane.index),
+      onMachine: local !== undefined,
+      onGithub: remote !== undefined,
+      ...(local && remote && local.tipHash !== remote.tipHash ? { pointersDiffer: true } : {}),
+    };
+  });
 
   // A tag can only sit on a commit that is actually in the graph.
   const drawn = new Set(graph.commits.map((c) => c.hash));
