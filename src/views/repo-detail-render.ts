@@ -149,7 +149,8 @@ export function renderRepoDetail(
   // consumes part of that same 100% — without subtracting it back out, the two together overshoot
   // the view's actual visible height by exactly the header's own height, leaving a dead strip of
   // blank space below the graph before the "full screen" fill actually starts.
-  container.style.setProperty("--cd-header-height", `${header.offsetHeight}px`);
+  const headerHeightPx = header.offsetHeight;
+  container.style.setProperty("--cd-header-height", `${headerHeightPx}px`);
 
   // A single shared tooltip, absolutely positioned relative to `container`
   // (which has position: relative in CSS) and computed from the mouse
@@ -342,10 +343,18 @@ export function renderRepoDetail(
     return graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
   }
 
-  // No fallback constant here (unlike width) — 0 (its default outside a real layout, e.g. tests)
-  // is already the correct "no extra room to stretch into" value via the Math.max() below.
+  // Deliberately reads `container` (the view's own contentEl, sized by Obsidian's real layout),
+  // not `graphContainer.clientHeight` — graphContainer's own rendered height is itself
+  // max(this min-height CSS, the svg's current height), i.e. it already bakes in whatever this
+  // same stretch computed on the PREVIOUS render. Feeding that back in as this render's target
+  // is a one-way ratchet: any transient bump (a label re-wrapping by a pixel, a poll tick) gets
+  // permanently baked in and only ever grows, compounding every 15s poll into something "miles"
+  // tall over time. `container`'s height is fixed by Obsidian, never by our own content, so it
+  // can't feed back on itself this way. No fallback constant here (unlike width) — 0 (its default
+  // outside a real layout, e.g. tests) is already the correct "no extra room to stretch into"
+  // value via the Math.max() below.
   function currentContainerHeight(): number {
-    return graphContainer.clientHeight;
+    return Math.max(container.clientHeight - headerHeightPx, 0);
   }
 
   // The actual pixel span the visible time range maps onto — the full container width minus the
@@ -1225,10 +1234,10 @@ export function renderRepoDetail(
     }
   );
 
-  // Attached to the live document BEFORE the first renderGraphContent() call — currentContainerHeight()
-  // reads graphContainer.clientHeight, which is always 0 for a detached element regardless of CSS,
-  // so measuring it one statement too early silently defeated the svg's fill-the-box stretch on
-  // every initial render (it only ever took effect after some later re-render, e.g. a zoom/pan).
+  // Attached to the live document BEFORE the first renderGraphContent() call — currentContainerWidth()
+  // reads graphContainer.clientWidth, which is always 0 for a detached element regardless of CSS,
+  // so measuring it one statement too early would silently break the width-dependent layout math
+  // on every initial render (it'd only pick up a real value after some later re-render).
   graphContainer.appendChild(svg);
   container.appendChild(graphContainer);
 

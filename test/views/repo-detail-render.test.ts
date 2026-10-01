@@ -1026,18 +1026,25 @@ describe("renderRepoDetail", () => {
       // view (a prior fix), the content shouldn't just sit in a short svg with dead CSS padding
       // below it; the svg itself should grow to match, with the ruler sliding down to the true
       // bottom of that space rather than floating right under the last lane.
+      //
+      // Mocked on `container` (the view's own contentEl), not `.cd-graph` — `.cd-graph`'s OWN
+      // rendered height is itself max(its min-height CSS, the svg's current height), i.e. it
+      // already bakes in whatever this same stretch computed on a PREVIOUS render. Reading it
+      // back as this render's target is a one-way ratchet: see the "does not keep growing" test
+      // below for what that looked like in practice (a graph that became "miles" tall over a few
+      // minutes of 15s polling). `container`'s height is fixed by Obsidian's real layout, never
+      // by our own content, so it can't feed back on itself this way.
       const container = document.createElement("div");
       renderRepoDetail(
         container,
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
-      const graphBox = container.querySelector(".cd-graph") as HTMLElement;
       const naturalHeight = Number(
         (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
       );
       const tallerThanContent = naturalHeight + 400;
-      Object.defineProperty(graphBox, "clientHeight", { value: tallerThanContent, configurable: true });
+      Object.defineProperty(container, "clientHeight", { value: tallerThanContent, configurable: true });
 
       (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // forces a re-render pass
 
@@ -1051,41 +1058,32 @@ describe("renderRepoDetail", () => {
       expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler still reaches the (now taller) bottom
     });
 
-    it("stretches the svg on the very first render, not only after some later re-render", () => {
-      // .cd-graph must already be attached to the live document when its clientHeight is first
-      // read — reading it one statement too early (before graphContainer/svg were appended)
-      // always measures 0 for a still-detached element regardless of CSS, so the stretch would
-      // silently only ever kick in starting from a SECOND render pass (e.g. a later zoom/pan),
-      // never on initial paint. Mocked on the prototype, not an instance, since the real .cd-graph
-      // element doesn't exist yet until renderRepoDetail creates it.
-      // `isConnected` (not just the class check) is what actually makes this mock catch the bug:
-      // a real browser reports clientHeight 0 for a detached element regardless of its CSS, so the
-      // mock only returns 900 once .cd-graph has actually been appended into `container` — exactly
-      // mirroring why measuring one statement too early broke this.
-      const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
-      Object.defineProperty(HTMLElement.prototype, "clientHeight", {
-        configurable: true,
-        get(this: HTMLElement) {
-          return this.classList.contains("cd-graph") && this.isConnected ? 900 : 0;
-        },
-      });
-      // `isConnected` only reflects reality once `container` itself is rooted in `document` —
-      // a container floating with no parent would report `isConnected: false` for every
-      // descendant regardless of appendChild order, making the mock meaningless.
+    it("does not keep growing the svg's height across repeated renders, with container's own height held fixed", () => {
+      // The bug this guards against: an earlier version measured `.cd-graph`'s (graphContainer's)
+      // OWN clientHeight as the stretch target. But that box's rendered height is itself
+      // max(min-height CSS, the svg's current height) — feeding that back in as the next render's
+      // target is a one-way ratchet (Math.max never shrinks), so any transient bump got
+      // permanently baked in and compounded on every 15s poll tick, snowballing into something
+      // "miles" tall after being left open a while. Simulating several render passes here with
+      // container's height held constant must converge immediately and stay flat, not keep
+      // climbing.
       const container = document.createElement("div");
-      document.body.appendChild(container);
-      try {
-        renderRepoDetail(
-          container,
-          { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
-          basicCallbacks
-        );
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      Object.defineProperty(container, "clientHeight", { value: 900, configurable: true });
+
+      const zoomReset = container.querySelector(".cd-zoom-reset") as HTMLElement;
+      const heights: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        zoomReset.click(); // forces a fresh renderGraphContent() pass each time
         const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-        expect(Number(svg.getAttribute("height"))).toBeCloseTo(900, 5);
-      } finally {
-        if (original) Object.defineProperty(HTMLElement.prototype, "clientHeight", original);
-        container.remove();
+        heights.push(Number(svg.getAttribute("height")));
       }
+      expect(new Set(heights).size).toBe(1); // identical every pass — no growth across renders
+      expect(heights[0]).toBeCloseTo(900, 5);
     });
 
     it("ruler ticks shift with pan, same as the commit nodes", () => {
