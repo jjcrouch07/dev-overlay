@@ -116,6 +116,11 @@
 }
 
 /* ---------- repo detail: header ---------- */
+.cd-page-wrapper {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
 .cd-detail-header {
   display: flex;
   align-items: baseline;
@@ -123,6 +128,7 @@
   gap: 8px 16px;
   padding: 16px 16px 12px;
   border-bottom: 1px solid var(--background-modifier-border);
+  flex-shrink: 0; /* never compressed by .cd-page-wrapper's flex layout */
 }
 .cd-detail-header h1 {
   font-size: 20px;
@@ -155,14 +161,19 @@
 .cd-graph {
   position: relative;
   overflow: auto;
-  /* Obsidian's own .view-content (our container) already has a real, non-auto height — the
-     leaf's full available area — so this resolves to "fill exactly what's left of the visible
-     pane after the header above it," not just whatever the commit graph's own content happens to
-     need (subtracting --cd-header-height, set from JS, avoids overshooting past the real
-     viewport by the header's own height). A repo with few lanes no longer renders a short graph
-     box with wasted space below it; a tall one still grows further and scrolls (via drag/wheel,
-     the scrollbar itself is hidden above) exactly as before. */
-  min-height: calc(100% - var(--cd-header-height, 0px));
+  /* flex: 1 inside .cd-page-wrapper's column gives this exactly whatever's left after the
+     header's own natural size — computed natively by the browser's flex layout, not
+     reconstructed by hand in JS, so it correctly accounts for the wrapper's own box model (an
+     earlier container.clientHeight-minus-header-height version left a small residual gap, since
+     clientHeight includes padding that children can't actually render into). min-height: 0
+     overrides flex's default "never shrink below content size," which is what let this collapse
+     below the commit graph's own natural height in the first place — without it, a sparse graph
+     would just stay at its own larger content height instead of shrinking to fill exactly. A
+     repo with few lanes no longer renders a short graph box with wasted space below it; a tall
+     one still grows further and scrolls (via drag/wheel, the scrollbar itself is hidden above)
+     exactly as before. */
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 12px 16px;
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);

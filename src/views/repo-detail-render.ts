@@ -108,6 +108,22 @@ export function renderRepoDetail(
   container.style.position = "relative";
   const now = data.now ?? Date.now();
 
+  // Groups the header + graph as their own flex column, exactly as tall as the view itself
+  // (height: 100% of `container`, which Obsidian already gives a real, non-auto height) — the
+  // header takes its natural size and the graph (flex: 1, min-height: 0) gets exactly whatever's
+  // left, computed natively by the browser's own flex layout. This replaces an earlier approach
+  // that tried to reproduce the same number by hand in JS (container.clientHeight minus a
+  // measured header height): that calculation didn't account for `container`'s own padding, which
+  // clientHeight includes but which children can't actually render into, leaving a small residual
+  // gap below the graph even after the worse bugs (dead space, then a runaway feedback loop) were
+  // fixed. Flexbox's free-space distribution accounts for all of that correctly by construction.
+  // pageLayout (the file tree / worktree panel) deliberately stays OUTSIDE this wrapper, as a
+  // plain sibling below it — it's reached by scrolling past the graph, not squeezed to share
+  // space with it.
+  const pageWrapper = document.createElement("div");
+  pageWrapper.className = "cd-page-wrapper";
+  container.appendChild(pageWrapper);
+
   const header = document.createElement("div");
   header.className = "cd-detail-header";
   const title = document.createElement("h1");
@@ -143,14 +159,7 @@ export function renderRepoDetail(
     }, 3000);
   });
   header.appendChild(startButton);
-  container.appendChild(header);
-
-  // .cd-graph's min-height resolves against 100% of `container`, but the header above it also
-  // consumes part of that same 100% — without subtracting it back out, the two together overshoot
-  // the view's actual visible height by exactly the header's own height, leaving a dead strip of
-  // blank space below the graph before the "full screen" fill actually starts.
-  const headerHeightPx = header.offsetHeight;
-  container.style.setProperty("--cd-header-height", `${headerHeightPx}px`);
+  pageWrapper.appendChild(header);
 
   // A single shared tooltip, absolutely positioned relative to `container`
   // (which has position: relative in CSS) and computed from the mouse
@@ -343,18 +352,15 @@ export function renderRepoDetail(
     return graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
   }
 
-  // Deliberately reads `container` (the view's own contentEl, sized by Obsidian's real layout),
-  // not `graphContainer.clientHeight` — graphContainer's own rendered height is itself
-  // max(this min-height CSS, the svg's current height), i.e. it already bakes in whatever this
-  // same stretch computed on the PREVIOUS render. Feeding that back in as this render's target
-  // is a one-way ratchet: any transient bump (a label re-wrapping by a pixel, a poll tick) gets
-  // permanently baked in and only ever grows, compounding every 15s poll into something "miles"
-  // tall over time. `container`'s height is fixed by Obsidian, never by our own content, so it
-  // can't feed back on itself this way. No fallback constant here (unlike width) — 0 (its default
-  // outside a real layout, e.g. tests) is already the correct "no extra room to stretch into"
-  // value via the Math.max() below.
+  // Safe to read graphContainer's own clientHeight here (unlike an earlier version of this
+  // function) now that .cd-graph's height comes from `flex: 1; min-height: 0` in a flex column —
+  // the flex algorithm sizes it purely from the column's own fixed height and the header's
+  // natural size, never from .cd-graph's own content, so there's no self-reference for the svg's
+  // height (set right below, from this same value) to feed back into on the next render. No
+  // fallback constant here (unlike width) — 0 (its default outside a real layout, e.g. tests) is
+  // already the correct "no extra room to stretch into" value via the Math.max() below.
   function currentContainerHeight(): number {
-    return Math.max(container.clientHeight - headerHeightPx, 0);
+    return graphContainer.clientHeight;
   }
 
   // The actual pixel span the visible time range maps onto — the full container width minus the
@@ -1239,7 +1245,7 @@ export function renderRepoDetail(
   // so measuring it one statement too early would silently break the width-dependent layout math
   // on every initial render (it'd only pick up a real value after some later re-render).
   graphContainer.appendChild(svg);
-  container.appendChild(graphContainer);
+  pageWrapper.appendChild(graphContainer);
 
   renderGraphContent();
 

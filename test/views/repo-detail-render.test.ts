@@ -57,19 +57,27 @@ describe("renderRepoDetail", () => {
     expect(container.querySelectorAll(".cd-tree-row")).toHaveLength(2);
   });
 
-  it("exposes the rendered header's height as a CSS custom property, so .cd-graph's full-height fill can subtract it back out", () => {
-    // .cd-graph's min-height resolves against 100% of `container` — without subtracting the
-    // header's own height back out, header + graph together overshoot the view's real visible
-    // height by exactly the header's height, leaving dead space below the graph before it
-    // actually "fills the screen."
+  it("groups the header and graph in their own flex column, exactly as tall as the view itself — not sized by hand in JS", () => {
+    // header + .cd-graph live inside .cd-page-wrapper (flex-direction: column, height: 100%),
+    // with the graph as the flex: 1 / min-height: 0 item — the browser's own flex layout
+    // distributes "whatever's left after the header" natively, which is what makes the graph
+    // fill the view exactly (a hand-rolled container.clientHeight-minus-header-height version
+    // left a residual gap, since clientHeight includes padding children can't render into).
+    // pageLayout (the file tree panel) stays OUTSIDE this wrapper, reached by scrolling past the
+    // graph instead of competing with it for space.
     const container = document.createElement("div");
     renderRepoDetail(container, data, {
       onStartClaudeCode: () => {},
       loadFileContent: async () => ({ isBinary: false, content: "" }),
       highlight: (c) => c,
     });
-    const header = container.querySelector(".cd-detail-header") as HTMLElement;
-    expect(container.style.getPropertyValue("--cd-header-height")).toBe(`${header.offsetHeight}px`);
+    const wrapper = container.querySelector(".cd-page-wrapper") as HTMLElement;
+    expect(wrapper).not.toBeNull();
+    expect(Array.from(wrapper.children).map((c) => c.className)).toEqual([
+      "cd-detail-header",
+      "cd-graph",
+    ]);
+    expect(container.querySelector(".cd-layout")!.parentElement).toBe(container); // not inside the wrapper
   });
 
   it("shows a custom tooltip with the full commit message when hovering the node circle, and hides it on mouseleave", () => {
@@ -1027,24 +1035,26 @@ describe("renderRepoDetail", () => {
       // below it; the svg itself should grow to match, with the ruler sliding down to the true
       // bottom of that space rather than floating right under the last lane.
       //
-      // Mocked on `container` (the view's own contentEl), not `.cd-graph` — `.cd-graph`'s OWN
-      // rendered height is itself max(its min-height CSS, the svg's current height), i.e. it
-      // already bakes in whatever this same stretch computed on a PREVIOUS render. Reading it
-      // back as this render's target is a one-way ratchet: see the "does not keep growing" test
-      // below for what that looked like in practice (a graph that became "miles" tall over a few
-      // minutes of 15s polling). `container`'s height is fixed by Obsidian's real layout, never
-      // by our own content, so it can't feed back on itself this way.
+      // Mocked on `.cd-graph` itself — safe to read its own clientHeight here because
+      // `flex: 1; min-height: 0` sizes it purely from .cd-page-wrapper's fixed height and the
+      // header's natural size, never from its own content, so there's nothing for the svg's
+      // height (set from this same value, right below) to feed back into on a later render. See
+      // the "does not keep growing" test below for the bug this replaced: an earlier min-height:
+      // calc(100% - headerPx) version made the box's own rendered height partly a function of
+      // its content, which WAS a feedback loop (a graph that became "miles" tall over a few
+      // minutes of 15s polling).
       const container = document.createElement("div");
       renderRepoDetail(
         container,
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
+      const graphBox = container.querySelector(".cd-graph") as HTMLElement;
       const naturalHeight = Number(
         (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
       );
       const tallerThanContent = naturalHeight + 400;
-      Object.defineProperty(container, "clientHeight", { value: tallerThanContent, configurable: true });
+      Object.defineProperty(graphBox, "clientHeight", { value: tallerThanContent, configurable: true });
 
       (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // forces a re-render pass
 
@@ -1058,22 +1068,24 @@ describe("renderRepoDetail", () => {
       expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler still reaches the (now taller) bottom
     });
 
-    it("does not keep growing the svg's height across repeated renders, with container's own height held fixed", () => {
-      // The bug this guards against: an earlier version measured `.cd-graph`'s (graphContainer's)
-      // OWN clientHeight as the stretch target. But that box's rendered height is itself
-      // max(min-height CSS, the svg's current height) — feeding that back in as the next render's
-      // target is a one-way ratchet (Math.max never shrinks), so any transient bump got
-      // permanently baked in and compounded on every 15s poll tick, snowballing into something
-      // "miles" tall after being left open a while. Simulating several render passes here with
-      // container's height held constant must converge immediately and stay flat, not keep
-      // climbing.
+    it("does not keep growing the svg's height across repeated renders, with the graph box's own height held fixed", () => {
+      // The bug this guards against: an earlier version gave .cd-graph a `min-height:
+      // calc(100% - headerHeightPx)` CSS rule — its rendered height was then
+      // max(that min-height, the svg's current content height), which DOES depend on its own
+      // content. Feeding that back in as the next render's stretch target was a one-way ratchet
+      // (Math.max never shrinks), so any transient bump got permanently baked in and compounded
+      // on every 15s poll tick, snowballing into something "miles" tall after being left open a
+      // while. Now that the box's size instead comes from flex (a function of .cd-page-wrapper's
+      // fixed height, not of .cd-graph's own content), simulating several render passes with its
+      // clientHeight held constant must converge immediately and stay flat, not keep climbing.
       const container = document.createElement("div");
       renderRepoDetail(
         container,
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
-      Object.defineProperty(container, "clientHeight", { value: 900, configurable: true });
+      const graphBox = container.querySelector(".cd-graph") as HTMLElement;
+      Object.defineProperty(graphBox, "clientHeight", { value: 900, configurable: true });
 
       const zoomReset = container.querySelector(".cd-zoom-reset") as HTMLElement;
       const heights: number[] = [];
