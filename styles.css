@@ -503,27 +503,47 @@
   fill: var(--background-secondary-alt);
 }
 
-/* Branch tags: a branch's name pinned beside its tip commit, outlined in the lane's color. A
-   pointer on GitHub (origin/<name>) is dashed and muted so it reads as "where GitHub is". */
-.cd-branch-tag { pointer-events: none; }
-.cd-branch-tag-box {
+/* Branch name rail: a column at the left with one row per lane (full name, laptop = on this
+   machine, cloud = on GitHub, dimmed = not there). Painted over the graph so panned content
+   disappears under it. Tip flags mark where each branch ends on the graph itself. */
+.cd-rail-bg {
   fill: var(--background-primary);
-  stroke: var(--interactive-accent);
-  stroke-width: 1.5;
+  stroke: var(--background-modifier-border);
+  stroke-width: 1;
 }
-.cd-branch-tag-box.cd-lane-1 { stroke: var(--color-cyan); }
-.cd-branch-tag-box.cd-lane-2 { stroke: var(--color-purple); }
-.cd-branch-tag-box.cd-lane-3 { stroke: var(--color-pink); }
-.cd-branch-tag-box.cd-lane-4 { stroke: var(--color-orange); }
-.cd-branch-tag-box.cd-lane-5 { stroke: var(--color-yellow); }
-.cd-branch-tag-box.cd-lane-6 { stroke: var(--color-red); }
-.cd-branch-tag-text {
+.cd-rail-hit { fill: transparent; pointer-events: all; }
+.cd-rail-name {
   fill: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  pointer-events: none;
+}
+.cd-rail-more text {
+  fill: var(--text-muted);
   font-family: var(--font-monospace);
   font-size: 10px;
 }
-.cd-branch-tag-remote .cd-branch-tag-box { stroke-dasharray: 3 2; }
-.cd-branch-tag-remote .cd-branch-tag-text { fill: var(--text-muted); }
+.cd-rail-more { pointer-events: all; }
+.cd-rail-icon { fill: none; stroke: var(--text-faint); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.45; pointer-events: none; }
+.cd-rail-icon-on { stroke: var(--text-normal); opacity: 1; }
+.cd-rail-dot { fill: var(--interactive-accent); }
+.cd-rail-dot.cd-lane-1 { fill: var(--color-cyan); }
+.cd-rail-dot.cd-lane-2 { fill: var(--color-purple); }
+.cd-rail-dot.cd-lane-3 { fill: var(--color-pink); }
+.cd-rail-dot.cd-lane-4 { fill: var(--color-orange); }
+.cd-rail-dot.cd-lane-5 { fill: var(--color-yellow); }
+.cd-rail-dot.cd-lane-6 { fill: var(--color-red); }
+
+.cd-tip-flag { color: var(--interactive-accent); cursor: default; }
+.cd-tip-flag.cd-lane-1 { color: var(--color-cyan); }
+.cd-tip-flag.cd-lane-2 { color: var(--color-purple); }
+.cd-tip-flag.cd-lane-3 { color: var(--color-pink); }
+.cd-tip-flag.cd-lane-4 { color: var(--color-orange); }
+.cd-tip-flag.cd-lane-5 { color: var(--color-yellow); }
+.cd-tip-flag.cd-lane-6 { color: var(--color-red); }
+.cd-tip-flag path { fill: currentColor; stroke: currentColor; stroke-width: 1.5; }
+/* A pointer on GitHub is an outline with a dashed edge: "where GitHub is" */
+.cd-tip-flag-remote path { fill: none; stroke-dasharray: 2 1.5; }
 
 /* Sync shading: ahead = blue (push), behind = orange (pull), diverged = red (merge), no upstream
    = grey hatching (publish). State is also carried by text (label + legend chip), never color

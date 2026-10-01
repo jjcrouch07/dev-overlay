@@ -1,0 +1,167 @@
+// test/views/branch-rail.test.ts
+import { describe, it, expect } from "vitest";
+import { renderRepoDetail } from "../../src/views/repo-detail-render";
+import type { CommitGraph, RepoDetailData } from "../../src/views/repo-detail-render";
+
+// Two commits far enough apart in time to stay separate dots.
+const graph: CommitGraph = {
+  lanes: [
+    { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null, onMachine: true, onGithub: true },
+    { index: 1, branchName: "feature/a-rather-long-branch-name-that-keeps-going", merged: false, branchPointHash: "c1", mergeCommitHash: null, onMachine: true, onGithub: false },
+    { index: 2, branchName: "gh-only", merged: false, branchPointHash: "c1", mergeCommitHash: null, onMachine: false, onGithub: true },
+  ],
+  commits: [
+    { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+    { hash: "c2", message: "second", authorDate: "2026-01-10T00:00:00Z", lane: 0, x: 1, isMerge: false },
+    { hash: "f1", message: "feature", authorDate: "2026-01-20T00:00:00Z", lane: 1, x: 2, isMerge: false },
+    { hash: "g1", message: "github only", authorDate: "2026-01-25T00:00:00Z", lane: 2, x: 3, isMerge: false },
+  ],
+};
+
+const baseData: RepoDetailData = {
+  repoName: "sample-repo",
+  repoPath: "/repo",
+  graph,
+  originHash: null,
+  ahead: 0,
+  fileTree: [],
+};
+
+const deps = {
+  onStartClaudeCode: () => {},
+  loadFileContent: async () => ({ isBinary: false as const, content: "" }),
+  highlight: (c: string) => c,
+};
+
+function render(g: CommitGraph = graph): HTMLElement {
+  const container = document.createElement("div");
+  renderRepoDetail(container, { ...baseData, graph: g }, deps);
+  return container;
+}
+
+const hover = (el: Element) => el.dispatchEvent(new MouseEvent("mouseenter", { clientX: 10, clientY: 10 }));
+const tip = (c: HTMLElement, el: Element): string => {
+  hover(el);
+  return (c.querySelector(".cd-tooltip") as HTMLElement).textContent ?? "";
+};
+
+const rows = (c: HTMLElement) => Array.from(c.querySelectorAll(".cd-rail-row"));
+const rowFor = (c: HTMLElement, name: string) =>
+  rows(c).find((r) => r.getAttribute("data-branch") === name) as SVGElement;
+
+describe("branch name rail", () => {
+  it("has one row per lane, named for its branch", () => {
+    const c = render();
+    expect(rows(c).map((r) => r.getAttribute("data-branch"))).toEqual([
+      "main",
+      "feature/a-rather-long-branch-name-that-keeps-going",
+      "gh-only",
+    ]);
+  });
+
+  it("lines each row up with its lane", () => {
+    const c = render();
+    const nodeY = (hash: string) => Number(c.querySelector(`.cd-node[data-hash='${hash}']`)!.getAttribute("cy"));
+    const textY = (name: string) => Number(rowFor(c, name).querySelector(".cd-rail-name")!.getAttribute("y"));
+    expect(Math.abs(textY("main") - nodeY("c1"))).toBeLessThan(8);
+    expect(Math.abs(textY("gh-only") - nodeY("g1"))).toBeLessThan(8);
+  });
+
+  it("shortens a very long name but keeps the whole thing in the tooltip", () => {
+    const c = render();
+    const row = rowFor(c, "feature/a-rather-long-branch-name-that-keeps-going");
+    const shown = row.querySelector(".cd-rail-name")!.textContent!;
+    expect(shown.endsWith("…")).toBe(true);
+    expect(tip(c, row)).toContain("feature/a-rather-long-branch-name-that-keeps-going");
+  });
+
+  it("lights the laptop for a branch on this machine and the cloud for one on GitHub", () => {
+    const c = render();
+    const lit = (name: string, icon: "laptop" | "cloud") =>
+      rowFor(c, name).querySelector(`.cd-rail-${icon}`)!.classList.contains("cd-rail-icon-on");
+    expect([lit("main", "laptop"), lit("main", "cloud")]).toEqual([true, true]);
+    expect([lit("feature/a-rather-long-branch-name-that-keeps-going", "laptop"), lit("feature/a-rather-long-branch-name-that-keeps-going", "cloud")]).toEqual([true, false]);
+    expect([lit("gh-only", "laptop"), lit("gh-only", "cloud")]).toEqual([false, true]);
+  });
+
+  it("spells the state out in words for people who can't see the icons", () => {
+    const c = render();
+    expect(tip(c, rowFor(c, "main"))).toContain("on your machine and on GitHub");
+    expect(tip(c, rowFor(c, "gh-only"))).toContain("only on GitHub");
+    expect(tip(c, rowFor(c, "feature/a-rather-long-branch-name-that-keeps-going"))).toContain("only on your machine");
+  });
+
+  it("says when the two copies are on different commits", () => {
+    const differ: CommitGraph = {
+      ...graph,
+      lanes: graph.lanes.map((l) => (l.index === 0 ? { ...l, pointersDiffer: true } : l)),
+    };
+    const c = render(differ);
+    expect(tip(c, rowFor(c, "main"))).toContain("different commits");
+  });
+
+  it("keeps the graph clear of the rail", () => {
+    const c = render();
+    const railBg = c.querySelector(".cd-rail-bg") as SVGRectElement;
+    const railRight = Number(railBg.getAttribute("x")) + Number(railBg.getAttribute("width"));
+    const nodes = Array.from(c.querySelectorAll(".cd-node")) as SVGElement[];
+    expect(Math.min(...nodes.map((n) => Number(n.getAttribute("cx"))))).toBeGreaterThan(railRight);
+  });
+
+  it("paints the rail on top of the graph", () => {
+    const c = render();
+    const lastNode = Array.from(c.querySelectorAll(".cd-node")).pop() as Element;
+    const rail = c.querySelector(".cd-rail") as Element;
+    expect(lastNode.compareDocumentPosition(rail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("draws no rail for an empty graph", () => {
+    const c = render({ lanes: [], commits: [] });
+    expect(c.querySelector(".cd-rail")).toBeNull();
+  });
+
+  it("no longer floats name pills over the graph", () => {
+    const c = render({ ...graph, branchTags: [{ name: "main", hash: "c2" }] });
+    expect(c.querySelectorAll(".cd-branch-tag")).toHaveLength(0);
+  });
+});
+
+describe("tip flags", () => {
+  const withTags = (branchTags: CommitGraph["branchTags"]) => render({ ...graph, branchTags });
+
+  it("plants a flag on the commit each lane's branch ends at, in that lane's color", () => {
+    const c = withTags([{ name: "main", hash: "c2" }]);
+    const flag = c.querySelector(".cd-tip-flag") as SVGElement;
+    expect(flag).not.toBeNull();
+    expect(flag.classList.contains("cd-lane-0")).toBe(true);
+    const node = c.querySelector(".cd-node[data-hash='c2']") as SVGElement;
+    expect(flag.getAttribute("data-hash")).toBe("c2");
+    expect(node).not.toBeNull();
+  });
+
+  it("draws a GitHub pointer as a dashed flag", () => {
+    const c = withTags([
+      { name: "main", hash: "c1" },
+      { name: "origin/main", hash: "c2", remote: true },
+    ]);
+    const flags = Array.from(c.querySelectorAll(".cd-tip-flag"));
+    expect(flags.map((f) => f.classList.contains("cd-tip-flag-remote"))).toEqual([false, true]);
+    expect(tip(c, flags[1])).toBe("origin/main (only on GitHub)");
+  });
+
+  it("skips a flag whose commit is not drawn", () => {
+    expect(withTags([{ name: "ghost", hash: "nope" }]).querySelectorAll(".cd-tip-flag")).toHaveLength(0);
+  });
+
+  it("collects branches that have no lane of their own onto the row of the lane they sit on", () => {
+    const c = withTags([
+      { name: "main", hash: "c2" },
+      { name: "Josiah", hash: "c2" },
+      { name: "form-contexts", hash: "c2" },
+    ]);
+    const more = rowFor(c, "main").querySelector(".cd-rail-more") as SVGElement;
+    expect(more.querySelector("text")!.textContent).toBe("+2");
+    expect(tip(c, more)).toBe("Also at this branch's tip: Josiah, form-contexts");
+    expect(c.querySelectorAll(".cd-tip-flag")).toHaveLength(1); // only main has a lane
+  });
+});

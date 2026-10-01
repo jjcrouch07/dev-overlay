@@ -166,7 +166,8 @@ describe("sync shading", () => {
       const container = render([behind], compareGraph);
       expect(container.querySelectorAll("rect.cd-sync-held")).toHaveLength(1);
       // The words are always in the tooltip; they are printed on the band only when they fit.
-      expect(container.querySelector("rect.cd-sync-held title")?.textContent).toBe(
+      container.querySelector("rect.cd-sync-held")!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+      expect((container.querySelector(".cd-tooltip") as HTMLElement).textContent).toBe(
         "161 already on your other branches"
       );
     });
