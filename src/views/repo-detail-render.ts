@@ -295,16 +295,23 @@ export function renderRepoDetail(
   // Attached once per container, guarded by this flag on the DOM node itself — `container`
   // persists across repeated renderRepoDetail calls (only its children are torn down each time),
   // so an unguarded addEventListener here would register a new closure on every re-render.
-  const wiredContainer = container as HTMLElement & { _cdClusterPopupWired?: boolean };
+  // The listeners outlive any one render, so they must reach the CURRENT popup, not the one the
+  // render that first wired them created (that one is gone after the next re-render).
+  const wiredContainer = container as HTMLElement & {
+    _cdClusterPopupWired?: boolean;
+    _cdClusterPopup?: { popup: HTMLElement; hide: () => void };
+  };
+  wiredContainer._cdClusterPopup = { popup: clusterPopup, hide: hideClusterPopup };
   if (!wiredContainer._cdClusterPopupWired) {
     wiredContainer._cdClusterPopupWired = true;
     container.addEventListener("mousedown", (event) => {
-      if (clusterPopup.hidden) return;
-      if (clusterPopup.contains(event.target as Node)) return;
-      hideClusterPopup();
+      const current = wiredContainer._cdClusterPopup;
+      if (!current || current.popup.hidden) return;
+      if (current.popup.contains(event.target as Node)) return;
+      current.hide();
     });
     container.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") hideClusterPopup();
+      if (event.key === "Escape") wiredContainer._cdClusterPopup?.hide();
     });
   }
 
