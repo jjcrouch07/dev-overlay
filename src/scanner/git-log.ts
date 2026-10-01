@@ -149,6 +149,31 @@ export async function getGithubRemote(
   return { owner: match[1], repo: match[2] };
 }
 
+const FETCH_TIMEOUT_MS = 30_000;
+
+/**
+ * Refreshes the local copy of origin's refs (`git fetch origin`). Never touches local branches
+ * or the working tree. Runs unattended, so it must not hang on a prompt: terminal credential
+ * prompts are disabled, and ssh is told to fail instead of asking. Returns false on any
+ * failure (no remote, offline, auth needed, timeout) rather than throwing.
+ */
+export async function fetchOrigin(repoPath: string): Promise<boolean> {
+  try {
+    await execFileAsync("git", ["fetch", "--quiet", "origin"], {
+      cwd: repoPath,
+      timeout: FETCH_TIMEOUT_MS,
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes",
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type BranchSyncState = "sync" | "ahead" | "behind" | "diverged" | "noUpstream";
 
 export interface BranchSync {

@@ -9,6 +9,7 @@ import {
   getOriginTipHash,
   getAheadCount,
   getBranchSync,
+  fetchOrigin,
   getGithubRemote,
   getHeadCommit,
 } from "../scanner/git-log";
@@ -27,6 +28,9 @@ export const REPO_DETAIL_VIEW_TYPE = "coding-dashboard-repo-detail-view";
 
 const execFileAsync = promisify(execFile);
 const POLL_INTERVAL_MS = 15_000;
+// How often to `git fetch origin` so the ahead/behind shading reflects GitHub, not just the last
+// manual fetch. Far slower than the local poll: it's a network round trip per repo.
+const FETCH_INTERVAL_MS = 5 * 60_000;
 // Caps the GraphQL query to the most recent commits shown in the graph —
 // sending the whole (`git log --all`) history would scale the query's
 // GraphQL point cost with repo size and risk exhausting the hourly budget
@@ -44,6 +48,9 @@ export class RepoDetailView extends ItemView {
   private selectedWorktreePath = "";
   private isRefreshing = false;
   private isFetchingGithub = false;
+  private isFetchingOrigin = false;
+  private isClosed = false;
+  private lastOriginFetchAt = 0;
   private githubToken: string;
   private githubStatus: GithubStatusMap | undefined;
   private githubSyncStatus: GithubSyncStatus = { state: "disabled" };
@@ -90,6 +97,7 @@ export class RepoDetailView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
+    this.isClosed = false;
     if (this.repoPath) {
       await this.refresh();
       this.startPolling();
@@ -97,6 +105,7 @@ export class RepoDetailView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.isClosed = true;
     if (this.timer !== null) window.clearInterval(this.timer);
   }
 
@@ -200,6 +209,7 @@ export class RepoDetailView extends ItemView {
       this.pendingScrollToHash = undefined;
 
       void this.refreshGithubStatus(graph);
+      void this.fetchOriginIfDue();
     } catch (err) {
       this.contentEl.empty();
       const message = document.createElement("div");
@@ -208,6 +218,23 @@ export class RepoDetailView extends ItemView {
       this.contentEl.appendChild(message);
     } finally {
       this.isRefreshing = false;
+    }
+  }
+
+  // Fire-and-forget like the GitHub status fetch: never holds `isRefreshing`, so a slow or
+  // offline remote can't delay the local graph. The timestamp is stamped BEFORE fetching so a
+  // failing remote is retried on the normal interval, not on every 15s poll. A successful fetch
+  // re-runs refresh(), which re-renders only if the shading actually changed.
+  private async fetchOriginIfDue(): Promise<void> {
+    if (this.isFetchingOrigin || this.isClosed) return;
+    if (Date.now() - this.lastOriginFetchAt < FETCH_INTERVAL_MS) return;
+    this.isFetchingOrigin = true;
+    this.lastOriginFetchAt = Date.now();
+    try {
+      const fetched = await fetchOrigin(this.repoPath);
+      if (fetched && !this.isClosed) await this.refresh();
+    } finally {
+      this.isFetchingOrigin = false;
     }
   }
 
