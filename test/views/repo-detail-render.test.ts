@@ -700,7 +700,9 @@ describe("renderRepoDetail", () => {
         basicCallbacks
       );
       expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
-      expect(container.querySelector(".cd-capsule-label")!.textContent).toBe("2 commits");
+      // Just the count — "2 commits" repeated under every bubble added visual noise with no
+      // extra information (hovering the bubble gives the full "N commits on <branch>" text).
+      expect(container.querySelector(".cd-capsule-label")!.textContent).toBe("2");
     });
 
     it("zooming in via the + button narrows the range until the bubble dissolves into dots", () => {
@@ -1315,14 +1317,13 @@ describe("renderRepoDetail", () => {
       expect(edges.length).toBeGreaterThan(0);
     });
 
-    it("does NOT draw a branch-off connector from a lane's currently-leftmost VISIBLE item when that item isn't the lane's true first commit", () => {
+    it("anchors a branch-off connector to the lane's true first commit (far1), not whatever's currently leftmost VISIBLE (mid)", () => {
       // The branch-off connector represents one fixed real event — where this lane actually
       // forked off — not "whatever's leftmost on screen right now." far1 is the feature lane's
       // real first commit; mid and far2 come later. Zooming in on mid excludes both far1 and
-      // far2, leaving mid the only visible feature-lane item. A connector anchored to "the
-      // leftmost visible item" would incorrectly draw a stub from mid toward the branch point —
-      // as if the lane forked off again right there — when the real fork point is only ever
-      // attached to far1.
+      // far2, leaving mid the only visible feature-lane item. The connector must still be anchored
+      // to far1's real (here, off-screen) position — drawn as a straight stub, exactly like any
+      // other off-screen connection — not to mid, as if the lane forked off again right there.
       const graph: CommitGraph = {
         lanes: [
           { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
@@ -1354,17 +1355,18 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector('[data-hash="mid"]')).not.toBeNull();
       expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // true first — off-screen
       expect(container.querySelector('[data-hash="far2"]')).toBeNull();
+      // far1 (the anchor) isn't genuinely on-screen, so this can't be a followable curve.
       expect(container.querySelector(".cd-branch-edge")).toBeNull();
-      // The legitimate lane-internal stubs toward the real, off-screen predecessor AND successor
-      // (far1 and far2, also on lane 1 — same y as mid) are still expected and correct — mid has
-      // real off-screen neighbors on both sides. What must NOT exist is an extra stub toward the
-      // branch point (lane 0, a different y) mislabeled as if mid were the fork point.
+      // Three straight lane-1 edges now: the two legitimate lane-internal stubs toward far1 and
+      // far2 (both same y as mid, 40), PLUS the branch-off connector itself, correctly anchored
+      // to far1's real position (y=40) and reaching toward root on lane 0 (y=110) — not mid.
       const lane1StraightEdges = Array.from(container.querySelectorAll(".cd-edge.cd-lane-1"));
-      expect(lane1StraightEdges.length).toBe(2);
-      for (const edge of lane1StraightEdges) {
-        expect(Number(edge.getAttribute("y1"))).toBe(40);
-        expect(Number(edge.getAttribute("y2"))).toBe(40);
-      }
+      expect(lane1StraightEdges.length).toBe(3);
+      const connectorStub = lane1StraightEdges.find((edge) => {
+        const ys = [Number(edge.getAttribute("y1")), Number(edge.getAttribute("y2"))];
+        return ys.includes(110);
+      });
+      expect(connectorStub).toBeDefined();
     });
 
     it("a branch-off connector still draws when the branch point is off-screen, as a straight line rather than a curve", () => {
@@ -1397,6 +1399,39 @@ describe("renderRepoDetail", () => {
       const straightStub = container.querySelector(".cd-edge.cd-lane-1");
       expect(straightStub).not.toBeNull();
       expect(straightStub!.tagName.toLowerCase()).toBe("line"); // a straight connector, not a <path>
+    });
+
+    it("still draws the connector when the branch point IS on-screen but the lane has ZERO visible dots of its own", () => {
+      // The reverse of the test above: here it's the lane's own commit (f1) that's far enough
+      // off-screen that NOTHING from its lane is visible at all — byLane has no entry for it,
+      // same as the "a lane's line no longer vanishes" fix for lane-internal edges. The branch
+      // point itself (root) is genuinely on-screen. The connector must still draw, anchored at
+      // f1's real (off-screen) position, not disappear just because its lane currently has no
+      // dot on screen to hang off of.
+      const graph: CommitGraph = {
+        lanes: [
+          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
+          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
+        ],
+        commits: [
+          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+          { hash: "f1", message: "f1", authorDate: "2026-06-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
+        ],
+      };
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("root")] },
+        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
+      );
+      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
+      expect(container.querySelector('[data-hash="root"]')).not.toBeNull(); // branch point — on-screen
+      expect(container.querySelector('[data-hash="f1"]')).toBeNull(); // lane's own commit — off-screen
+      expect(container.querySelectorAll(".cd-node.cd-lane-1, .cd-capsule.cd-lane-1").length).toBe(0);
+      expect(container.querySelector(".cd-branch-edge")).toBeNull(); // f1 not on-screen — no curve
+      const straightStub = container.querySelector(".cd-edge.cd-lane-1");
+      expect(straightStub).not.toBeNull();
+      expect(straightStub!.tagName.toLowerCase()).toBe("line");
     });
 
     it("bounds how far off-screen a straight connector reaches toward, instead of scaling with the real distance", () => {
