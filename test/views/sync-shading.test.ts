@@ -115,6 +115,31 @@ describe("sync shading", () => {
     expect(container.querySelectorAll(".cd-sync-zone")).toHaveLength(0);
   });
 
+  it("leaves a visible gap between bands on neighbouring lanes so they read as separate", () => {
+    const container = render([
+      mainAhead,
+      { name: "feat", state: "behind", ahead: 0, behind: 2, originHash: "f1", baseHash: "f1" },
+    ]);
+    const rects = Array.from(container.querySelectorAll("rect.cd-sync-zone")).map((r) => ({
+      top: Number(r.getAttribute("y")),
+      height: Number(r.getAttribute("height")),
+    }));
+    expect(rects).toHaveLength(2);
+    rects.sort((a, b) => a.top - b.top);
+    expect(rects[0].top + rects[0].height).toBeLessThan(rects[1].top);
+  });
+
+  it("keeps a band's label inside the graph when its boundary sits near the right edge", () => {
+    // f1 is the newest commit in the fixture, so a boundary anchored there sits at the far right
+    const nearEdge = render([{ ...mainAhead, baseHash: "f1" }]);
+    const label = nearEdge.querySelector(".cd-sync-label") as SVGTextElement;
+    const svg = nearEdge.querySelector("svg.cd-graph-svg") as SVGElement;
+    expect(label.getAttribute("text-anchor")).toBe("end");
+    expect(Number(label.getAttribute("x"))).toBeLessThanOrEqual(Number(svg.getAttribute("width")));
+    const roomy = render([mainAhead]).querySelector(".cd-sync-label") as SVGTextElement;
+    expect(roomy.getAttribute("text-anchor")).not.toBe("end");
+  });
+
   it("re-renders when sync state changes", () => {
     const a = repoDetailRenderKey({ ...baseData, branchSync: [] });
     const b = repoDetailRenderKey({ ...baseData, branchSync: [mainAhead] });

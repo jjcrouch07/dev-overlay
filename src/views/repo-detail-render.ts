@@ -90,6 +90,9 @@ export interface RepoDetailCallbacks {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+// Rough width of one character of a sync-zone label (9.5px bold monospace-ish caps plus spacing).
+const SYNC_LABEL_CHAR_PX = 6.6;
+
 // In-band wording says whose commits sit past the boundary; the chip says what to do about it.
 function syncZoneLabel(zone: SyncZone): string {
   if (zone.state === "ahead") return `↑ ${zone.ahead} ONLY ON YOUR MACHINE`;
@@ -810,7 +813,10 @@ export function renderRepoDetail(
       svg.appendChild(defs);
 
       const laidOutByHash = new Map(layout.commits.map((c) => [c.hash, c]));
-      const bandHeight = LANE_HEIGHT * verticalScale;
+      // Inset each band a little from its lane's edges: neighbouring lanes' bands would
+      // otherwise touch and read as one block when both are out of sync.
+      const SYNC_BAND_GAP_PX = 2;
+      const bandHeight = Math.max(LANE_HEIGHT * verticalScale - SYNC_BAND_GAP_PX * 2, 1);
       for (const zone of syncZones) {
         const anchor = zone.anchorHash ? laidOutByHash.get(zone.anchorHash) : undefined;
         if (!anchor) continue;
@@ -836,9 +842,14 @@ export function renderRepoDetail(
 
         const zoneLabel = document.createElementNS(SVG_NS, "text");
         zoneLabel.setAttribute("class", `cd-sync-label cd-sync-${zone.state}`);
-        zoneLabel.setAttribute("x", String(zoneX + 8));
+        const labelText = syncZoneLabel(zone);
+        // A boundary close to the right edge leaves no room to read the label rightward from
+        // it, so flip it to end at the edge instead of being clipped.
+        const labelFits = zoneX + 8 + labelText.length * SYNC_LABEL_CHAR_PX <= maxX;
+        zoneLabel.setAttribute("x", String(labelFits ? zoneX + 8 : maxX - 8));
+        if (!labelFits) zoneLabel.setAttribute("text-anchor", "end");
         zoneLabel.setAttribute("y", String(bandTop + Math.min(13, bandHeight / 2)));
-        zoneLabel.textContent = syncZoneLabel(zone);
+        zoneLabel.textContent = labelText;
         svg.appendChild(zoneLabel);
       }
     }
