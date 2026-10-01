@@ -31,7 +31,16 @@ export interface CommitInfo {
 export interface BranchTip {
   name: string;
   tipHash: string;
+  /**
+   * Further tips that belong to the same branch lane — e.g. origin/<name> when it has moved
+   * apart from the local branch. The lane's history is the union of every tip's first-parent
+   * chain.
+   */
+  extraTipHashes?: string[];
 }
+
+/** Where a commit exists: on both sides, only on this machine, or only on GitHub. */
+export type CommitSide = "shared" | "local" | "github";
 
 export interface GraphLane {
   index: number;
@@ -48,6 +57,8 @@ export interface GraphCommit {
   lane: number;
   x: number;
   isMerge: boolean;
+  /** Set only on a graph built to compare local with GitHub. */
+  side?: CommitSide;
 }
 
 export interface CommitGraph {
