@@ -226,6 +226,17 @@ export interface BranchSync {
   ahead: number;
   /** Commits on origin/<branch> that the local branch lacks (as of the last fetch). */
   behind: number;
+  /**
+   * Of `ahead`, how many are on no GitHub branch at all. The rest are already on GitHub under
+   * another branch, so pushing this branch would not add them. Undefined means "all of them".
+   */
+  aheadNew?: number;
+  /**
+   * Of `behind`, how many are on no local branch at all. The rest are already on this machine
+   * under another branch, so pulling this branch would not bring anything new. Undefined means
+   * "all of them".
+   */
+  behindNew?: number;
   originHash: string | null;
   /** The last commit both sides share (merge-base); where the sync shading changes. */
   baseHash: string | null;
@@ -238,6 +249,11 @@ async function gitOutput(worktreePath: string, args: string[]): Promise<string |
   } catch {
     return null;
   }
+}
+
+async function countCommits(worktreePath: string, revArgs: string[]): Promise<number> {
+  const out = await gitOutput(worktreePath, ["rev-list", "--count", ...revArgs]);
+  return parseInt(out ?? "", 10) || 0;
 }
 
 /**
@@ -268,7 +284,11 @@ export async function getBranchSync(
       const behind = parseInt(behindStr, 10) || 0;
       const state: BranchSyncState =
         ahead > 0 && behind > 0 ? "diverged" : ahead > 0 ? "ahead" : behind > 0 ? "behind" : "sync";
-      return { name, state, ahead, behind, originHash, baseHash: baseHash || null };
+      const [aheadNew, behindNew] = await Promise.all([
+        ahead > 0 ? countCommits(worktreePath, [tipHash, "--not", "--remotes=origin"]) : 0,
+        behind > 0 ? countCommits(worktreePath, [originHash, "--not", "--branches"]) : 0,
+      ]);
+      return { name, state, ahead, behind, aheadNew, behindNew, originHash, baseHash: baseHash || null };
     })
   );
 }

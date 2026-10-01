@@ -140,6 +140,41 @@ describe("sync shading", () => {
     expect(roomy.getAttribute("text-anchor")).not.toBe("end");
   });
 
+  it("says how much of a 'behind' count is actually new to this machine", () => {
+    const container = render([
+      { name: "main", state: "behind", ahead: 0, behind: 174, behindNew: 16, originHash: "c2", baseHash: "c2" },
+    ]);
+    expect(container.querySelector(".cd-sync-label")?.textContent).toBe(
+      "↓ 174 BEHIND ORIGIN · 16 NEW TO YOUR MACHINE"
+    );
+    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↓174 pull (16 new)");
+  });
+
+  it("says so when everything to pull is already on another local branch", () => {
+    const container = render([
+      { name: "main", state: "behind", ahead: 0, behind: 3, behindNew: 0, originHash: "c2", baseHash: "c2" },
+    ]);
+    expect(container.querySelector(".cd-sync-label")?.textContent).toBe(
+      "↓ 3 BEHIND ORIGIN · ALL ON YOUR OTHER BRANCHES"
+    );
+  });
+
+  it("says how much of an 'ahead' count is on no GitHub branch at all", () => {
+    const container = render([
+      { name: "main", state: "ahead", ahead: 3, aheadNew: 1, behind: 0, originHash: "c1", baseHash: "c1" },
+    ]);
+    expect(container.querySelector(".cd-sync-label")?.textContent).toBe("↑ 3 AHEAD OF ORIGIN · 1 NOT ON GITHUB");
+    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↑3 push (1 new)");
+  });
+
+  it("keeps the plain wording when every commit in the count is new", () => {
+    const container = render([
+      { name: "main", state: "behind", ahead: 0, behind: 2, behindNew: 2, originHash: "c2", baseHash: "c2" },
+    ]);
+    expect(container.querySelector(".cd-sync-label")?.textContent).toBe("↓ 2 ONLY ON GITHUB");
+    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↓2 pull");
+  });
+
   it("re-renders when sync state changes", () => {
     const a = repoDetailRenderKey({ ...baseData, branchSync: [] });
     const b = repoDetailRenderKey({ ...baseData, branchSync: [mainAhead] });

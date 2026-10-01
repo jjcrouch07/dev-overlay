@@ -10,6 +10,10 @@ export interface SyncZone {
   state: SyncZoneState;
   ahead: number;
   behind: number;
+  /** Of `ahead`, how many are on no GitHub branch at all; undefined means all of them. */
+  aheadNew?: number;
+  /** Of `behind`, how many are on no local branch at all; undefined means all of them. */
+  behindNew?: number;
   /** Commit where the lane stops agreeing with GitHub; the shading starts to its right. */
   anchorHash: string | null;
 }
@@ -46,6 +50,8 @@ export function computeSyncZones(graph: CommitGraph, branchSync: BranchSync[]): 
       state: sync.state,
       ahead: sync.ahead,
       behind: sync.behind,
+      aheadNew: sync.aheadNew,
+      behindNew: sync.behindNew,
       anchorHash,
     });
   }

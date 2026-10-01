@@ -27,7 +27,7 @@ describe("getBranchSync", () => {
     await git(repoPath, "config", "user.name", "Test");
     await git(repoPath, "remote", "add", "origin", originPath);
     await git(repoPath, "commit", "--allow-empty", "-q", "-m", "base");
-    for (const name of ["main", "synced", "ahead", "behind", "diverged"]) {
+    for (const name of ["main", "synced", "ahead", "behind", "diverged", "stale", "elsewhere"]) {
       await git(repoPath, "branch", "-f", name, "main").catch(() => undefined);
       await git(repoPath, "push", "-q", "origin", `${name}:${name}`);
     }
@@ -37,12 +37,20 @@ describe("getBranchSync", () => {
     await git(root, "clone", "-q", originPath, otherPath);
     await git(otherPath, "config", "user.email", "test@example.com");
     await git(otherPath, "config", "user.name", "Test");
-    for (const name of ["behind", "diverged"]) {
+    for (const name of ["behind", "diverged", "stale"]) {
       await git(otherPath, "checkout", "-q", name);
       await git(otherPath, "commit", "--allow-empty", "-q", "-m", `remote ${name}`);
       await git(otherPath, "push", "-q", "origin", name);
     }
     await git(repoPath, "fetch", "-q", "origin");
+    // "stale" is behind origin/stale by one commit, but that very commit already sits on another
+    // local branch ("carrier"), so nothing in it is new to this machine
+    await git(repoPath, "branch", "carrier", "origin/stale");
+    // "elsewhere" is ahead of origin/elsewhere by one commit, but that commit is already on
+    // GitHub under a different branch name
+    await git(repoPath, "checkout", "-q", "elsewhere");
+    await git(repoPath, "commit", "--allow-empty", "-q", "-m", "pushed under another name");
+    await git(repoPath, "push", "-q", "origin", "elsewhere:other-name");
 
     // and commits that exist only on this machine
     for (const name of ["ahead", "diverged"]) {
@@ -87,6 +95,16 @@ describe("getBranchSync", () => {
     const s = await syncFor("diverged");
     expect(s).toMatchObject({ state: "diverged", ahead: 2, behind: 1 });
     expect(s.baseHash).toBe(await sha(repoPath, "main"));
+  });
+
+  it("counts how many of the unpushed commits are on no GitHub branch at all", async () => {
+    expect(await syncFor("ahead")).toMatchObject({ ahead: 2, aheadNew: 2 });
+    expect(await syncFor("elsewhere")).toMatchObject({ state: "ahead", ahead: 1, aheadNew: 0 });
+  });
+
+  it("counts how many of the commits to pull are on no local branch at all", async () => {
+    expect(await syncFor("behind")).toMatchObject({ behind: 1, behindNew: 1 });
+    expect(await syncFor("stale")).toMatchObject({ state: "behind", behind: 1, behindNew: 0 });
   });
 
   it("reports a branch with no origin ref as noUpstream", async () => {
