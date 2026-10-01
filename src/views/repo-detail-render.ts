@@ -337,6 +337,11 @@ export function renderRepoDetail(
 
   const syncZones = computeSyncZones(data.graph, data.branchSync ?? []);
 
+  // A branch's color follows its name (colorSlot), so it stays put when the view changes; a graph
+  // built without slots falls back to the lane's position.
+  const slotByLane = new Map(data.graph.lanes.map((l) => [l.index, l.colorSlot ?? l.index]));
+  const laneSlot = (laneIndex: number): number => slotByLane.get(laneIndex) ?? laneIndex;
+
   if (data.graph.lanes.length > 0) {
     const legend = document.createElement("div");
     legend.className = "cd-lane-legend";
@@ -344,7 +349,7 @@ export function renderRepoDetail(
       const item = document.createElement("div");
       item.className = "cd-legend-item";
       const swatch = document.createElement("span");
-      swatch.className = lane.index === 0 ? "cd-legend-swatch" : `cd-legend-swatch cd-lane-${lane.index}`;
+      swatch.className = lane.index === 0 ? "cd-legend-swatch" : `cd-legend-swatch cd-lane-${laneSlot(lane.index)}`;
       const label = document.createElement("span");
       label.className = "cd-legend-label";
       label.textContent = lane.branchName;
@@ -1134,7 +1139,7 @@ export function renderRepoDetail(
       for (let i = 1; i < laneItems.length; i++) {
         const from = laneItems[i - 1];
         const to = laneItems[i];
-        drawEdge({ px: from.px, py: from.py }, { px: to.px, py: to.py }, `cd-edge cd-lane-${laneIndex}`);
+        drawEdge({ px: from.px, py: from.py }, { px: to.px, py: to.py }, `cd-edge cd-lane-${laneSlot(laneIndex)}`);
       }
     }
 
@@ -1149,13 +1154,13 @@ export function renderRepoDetail(
       const firstRealIndex = laneCommits.findIndex((c) => c.hash === first.earliestHash);
       if (firstRealIndex > 0) {
         const predecessor = resolveAnyPoint(laneCommits[firstRealIndex - 1].hash);
-        if (predecessor) drawEdge(predecessor, { px: first.px, py: first.py }, `cd-edge cd-lane-${laneIndex}`);
+        if (predecessor) drawEdge(predecessor, { px: first.px, py: first.py }, `cd-edge cd-lane-${laneSlot(laneIndex)}`);
       }
       const last = laneItems[laneItems.length - 1];
       const lastRealIndex = laneCommits.findIndex((c) => c.hash === last.latestHash);
       if (lastRealIndex !== -1 && lastRealIndex < laneCommits.length - 1) {
         const successor = resolveAnyPoint(laneCommits[lastRealIndex + 1].hash);
-        if (successor) drawEdge({ px: last.px, py: last.py }, successor, `cd-edge cd-lane-${laneIndex}`);
+        if (successor) drawEdge({ px: last.px, py: last.py }, successor, `cd-edge cd-lane-${laneSlot(laneIndex)}`);
       }
     }
 
@@ -1177,7 +1182,7 @@ export function renderRepoDetail(
         if (aPx <= 0 && bPx >= containerWidth) {
           const a = resolveAnyPoint(laneCommits[i].hash);
           const b = resolveAnyPoint(laneCommits[i + 1].hash);
-          if (a && b) drawEdge(a, b, `cd-edge cd-lane-${lane.index}`);
+          if (a && b) drawEdge(a, b, `cd-edge cd-lane-${laneSlot(lane.index)}`);
           break; // only one gap can bracket the whole visible window
         }
       }
@@ -1223,7 +1228,7 @@ export function renderRepoDetail(
           drawLaneConnector(
             lane.branchPointHash,
             trueFirst,
-            `cd-branch-edge cd-lane-${lane.index}`,
+            `cd-branch-edge cd-lane-${laneSlot(lane.index)}`,
             "other-to-anchor"
           );
         }
@@ -1234,7 +1239,7 @@ export function renderRepoDetail(
           drawLaneConnector(
             lane.mergeCommitHash,
             trueLast,
-            `cd-merge-edge cd-lane-${lane.index}`,
+            `cd-merge-edge cd-lane-${laneSlot(lane.index)}`,
             "anchor-to-other"
           );
         }
@@ -1303,8 +1308,8 @@ export function renderRepoDetail(
       const isWorktreeTip = worktreeTipsByHash.has(commit.hash);
       const nodeClass =
         (commit.isMerge
-          ? `cd-node cd-node-merge cd-lane-${commit.lane}`
-          : `cd-node cd-lane-${commit.lane}`) + sideClassFor(commit.side);
+          ? `cd-node cd-node-merge cd-lane-${laneSlot(commit.lane)}`
+          : `cd-node cd-lane-${laneSlot(commit.lane)}`) + sideClassFor(commit.side);
 
       let nodeEl: SVGElement;
       if (isWorktreeTip) {
@@ -1386,7 +1391,7 @@ export function renderRepoDetail(
       // commit inside it is, otherwise it is left plain rather than claiming a mixed group.
       const capsuleSides = new Set(capsule.hashes.map((h) => graphCommitsByHash.get(h)?.side));
       const capsuleSide = capsuleSides.size === 1 ? [...capsuleSides][0] : undefined;
-      circle.setAttribute("class", `cd-capsule cd-lane-${laneOf(capsule)}${sideClassFor(capsuleSide)}`);
+      circle.setAttribute("class", `cd-capsule cd-lane-${laneSlot(laneOf(capsule))}${sideClassFor(capsuleSide)}`);
       circle.setAttribute("cx", String(capsule.centerX));
       circle.setAttribute("cy", String(capsule.y));
       circle.setAttribute("r", String(BUBBLE_RADIUS));
@@ -1494,7 +1499,7 @@ export function renderRepoDetail(
       const group = document.createElementNS(SVG_NS, "g");
       group.setAttribute("class", tag.remote ? "cd-branch-tag cd-branch-tag-remote" : "cd-branch-tag");
       const box = document.createElementNS(SVG_NS, "rect");
-      box.setAttribute("class", `cd-branch-tag-box cd-lane-${commit.lane}`);
+      box.setAttribute("class", `cd-branch-tag-box cd-lane-${laneSlot(commit.lane)}`);
       box.setAttribute("x", String(left));
       box.setAttribute("y", String(top));
       box.setAttribute("width", String(width));

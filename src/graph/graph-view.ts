@@ -57,6 +57,16 @@ function compareTags(localTips: BranchTip[], remoteTips: BranchTip[]): BranchTag
   return tags;
 }
 
+const BRANCH_COLOR_COUNT = 6;
+
+/** Slot 1..6 per non-trunk branch name, by alphabetical position among every local and GitHub branch. */
+function branchColorSlots(localTips: BranchTip[], remoteTips: BranchTip[], trunkName: string): Map<string, number> {
+  const names = [...new Set([...localTips, ...remoteTips].map((tip) => tip.name))]
+    .filter((name) => name !== trunkName)
+    .sort();
+  return new Map(names.map((name, i) => [name, (i % BRANCH_COLOR_COUNT) + 1]));
+}
+
 function plainTags(tips: BranchTip[]): BranchTag[] {
   return tips.map((tip) => ({ name: tip.name, hash: tip.tipHash }));
 }
@@ -91,7 +101,15 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
     }
   }
 
+  // Colors come from the whole repo's branch names, not from the lanes this view happens to draw,
+  // so a branch keeps its color when the view changes.
+  const slots = branchColorSlots(localTips, remoteTips, trunkName);
+  const lanes = graph.lanes.map((lane) => ({
+    ...lane,
+    colorSlot: lane.branchName === trunkName ? 0 : (slots.get(lane.branchName) ?? lane.index),
+  }));
+
   // A tag can only sit on a commit that is actually in the graph.
   const drawn = new Set(graph.commits.map((c) => c.hash));
-  return { ...graph, branchTags: tags.filter((tag) => drawn.has(tag.hash)) };
+  return { ...graph, lanes, branchTags: tags.filter((tag) => drawn.has(tag.hash)) };
 }

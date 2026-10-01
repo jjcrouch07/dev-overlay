@@ -70,6 +70,23 @@ describe("branch tags", () => {
     expect(container.querySelector(".cd-branch-tag-box")?.classList.contains("cd-lane-1")).toBe(true);
   });
 
+  it("colors a lane by its color slot, not by its position in the lane list", () => {
+    const slotted: CommitGraph = {
+      ...graph,
+      lanes: graph.lanes.map((l) => (l.index === 1 ? { ...l, colorSlot: 4 } : l)),
+      branchTags: [{ name: "feat", hash: "f1" }],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(container, { ...baseData, graph: slotted }, {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c) => c,
+    });
+    expect(container.querySelector(".cd-node[data-hash='f1']")?.classList.contains("cd-lane-4")).toBe(true);
+    expect(container.querySelector(".cd-branch-tag-box")?.classList.contains("cd-lane-4")).toBe(true);
+    expect(container.querySelector(".cd-legend-swatch.cd-lane-4")).not.toBeNull();
+  });
+
   it("marks a pointer on GitHub differently from a local branch", () => {
     const container = render([
       { name: "main", hash: "c1" },
