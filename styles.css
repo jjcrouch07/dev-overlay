@@ -155,6 +155,12 @@
 .cd-graph {
   position: relative;
   overflow: auto;
+  /* Obsidian's own .view-content (our container) already has a real, non-auto height — the
+     leaf's full available area — so this resolves to "at least the whole visible pane," not
+     just whatever the commit graph's own content happens to need. A repo with few lanes no
+     longer renders a short graph box with wasted space below it; a tall one still grows further
+     and scrolls (via drag/wheel, the scrollbar itself is hidden above) exactly as before. */
+  min-height: 100%;
   padding: 12px 16px;
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
