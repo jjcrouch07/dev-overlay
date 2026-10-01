@@ -699,16 +699,39 @@ export function renderRepoDetail(
 
     const minX = 0;
     const maxX = containerWidth;
-    const allYs = layout.commits.map((c) => c.y);
-    const minY = (allYs.length ? Math.min(...allYs) : 0) - VIEWBOX_MARGIN;
-    const maxY = (allYs.length ? Math.max(...allYs) : 0) + VIEWBOX_MARGIN + LABEL_HEIGHT;
+    const rawLaneYs = layout.commits.map((c) => c.y);
+    const rawMinLaneY = rawLaneYs.length ? Math.min(...rawLaneYs) : 0;
+    const rawMaxLaneY = rawLaneYs.length ? Math.max(...rawLaneYs) : 0;
+    const rawLaneSpread = rawMaxLaneY - rawMinLaneY;
+    const laneYPivot = (rawMinLaneY + rawMaxLaneY) / 2;
+
+    // Vertical scrolling isn't really usable in practice — the svg's own wheel handler below
+    // claims every wheel/trackpad gesture over it, horizontal or vertical, for time-panning, and
+    // the scrollbar (the only remaining way down) is easy to miss. Rather than let a many-branch
+    // repo's lanes run past the available height, compress the spacing BETWEEN them (around their
+    // own vertical midpoint) just enough that the full set always fits — never stretched apart,
+    // only ever squeezed together when the natural spread wouldn't fit. availableHeight is 0
+    // outside a real layout (e.g. tests), which correctly means "no constraint, use the natural
+    // spread" instead of collapsing everything to a point.
+    const fixedVerticalChrome = VIEWBOX_MARGIN * 2 + LABEL_HEIGHT + RULER_HEIGHT;
+    const availableHeight = currentContainerHeight();
+    const desiredLaneSpread =
+      availableHeight > 0 ? Math.max(availableHeight - fixedVerticalChrome, 0) : rawLaneSpread;
+    const verticalScale = rawLaneSpread > 0 ? Math.min(1, desiredLaneSpread / rawLaneSpread) : 1;
+    function screenYFromLaneY(y: number): number {
+      return laneYPivot + (y - laneYPivot) * verticalScale;
+    }
+
+    const minY = laneYPivot + (rawMinLaneY - laneYPivot) * verticalScale - VIEWBOX_MARGIN;
+    const maxY = laneYPivot + (rawMaxLaneY - laneYPivot) * verticalScale + VIEWBOX_MARGIN + LABEL_HEIGHT;
     const naturalTotalHeight = maxY - minY + RULER_HEIGHT;
     // .cd-graph itself always fills the view (a prior fix), but that only stretches the CSS box —
     // left alone, a sparse graph would still just sit in a short svg with dead padding below it.
     // Stretching the svg's own height to match whenever the box has more room than the content
-    // needs makes the drawing itself fill that space; a tall multi-lane graph that already
-    // exceeds the box is unaffected (Math.max keeps it at its natural, larger height).
-    const totalHeight = Math.max(naturalTotalHeight, currentContainerHeight());
+    // needs makes the drawing itself fill that space; a many-lane graph that still doesn't fit
+    // even after the compression above is unaffected (Math.max keeps it at its natural, larger
+    // height) — at that point there's no further room to squeeze without the lanes overlapping.
+    const totalHeight = Math.max(naturalTotalHeight, availableHeight);
 
     svg.setAttribute("viewBox", `${minX} ${minY} ${maxX - minX} ${totalHeight}`);
     svg.setAttribute("width", String(containerWidth));
@@ -828,10 +851,10 @@ export function renderRepoDetail(
     const pointsByHash = new Map<string, { px: number; py: number }>();
     for (const node of visibleNodes) {
       if (node.kind === "dot") {
-        pointsByHash.set(node.hash, { px: screenXFromLayoutX(node.x), py: node.y });
+        pointsByHash.set(node.hash, { px: screenXFromLayoutX(node.x), py: screenYFromLaneY(node.y) });
       } else {
         const screenCenterX = screenXFromLayoutX(node.centerX);
-        for (const hash of node.hashes) pointsByHash.set(hash, { px: screenCenterX, py: node.y });
+        for (const hash of node.hashes) pointsByHash.set(hash, { px: screenCenterX, py: screenYFromLaneY(node.y) });
       }
     }
 
@@ -856,7 +879,7 @@ export function renderRepoDetail(
         Math.max(realPx, -OFFSCREEN_STUB_MARGIN_PX),
         containerWidth + OFFSCREEN_STUB_MARGIN_PX
       );
-      return { px: clampedPx, py: commit.y };
+      return { px: clampedPx, py: screenYFromLaneY(commit.y) };
     }
 
     const visibleCommitNodes: (GraphCommit & { px: number; py: number })[] = [];
@@ -864,11 +887,11 @@ export function renderRepoDetail(
       if (node.kind !== "dot") continue;
       const raw = graphCommitsByHash.get(node.hash);
       if (!raw) continue;
-      visibleCommitNodes.push({ ...raw, px: screenXFromLayoutX(node.x), py: node.y });
+      visibleCommitNodes.push({ ...raw, px: screenXFromLayoutX(node.x), py: screenYFromLaneY(node.y) });
     }
     const visibleCapsules = visibleNodes
       .filter((n): n is VisibleBubble => n.kind === "bubble")
-      .map((n) => ({ hashes: n.hashes, centerX: screenXFromLayoutX(n.centerX), y: n.y, count: n.count }));
+      .map((n) => ({ hashes: n.hashes, centerX: screenXFromLayoutX(n.centerX), y: screenYFromLaneY(n.y), count: n.count }));
 
     function ciGlyphFor(ciStatus: string): string {
       return ciStatus === "passing" ? "✓" : ciStatus === "failing" ? "✗" : "◐";
