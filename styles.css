@@ -186,13 +186,19 @@
   min-height: 0;
   overflow: auto;
   scroll-behavior: smooth;
-  /* The scrollbar here is NOT just decoration to hide (as it was on the old single .cd-graph box,
-     before the legend/zoom-bar/filter rows got their own fixed space): the svg's own wheel
-     handler below intercepts every wheel/trackpad gesture over it, horizontal or vertical, for
-     time-panning — a plain vertical scroll never reaches this element at all. Dragging this
-     scrollbar's thumb is the ONLY way to reach lower lanes (and the ruler) on a repo with enough
-     branches that the graph's natural height exceeds the view; hiding it made that content
-     permanently unreachable, not just visually tidier. */
+  /* The vertical-scrollbar reachability problem this used to guard (see git history) is gone now
+     that lane spacing compresses to always fit the available height — there's nothing left to
+     scroll to, so the scrollbar was just always-visible clutter with no content behind it.
+     overflow stays `auto` (not `hidden`) as a safety net for the one case compression can't fully
+     absorb: a view so short that even fully compressed lanes plus the fixed chrome (margins,
+     label room, ruler) don't fit; dragging the thumb still works there, just no longer shown by
+     default. Horizontal panning/zooming is handled entirely by the custom wheel/drag handlers
+     below regardless. */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* legacy Edge */
+}
+.cd-graph-canvas::-webkit-scrollbar {
+  display: none; /* Obsidian's Chromium/Electron runtime */
 }
 .cd-nav-arrow {
   position: absolute;
