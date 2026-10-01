@@ -1452,19 +1452,37 @@ export function renderRepoDetail(
     const BRANCH_TAG_CHAR_PX = 6.2;
     const BRANCH_TAG_MAX_CHARS = 24;
     const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
-    const tagsAlreadyAt = new Map<string, number>();
+    const placedTags: { left: number; top: number; width: number }[] = [];
     for (const tag of data.graph.branchTags ?? []) {
       const point = pointsByHash.get(tag.hash);
       const commit = graphCommitsByHash.get(tag.hash);
       if (!point || !commit) continue; // off-screen, clustered away, or not in this graph
 
-      const slot = tagsAlreadyAt.get(tag.hash) ?? 0;
-      tagsAlreadyAt.set(tag.hash, slot + 1);
       const radius = capsuleMemberHashes.has(tag.hash) ? BUBBLE_RADIUS : NODE_RADIUS;
-      const label = truncate(tag.name, BRANCH_TAG_MAX_CHARS);
+      // A cloud marks what GitHub has: in front for a GitHub-only pointer, behind for a local
+      // branch GitHub also has at the same commit. A bare name is local only.
+      const shown = tag.remote ? tag.name.replace(/^origin\//, "") : tag.name;
+      const label = tag.remote
+        ? `☁ ${truncate(shown, BRANCH_TAG_MAX_CHARS)}`
+        : tag.both
+          ? `${truncate(shown, BRANCH_TAG_MAX_CHARS)} ☁`
+          : truncate(shown, BRANCH_TAG_MAX_CHARS);
       const width = label.length * BRANCH_TAG_CHAR_PX + 10;
       const left = point.px + radius + BRANCH_TAG_GAP_PX;
-      const top = point.py - BRANCH_TAG_HEIGHT_PX / 2 + slot * (BRANCH_TAG_HEIGHT_PX + 2);
+      // Slide down past any tag already placed there, whether on this commit or a neighbour.
+      let top = point.py - BRANCH_TAG_HEIGHT_PX / 2;
+      while (
+        placedTags.some(
+          (p) =>
+            left < p.left + p.width &&
+            p.left < left + width &&
+            top < p.top + BRANCH_TAG_HEIGHT_PX + 2 &&
+            p.top < top + BRANCH_TAG_HEIGHT_PX + 2
+        )
+      ) {
+        top += BRANCH_TAG_HEIGHT_PX + 2;
+      }
+      placedTags.push({ left, top, width });
 
       const group = document.createElementNS(SVG_NS, "g");
       group.setAttribute("class", tag.remote ? "cd-branch-tag cd-branch-tag-remote" : "cd-branch-tag");
@@ -1481,7 +1499,11 @@ export function renderRepoDetail(
       text.setAttribute("y", String(top + BRANCH_TAG_HEIGHT_PX / 2 + 3.5));
       text.textContent = label;
       const title = document.createElementNS(SVG_NS, "title");
-      title.textContent = tag.remote ? `${tag.name} (on GitHub)` : tag.name;
+      title.textContent = tag.remote
+        ? `${tag.name} (only on GitHub)`
+        : tag.both
+          ? `${tag.name} (local and on GitHub)`
+          : tag.name;
       group.append(box, text, title);
       svg.appendChild(group);
     }

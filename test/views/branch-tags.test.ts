@@ -79,6 +79,56 @@ describe("branch tags", () => {
     expect(tags.map((t) => t.classList.contains("cd-branch-tag-remote"))).toEqual([false, true]);
   });
 
+  it("prefixes a GitHub-only pointer with a cloud and drops the origin/ prefix", () => {
+    const container = render([{ name: "origin/feature/x", hash: "c2", remote: true }]);
+    expect(tagTexts(container)).toEqual(["☁ feature/x"]);
+    expect(container.querySelector(".cd-branch-tag title")?.textContent).toBe("origin/feature/x (only on GitHub)");
+  });
+
+  it("suffixes a local branch that GitHub has at the same commit with a cloud", () => {
+    const container = render([{ name: "main", hash: "c2", both: true }]);
+    expect(tagTexts(container)).toEqual(["main ☁"]);
+    expect(container.querySelector(".cd-branch-tag title")?.textContent).toBe("main (local and on GitHub)");
+  });
+
+  it("leaves a local-only branch plain and says so", () => {
+    const container = render([{ name: "feat", hash: "f1" }]);
+    expect(tagTexts(container)).toEqual(["feat"]);
+    expect(container.querySelector(".cd-branch-tag title")?.textContent).toBe("feat");
+  });
+
+  it("never lets tags on neighbouring commits overlap", () => {
+    const close: CommitGraph = {
+      lanes: graph.lanes,
+      commits: [
+        { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+        { hash: "c2", message: "a", authorDate: "2026-01-10T00:00:00Z", lane: 0, x: 1, isMerge: false },
+        { hash: "c3", message: "b", authorDate: "2026-01-10T01:00:00Z", lane: 0, x: 2, isMerge: false },
+        { hash: "f1", message: "feature", authorDate: "2026-01-20T00:00:00Z", lane: 1, x: 3, isMerge: false },
+      ],
+      branchTags: [
+        { name: "feature/a-fairly-long-branch-name", hash: "c2" },
+        { name: "feature/another-long-branch-name", hash: "c3" },
+      ],
+    };
+    const container = document.createElement("div");
+    renderRepoDetail(container, { ...baseData, graph: close }, {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c) => c,
+    });
+    const rects = Array.from(container.querySelectorAll(".cd-branch-tag-box")).map((b) => ({
+      x: Number(b.getAttribute("x")),
+      y: Number(b.getAttribute("y")),
+      w: Number(b.getAttribute("width")),
+      h: Number(b.getAttribute("height")),
+    }));
+    expect(rects).toHaveLength(2);
+    const [a, b] = rects;
+    const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    expect(overlap).toBe(false);
+  });
+
   it("stacks several tags on the same commit instead of overlapping them", () => {
     const container = render([
       { name: "Josiah", hash: "c2" },
