@@ -2244,6 +2244,37 @@ describe("date-range filter", () => {
 
       expect(popup.hidden).toBe(true);
     });
+
+    // The plugin re-renders into the same container on every poll and view switch, so the popup
+    // that is on screen is not the one the first render created.
+    it("clicking outside still closes the popup after the view has re-rendered", () => {
+      const container = document.createElement("div");
+      const input = { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] };
+      renderRepoDetail(container, input, basicCallbacks);
+      renderRepoDetail(container, input, basicCallbacks);
+      const capsule = container.querySelector(".cd-capsule") as SVGElement;
+      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
+      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
+      expect(popup.hidden).toBe(false);
+
+      container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+
+      expect(popup.hidden).toBe(true);
+    });
+
+    it("Escape still closes the popup after the view has re-rendered", () => {
+      const container = document.createElement("div");
+      const input = { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] };
+      renderRepoDetail(container, input, basicCallbacks);
+      renderRepoDetail(container, input, basicCallbacks);
+      const capsule = container.querySelector(".cd-capsule") as SVGElement;
+      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
+      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
+
+      container.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+      expect(popup.hidden).toBe(true);
+    });
   });
 
   describe("graph edge padding", () => {
