@@ -752,6 +752,30 @@ export function renderRepoDetail(
       }
     }
 
+    // A lane with NO visible dot at all (zoomed into a stretch of time where this lane happens to
+    // have no commits, but has them both before and after) got no edge whatsoever above — every
+    // pass so far starts from byLane, which only has entries for lanes with at least one visible
+    // node. If a real commit on this lane sits off-screen to the left and the very next one sits
+    // off-screen to the right, with the whole visible window falling in the gap between them, the
+    // connecting line should still cross the screen (same "a line shouldn't vanish just because
+    // you panned past its endpoints" principle as the off-screen stubs above) — find that single
+    // bracketing pair and draw it directly, bypassing byLane entirely.
+    for (const lane of data.graph.lanes) {
+      const laneItems = byLane.get(lane.index);
+      if (laneItems && laneItems.length > 0) continue; // already handled above
+      const laneCommits = layout.commits.filter((c) => c.lane === lane.index); // x-ascending
+      for (let i = 0; i < laneCommits.length - 1; i++) {
+        const aPx = screenXFromLayoutX(laneCommits[i].x);
+        const bPx = screenXFromLayoutX(laneCommits[i + 1].x);
+        if (aPx <= 0 && bPx >= containerWidth) {
+          const a = resolveAnyPoint(laneCommits[i].hash);
+          const b = resolveAnyPoint(laneCommits[i + 1].hash);
+          if (a && b) drawEdge(a, b, `cd-edge cd-lane-${lane.index}`);
+          break; // only one gap can bracket the whole visible window
+        }
+      }
+    }
+
     // A branch-off/merge-back connector is only ever a smooth curve when BOTH ends are genuinely
     // on-screen real points — that's the only case where the eye can actually follow an S-shaped
     // lane change from one visible dot to another. When the far end is off-screen, no curve shape
