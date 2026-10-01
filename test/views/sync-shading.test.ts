@@ -150,6 +150,57 @@ describe("sync shading", () => {
     expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↓174 pull (16 new)");
   });
 
+  describe("a behind band split by what you already have", () => {
+    const compareGraph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        { hash: "c1", message: "one", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false, side: "shared" },
+        { hash: "c2", message: "two", authorDate: "2026-01-10T00:00:00Z", lane: 0, x: 1, isMerge: false, side: "shared" },
+        { hash: "c3", message: "three", authorDate: "2026-01-20T00:00:00Z", lane: 0, x: 2, isMerge: false, side: "github" },
+        { hash: "c4", message: "four", authorDate: "2026-01-30T00:00:00Z", lane: 0, x: 3, isMerge: false, side: "github" },
+      ],
+    };
+    const behind = { name: "main", state: "behind" as const, ahead: 0, behind: 275, behindNew: 114, originHash: "c4", baseHash: "c1" };
+
+    it("shades the stretch you already have darker and labels it", () => {
+      const container = render([behind], compareGraph);
+      expect(container.querySelectorAll("rect.cd-sync-held")).toHaveLength(1);
+      // The words are always in the tooltip; they are printed on the band only when they fit.
+      expect(container.querySelector("rect.cd-sync-held title")?.textContent).toBe(
+        "161 already on your other branches"
+      );
+    });
+
+    it("labels the orange part with just the commits that are new to you", () => {
+      const container = render([behind], compareGraph);
+      const labels = Array.from(container.querySelectorAll(".cd-sync-label")).map((l) => l.textContent);
+      expect(labels).toContain("↓ 114 NEW TO YOUR MACHINE");
+      expect(labels.some((t) => t?.includes("275"))).toBe(false);
+    });
+
+    it("puts the darker stretch to the left of the orange band, touching it", () => {
+      const container = render([behind], compareGraph);
+      const held = container.querySelector("rect.cd-sync-held") as SVGRectElement;
+      const orange = container.querySelector("rect.cd-sync-zone.cd-sync-behind") as SVGRectElement;
+      expect(Number(held.getAttribute("x")) + Number(held.getAttribute("width"))).toBeCloseTo(
+        Number(orange.getAttribute("x")),
+        0
+      );
+    });
+
+    it("draws no darker stretch when no GitHub-only commit is on screen", () => {
+      const noSides: CommitGraph = {
+        ...compareGraph,
+        commits: compareGraph.commits.map(({ side: _side, ...c }) => c),
+      };
+      const container = render([behind], noSides);
+      expect(container.querySelectorAll("rect.cd-sync-held")).toHaveLength(0);
+      expect(container.querySelector(".cd-sync-label")?.textContent).toBe(
+        "↓ 275 BEHIND ORIGIN · 114 NEW TO YOUR MACHINE"
+      );
+    });
+  });
+
   it("says so when everything to pull is already on another local branch", () => {
     const container = render([
       { name: "main", state: "behind", ahead: 0, behind: 3, behindNew: 0, originHash: "c2", baseHash: "c2" },

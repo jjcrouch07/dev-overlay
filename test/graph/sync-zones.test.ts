@@ -87,6 +87,19 @@ describe("computeSyncZones", () => {
       expect(zones[0].anchorHash).toBe("m2");
     });
 
+    it("remembers the merge-base so the stretch before the first new commit can be shaded too", () => {
+      const zones = computeSyncZones(compareGraph, [sync("main", "behind", "m1", 0, 2)]);
+      expect(zones[0].baseAnchorHash).toBe("m1");
+    });
+
+    it("has no separate base anchor when the band was not moved", () => {
+      const noSides: CommitGraph = {
+        ...compareGraph,
+        commits: compareGraph.commits.map(({ side: _side, ...c }) => c),
+      };
+      expect(computeSyncZones(noSides, [sync("main", "behind", "m1", 0, 2)])[0].baseAnchorHash).toBeUndefined();
+    });
+
     it("keeps the merge-base anchor when no GitHub-only commit is drawn on the lane", () => {
       const noSides: CommitGraph = {
         ...compareGraph,

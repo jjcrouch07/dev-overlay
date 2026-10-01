@@ -118,6 +118,9 @@ function syncZoneLabel(zone: SyncZone): string {
   if (zone.state === "behind") {
     const fresh = zone.behindNew ?? zone.behind;
     if (fresh === zone.behind) return `↓ ${zone.behind} ONLY ON GITHUB`;
+    // Split band: the part you already have is shaded and labelled on its own, so this band
+    // speaks only for what is new.
+    if (zone.baseAnchorHash && fresh > 0) return `↓ ${fresh} NEW TO YOUR MACHINE`;
     return fresh === 0
       ? `↓ ${zone.behind} BEHIND ORIGIN · ALL ON YOUR OTHER BRANCHES`
       : `↓ ${zone.behind} BEHIND ORIGIN · ${fresh} NEW TO YOUR MACHINE`;
@@ -913,6 +916,36 @@ export function renderRepoDetail(
         const zoneX = Math.max(screenXFromLayoutX(anchor.x) + NODE_RADIUS + 4, minX);
         if (zoneX >= maxX) continue;
         const bandTop = screenYFromLaneY(laneY(zone.laneIndex)) - bandHeight / 2;
+
+        // Commits GitHub has that this machine already has under another branch: a darker,
+        // neutral stretch from the merge-base up to where the new commits begin.
+        const heldCount = zone.state === "behind" && zone.behindNew !== undefined ? zone.behind - zone.behindNew : 0;
+        const baseAnchor = zone.baseAnchorHash ? laidOutByHash.get(zone.baseAnchorHash) : undefined;
+        if (baseAnchor && heldCount > 0) {
+          const heldX = Math.max(screenXFromLayoutX(baseAnchor.x) + NODE_RADIUS + 4, minX);
+          if (zoneX > heldX) {
+            const heldRect = document.createElementNS(SVG_NS, "rect");
+            heldRect.setAttribute("class", "cd-sync-held");
+            heldRect.setAttribute("x", String(heldX));
+            heldRect.setAttribute("y", String(bandTop));
+            heldRect.setAttribute("width", String(zoneX - heldX));
+            heldRect.setAttribute("height", String(bandHeight));
+            const heldText = `${heldCount} ALREADY ON YOUR OTHER BRANCHES`;
+            const heldTitle = document.createElementNS(SVG_NS, "title");
+            heldTitle.textContent = heldText.toLowerCase();
+            heldRect.appendChild(heldTitle);
+            svg.appendChild(heldRect);
+            // Only print the words when they fit; the tooltip carries them otherwise.
+            if (heldX + 8 + heldText.length * SYNC_LABEL_CHAR_PX <= zoneX) {
+              const heldLabel = document.createElementNS(SVG_NS, "text");
+              heldLabel.setAttribute("class", "cd-sync-label cd-sync-held-label");
+              heldLabel.setAttribute("x", String(heldX + 8));
+              heldLabel.setAttribute("y", String(bandTop + Math.min(13, bandHeight / 2)));
+              heldLabel.textContent = heldText;
+              svg.appendChild(heldLabel);
+            }
+          }
+        }
 
         const rect = document.createElementNS(SVG_NS, "rect");
         rect.setAttribute("class", `cd-sync-zone cd-sync-${zone.state}`);
