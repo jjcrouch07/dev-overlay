@@ -1,0 +1,88 @@
+// test/graph/graph-view.test.ts
+import { describe, it, expect } from "vitest";
+import { buildGraphForView, hasRemoteTrunk } from "../../src/graph/graph-view";
+import type { CommitInfo, BranchTip } from "../../src/types";
+
+function commit(hash: string, parents: string[], authorDate: string): CommitInfo {
+  return { hash, parents, refs: [], message: hash, authorDate };
+}
+
+// main: c1 - c2, then diverges. Local has l1,l2; GitHub has g1,g2.
+const commits: CommitInfo[] = [
+  commit("c1", [], "2026-01-01T00:00:00Z"),
+  commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+  commit("l1", ["c2"], "2026-01-03T00:00:00Z"),
+  commit("g1", ["c2"], "2026-01-04T00:00:00Z"),
+  commit("l2", ["l1"], "2026-01-05T00:00:00Z"),
+  commit("g2", ["g1"], "2026-01-06T00:00:00Z"),
+  commit("f1", ["c2"], "2026-01-03T12:00:00Z"), // local-only branch "feat"
+  commit("r1", ["c2"], "2026-01-04T12:00:00Z"), // branch that exists only on GitHub
+];
+const localTips: BranchTip[] = [
+  { name: "main", tipHash: "l2" },
+  { name: "feat", tipHash: "f1" },
+];
+const remoteTips: BranchTip[] = [
+  { name: "main", tipHash: "g2" },
+  { name: "gh-branch", tipHash: "r1" },
+];
+const localReach = new Set(["c1", "c2", "l1", "l2", "f1"]);
+const remoteReach = new Set(["c1", "c2", "g1", "g2", "r1"]);
+
+function laneHashes(graph: ReturnType<typeof buildGraphForView>, lane: number): string[] {
+  return graph.commits.filter((c) => c.lane === lane).map((c) => c.hash);
+}
+function sideOf(graph: ReturnType<typeof buildGraphForView>, hash: string) {
+  return graph.commits.find((c) => c.hash === hash)?.side;
+}
+
+describe("buildGraphForView", () => {
+  const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
+
+  it("my machine shows only what local branches reach, with no side tags", () => {
+    const graph = buildGraphForView({ ...base, view: "mine" });
+    expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "l1", "l2"]);
+    expect(graph.lanes.map((l) => l.branchName)).toEqual(["main", "feat"]);
+    expect(sideOf(graph, "l1")).toBeUndefined();
+  });
+
+  it("GitHub shows only what origin's branches reach", () => {
+    const graph = buildGraphForView({ ...base, view: "gh" });
+    expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "g1", "g2"]);
+    expect(graph.lanes.map((l) => l.branchName)).toEqual(["main", "gh-branch"]);
+  });
+
+  it("compare puts both sides' commits on the same lane, in date order", () => {
+    const graph = buildGraphForView({ ...base, view: "compare" });
+    expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "l1", "g1", "l2", "g2"]);
+  });
+
+  it("compare includes branches that exist on only one side", () => {
+    const graph = buildGraphForView({ ...base, view: "compare" });
+    expect(graph.lanes.map((l) => l.branchName).sort()).toEqual(["feat", "gh-branch", "main"]);
+  });
+
+  it("compare tags each commit as shared, local or github", () => {
+    const graph = buildGraphForView({ ...base, view: "compare" });
+    expect(sideOf(graph, "c2")).toBe("shared");
+    expect(sideOf(graph, "l1")).toBe("local");
+    expect(sideOf(graph, "g1")).toBe("github");
+    expect(sideOf(graph, "f1")).toBe("local");
+    expect(sideOf(graph, "r1")).toBe("github");
+  });
+
+  it("falls back to my machine when origin has no copy of the trunk", () => {
+    const graph = buildGraphForView({ ...base, remoteTips: [], view: "gh" });
+    expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "l1", "l2"]);
+    const compare = buildGraphForView({ ...base, remoteTips: [], view: "compare" });
+    expect(laneHashes(compare, 0)).toEqual(["c1", "c2", "l1", "l2"]);
+  });
+});
+
+describe("hasRemoteTrunk", () => {
+  it("is true only when origin has the trunk branch", () => {
+    expect(hasRemoteTrunk(remoteTips, "main")).toBe(true);
+    expect(hasRemoteTrunk(remoteTips, "master")).toBe(false);
+    expect(hasRemoteTrunk([], "main")).toBe(false);
+  });
+});

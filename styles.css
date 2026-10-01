@@ -236,9 +236,38 @@
   padding: 2px 8px;
   line-height: 1.4;
 }
+/* Which graph to show: My machine / GitHub / Compare. Pinned to the far end of the zoom row. */
+.cd-view-switch {
+  display: flex;
+  margin-left: auto;
+}
+.cd-view-switch button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+.cd-view-switch button:first-child { border-radius: var(--radius-s) 0 0 var(--radius-s); margin-left: 0; }
+.cd-view-switch button:last-child { border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+.cd-view-switch button[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
 .cd-graph-svg {
   display: block;
 }
+/* Compare view: GitHub-only commits are hollow and dashed (not here yet); local-only commits
+   carry a blue ring (not on GitHub yet). Lane color is kept either way. */
+.cd-graph-svg .cd-node.cd-side-github {
+  fill-opacity: 0;
+  stroke-width: 2;
+  stroke-dasharray: 3 3;
+}
+.cd-graph-svg .cd-node.cd-lane-0.cd-side-github { stroke: var(--interactive-accent); }
+.cd-graph-svg .cd-node.cd-side-local {
+  stroke: var(--color-blue);
+  stroke-width: 3;
+}
+.cd-graph-svg .cd-capsule.cd-side-github { stroke-dasharray: 4 3; fill-opacity: 0.4; }
+.cd-graph-svg .cd-capsule.cd-side-local { stroke: var(--color-blue); stroke-width: 3; }
 .cd-graph-filter {
   display: flex;
   flex-direction: column;

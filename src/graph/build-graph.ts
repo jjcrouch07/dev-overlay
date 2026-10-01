@@ -7,7 +7,7 @@ export function buildCommitGraph(
 ): CommitGraph {
   const byHash = new Map(commits.map((c) => [c.hash, c]));
 
-  function firstParentSpine(tipHash: string, stopAt: Set<string>): string[] {
+  function walkFirstParents(tipHash: string, stopAt: Set<string>): string[] {
     const spine: string[] = [];
     let cursor: string | undefined = tipHash;
     while (cursor && !stopAt.has(cursor)) {
@@ -17,12 +17,24 @@ export function buildCommitGraph(
     return spine; // tip-first order
   }
 
+  // A lane normally has one tip. When a branch has moved apart from its origin counterpart it
+  // has two, and the lane is the union of both first-parent chains, newest first.
+  function firstParentSpine(tipHashes: string[], stopAt: Set<string>): string[] {
+    const walks = tipHashes.map((tip) => walkFirstParents(tip, stopAt));
+    if (walks.length === 1) return walks[0];
+    const union = [...new Set(walks.flat())];
+    const dateOf = (hash: string) => byHash.get(hash)?.authorDate ?? "";
+    return union.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
+  }
+
+  const tipHashesOf = (tip: BranchTip) => [tip.tipHash, ...(tip.extraTipHashes ?? [])];
+
   const trunkTip = branchTips.find((b) => b.name === trunkName);
   if (!trunkTip) {
     throw new Error(`trunk branch "${trunkName}" not found among branch tips`);
   }
 
-  const trunkSpine = firstParentSpine(trunkTip.tipHash, new Set()).reverse(); // oldest -> newest
+  const trunkSpine = firstParentSpine(tipHashesOf(trunkTip), new Set()).reverse(); // oldest -> newest
   const claimed = new Map<string, number>();
   trunkSpine.forEach((hash) => claimed.set(hash, 0));
 
@@ -42,7 +54,7 @@ export function buildCommitGraph(
   otherBranches.forEach((branch, i) => {
     const laneIndex = i + 1;
     const stopAt = new Set(claimed.keys());
-    const spineTipFirst = firstParentSpine(branch.tipHash, stopAt);
+    const spineTipFirst = firstParentSpine(tipHashesOf(branch), stopAt);
     const spine = [...spineTipFirst].reverse(); // oldest -> newest, excludes branch point
 
     const lastOwnHash = spineTipFirst[spineTipFirst.length - 1];
@@ -51,8 +63,9 @@ export function buildCommitGraph(
     spine.forEach((hash) => claimed.set(hash, laneIndex));
     laneCommits.set(laneIndex, spine);
 
+    const branchTipHashes = tipHashesOf(branch);
     const mergeCommit = trunkSpine.find((hash) =>
-      byHash.get(hash)?.parents.includes(branch.tipHash)
+      byHash.get(hash)?.parents.some((parent) => branchTipHashes.includes(parent))
     );
 
     lanes.push({

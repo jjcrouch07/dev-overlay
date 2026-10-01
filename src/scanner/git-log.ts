@@ -76,6 +76,49 @@ export async function getBranchTips(worktreePath: string): Promise<BranchTip[]> 
     });
 }
 
+/**
+ * Tips of origin's branches as of the last fetch, named without the "origin/" prefix. Empty when
+ * there is no origin. origin/HEAD is a pointer to another branch, not a branch, so it is skipped.
+ */
+export async function getRemoteBranchTips(worktreePath: string): Promise<BranchTip[]> {
+  const prefix = "refs/remotes/origin/";
+  const stdout = await gitOutput(worktreePath, [
+    "for-each-ref",
+    "--format=%(objectname) %(refname)",
+    "refs/remotes/origin",
+  ]);
+  if (!stdout) return [];
+  const tips: BranchTip[] = [];
+  for (const line of stdout.split("\n")) {
+    const [tipHash, refname] = line.split(" ");
+    if (!tipHash || !refname?.startsWith(prefix)) continue;
+    const name = refname.slice(prefix.length);
+    if (name === "HEAD") continue;
+    tips.push({ name, tipHash });
+  }
+  return tips;
+}
+
+// A big repo's full hash list is several MB, well past execFile's 1MB default.
+const REACHABLE_MAX_BUFFER = 64 * 1024 * 1024;
+
+/** Every commit reachable from the given tips (the tips included). */
+export async function getReachableHashes(
+  worktreePath: string,
+  tipHashes: string[]
+): Promise<Set<string>> {
+  if (tipHashes.length === 0) return new Set();
+  try {
+    const { stdout } = await execFileAsync("git", ["rev-list", ...tipHashes], {
+      cwd: worktreePath,
+      maxBuffer: REACHABLE_MAX_BUFFER,
+    });
+    return new Set(stdout.split("\n").filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
 export function pickTrunkBranch(branchTips: BranchTip[]): string {
   const names = branchTips.map((b) => b.name);
   if (names.includes("main")) return "main";

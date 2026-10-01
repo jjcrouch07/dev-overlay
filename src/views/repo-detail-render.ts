@@ -12,9 +12,10 @@ import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } f
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { computeSyncZones, type SyncZone } from "../graph/sync-zones";
 import type { BranchSync } from "../scanner/git-log";
+import type { GraphView } from "../graph/graph-view";
 import { renderGraphFilter } from "./graph-filter";
 import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../format";
-import type { CommitGraph, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
+import type { CommitGraph, CommitSide, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 
 type CiStatus = GithubStatusMap[string]["ciStatus"];
@@ -42,6 +43,10 @@ export interface RepoDetailData {
   githubSyncStatus?: GithubSyncStatus;
   /** Per-branch comparison with origin; omit to draw no sync shading. */
   branchSync?: BranchSync[];
+  /** Which copy of the history the graph was built from. Defaults to "mine". */
+  graphView?: GraphView;
+  /** True when GitHub has a copy of the trunk, so choosing between views means something. */
+  canSwitchGraphView?: boolean;
   /**
    * One-shot instruction: scroll to and flash this commit hash on this
    * render. Set by the caller right after a worktree-switch click, which
@@ -73,6 +78,8 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     selectedWorktreePath: data.selectedWorktreePath,
     githubStatus: data.githubStatus,
     branchSync: data.branchSync,
+    graphView: data.graphView,
+    canSwitchGraphView: data.canSwitchGraphView,
     // Only the state, not the timestamp — a sync attempt that lands on the
     // same state (e.g. still "synced") must not force a re-render just
     // because time passed, or the diff guard above stops protecting
@@ -86,6 +93,7 @@ export interface RepoDetailCallbacks {
   loadFileContent: (node: FileTreeNode) => Promise<{ isBinary: boolean; content: string }>;
   highlight: (code: string, fileName: string) => string;
   onSelectWorktree?: (path: string) => void;
+  onSelectGraphView?: (view: GraphView) => void;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -331,7 +339,38 @@ export function renderRepoDetail(
   zoomInButton.textContent = "+";
   zoomInButton.type = "button";
   zoomBar.append(zoomOutButton, zoomResetButton, zoomInButton);
+
+  // Which copy of the history to draw. Only offered when GitHub has a copy of the trunk;
+  // otherwise there is nothing to switch to.
+  const graphView: GraphView = data.graphView ?? "mine";
+  if (data.canSwitchGraphView) {
+    const viewSwitch = document.createElement("div");
+    viewSwitch.className = "cd-view-switch";
+    viewSwitch.setAttribute("role", "group");
+    viewSwitch.setAttribute("aria-label", "Which graph to show");
+    const choices: [GraphView, string][] = [
+      ["mine", "My machine"],
+      ["gh", "GitHub"],
+      ["compare", "Compare"],
+    ];
+    for (const [view, label] of choices) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `cd-view-${view === "gh" ? "gh" : view}`;
+      button.textContent = label;
+      button.setAttribute("aria-pressed", String(view === graphView));
+      button.addEventListener("click", () => callbacks.onSelectGraphView?.(view));
+      viewSwitch.appendChild(button);
+    }
+    zoomBar.appendChild(viewSwitch);
+  }
   graphContainer.appendChild(zoomBar);
+
+  // Hollow / ringed styling only means something when both copies are drawn together.
+  function sideClassFor(side: CommitSide | undefined): string {
+    if (graphView !== "compare") return "";
+    return side === "github" ? " cd-side-github" : side === "local" ? " cd-side-local" : "";
+  }
 
   // Shown only when the current visible window holds zero commits/capsules but the active
   // filter still has commits elsewhere — lets the user jump straight to the nearest one instead
@@ -1216,9 +1255,10 @@ export function renderRepoDetail(
 
     for (const commit of visibleCommitNodes) {
       const isWorktreeTip = worktreeTipsByHash.has(commit.hash);
-      const nodeClass = commit.isMerge
-        ? `cd-node cd-node-merge cd-lane-${commit.lane}`
-        : `cd-node cd-lane-${commit.lane}`;
+      const nodeClass =
+        (commit.isMerge
+          ? `cd-node cd-node-merge cd-lane-${commit.lane}`
+          : `cd-node cd-lane-${commit.lane}`) + sideClassFor(commit.side);
 
       let nodeEl: SVGElement;
       if (isWorktreeTip) {
@@ -1296,7 +1336,11 @@ export function renderRepoDetail(
 
     for (const capsule of visibleCapsules) {
       const circle = document.createElementNS(SVG_NS, "circle");
-      circle.setAttribute("class", `cd-capsule cd-lane-${laneOf(capsule)}`);
+      // A capsule groups several commits; it only reads as GitHub-only / local-only when every
+      // commit inside it is, otherwise it is left plain rather than claiming a mixed group.
+      const capsuleSides = new Set(capsule.hashes.map((h) => graphCommitsByHash.get(h)?.side));
+      const capsuleSide = capsuleSides.size === 1 ? [...capsuleSides][0] : undefined;
+      circle.setAttribute("class", `cd-capsule cd-lane-${laneOf(capsule)}${sideClassFor(capsuleSide)}`);
       circle.setAttribute("cx", String(capsule.centerX));
       circle.setAttribute("cy", String(capsule.y));
       circle.setAttribute("r", String(BUBBLE_RADIUS));
