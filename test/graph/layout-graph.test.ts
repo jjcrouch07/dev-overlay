@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { layoutTimeline, laneY, PX_PER_MINUTE_BASE } from "../../src/graph/layout-graph";
+import {
+  layoutTimeline,
+  laneY,
+  PX_PER_MINUTE_BASE,
+  LANE_HEIGHT,
+  LABEL_HEIGHT,
+  BUBBLE_RADIUS_PX,
+} from "../../src/graph/layout-graph";
 import type { CommitGraph } from "../../src/types";
 
 function graphWith(commits: { hash: string; authorDate: string; lane: number }[]): CommitGraph {
@@ -71,5 +78,14 @@ describe("layoutTimeline", () => {
     const layout = layoutTimeline(graph);
     expect(layout.epochStartMs).toBe(layout.epochEndMs);
     expect(layout.commits[0].x).toBe(0);
+  });
+
+  it("leaves enough room between adjacent lanes for a full node label, not just the bare node", () => {
+    // A busy multi-branch repo had adjacent lanes close enough that one node's message/date
+    // label visually crowded (and sometimes overlapped) the next lane's own node — LANE_HEIGHT
+    // must clear LABEL_HEIGHT plus the node's own radius on both sides, with some margin to spare.
+    const gap = Math.abs(laneY(2) - laneY(0));
+    expect(gap).toBe(LANE_HEIGHT);
+    expect(gap).toBeGreaterThanOrEqual(LABEL_HEIGHT + BUBBLE_RADIUS_PX * 2 + 20);
   });
 });
