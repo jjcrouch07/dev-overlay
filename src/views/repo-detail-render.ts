@@ -2,12 +2,16 @@ import {
   layoutTimeline,
   VIEWBOX_MARGIN,
   LABEL_HEIGHT,
+  LANE_HEIGHT,
+  laneY,
   BUBBLE_RADIUS_PX,
   PX_PER_MINUTE_BASE,
   type LaidOutCommit,
 } from "../graph/layout-graph";
 import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
+import { computeSyncZones, type SyncZone } from "../graph/sync-zones";
+import type { BranchSync } from "../scanner/git-log";
 import { renderGraphFilter } from "./graph-filter";
 import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
@@ -36,6 +40,8 @@ export interface RepoDetailData {
   selectedWorktreePath?: string;
   githubStatus?: GithubStatusMap;
   githubSyncStatus?: GithubSyncStatus;
+  /** Per-branch comparison with origin; omit to draw no sync shading. */
+  branchSync?: BranchSync[];
   /**
    * One-shot instruction: scroll to and flash this commit hash on this
    * render. Set by the caller right after a worktree-switch click, which
@@ -66,6 +72,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     worktrees: data.worktrees,
     selectedWorktreePath: data.selectedWorktreePath,
     githubStatus: data.githubStatus,
+    branchSync: data.branchSync,
     // Only the state, not the timestamp — a sync attempt that lands on the
     // same state (e.g. still "synced") must not force a re-render just
     // because time passed, or the diff guard above stops protecting
@@ -82,6 +89,21 @@ export interface RepoDetailCallbacks {
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+// In-band wording says whose commits sit past the boundary; the chip says what to do about it.
+function syncZoneLabel(zone: SyncZone): string {
+  if (zone.state === "ahead") return `↑ ${zone.ahead} ONLY ON YOUR MACHINE`;
+  if (zone.state === "behind") return `↓ ${zone.behind} ONLY ON GITHUB`;
+  if (zone.state === "diverged") return `↑${zone.ahead} YOURS · ↓${zone.behind} GITHUB’S`;
+  return "NOT ON GITHUB";
+}
+
+function syncZoneChip(zone: SyncZone): string {
+  if (zone.state === "ahead") return `↑${zone.ahead} push`;
+  if (zone.state === "behind") return `↓${zone.behind} pull`;
+  if (zone.state === "diverged") return `⇅ ↑${zone.ahead} ↓${zone.behind} merge`;
+  return "publish";
+}
 
 // Sets the `hidden` attribute AND forces `display` inline. Obsidian's own theme CSS resets
 // `display` on <button> elements (for consistent icon-button layout) — ANY author rule for
@@ -257,6 +279,8 @@ export function renderRepoDetail(
     if (wt.branch) worktreeBranches.add(wt.branch);
   }
 
+  const syncZones = computeSyncZones(data.graph, data.branchSync ?? []);
+
   if (data.graph.lanes.length > 0) {
     const legend = document.createElement("div");
     legend.className = "cd-lane-legend";
@@ -269,6 +293,14 @@ export function renderRepoDetail(
       label.className = "cd-legend-label";
       label.textContent = lane.branchName;
       item.append(swatch, label);
+      const syncZone = syncZones.find((z) => z.laneIndex === lane.index);
+      if (syncZone) {
+        const chip = document.createElement("span");
+        chip.className = `cd-legend-sync cd-sync-${syncZone.state}`;
+        chip.textContent = syncZoneChip(syncZone);
+        chip.title = syncZoneLabel(syncZone).toLowerCase();
+        item.appendChild(chip);
+      }
       if (worktreeBranches.has(lane.branchName)) {
         const glyph = document.createElement("span");
         glyph.className = "cd-legend-worktree-glyph";
@@ -753,6 +785,63 @@ export function renderRepoDetail(
     rulerBg.setAttribute("width", String(maxX - minX));
     rulerBg.setAttribute("height", String(RULER_HEIGHT));
     svg.appendChild(rulerBg);
+
+    // Sync shading: for each out-of-sync lane, a band one lane tall from its sync point to the
+    // right edge, so the background changes shade where local and GitHub stop agreeing. Drawn
+    // before the gridlines, edges and nodes (SVG paints in DOM order) so everything else sits
+    // on top of it. Band height follows the vertical compression, so it stays exactly one lane
+    // tall however tightly the lanes are squeezed.
+    if (syncZones.length > 0) {
+      const defs = document.createElementNS(SVG_NS, "defs");
+      const hatch = document.createElementNS(SVG_NS, "pattern");
+      hatch.setAttribute("id", "cd-sync-hatch");
+      hatch.setAttribute("width", "7");
+      hatch.setAttribute("height", "7");
+      hatch.setAttribute("patternUnits", "userSpaceOnUse");
+      hatch.setAttribute("patternTransform", "rotate(45)");
+      const hatchLine = document.createElementNS(SVG_NS, "line");
+      hatchLine.setAttribute("class", "cd-sync-hatch-line");
+      hatchLine.setAttribute("x1", "0");
+      hatchLine.setAttribute("y1", "0");
+      hatchLine.setAttribute("x2", "0");
+      hatchLine.setAttribute("y2", "7");
+      hatch.appendChild(hatchLine);
+      defs.appendChild(hatch);
+      svg.appendChild(defs);
+
+      const laidOutByHash = new Map(layout.commits.map((c) => [c.hash, c]));
+      const bandHeight = LANE_HEIGHT * verticalScale;
+      for (const zone of syncZones) {
+        const anchor = zone.anchorHash ? laidOutByHash.get(zone.anchorHash) : undefined;
+        if (!anchor) continue;
+        const zoneX = Math.max(screenXFromLayoutX(anchor.x) + NODE_RADIUS + 4, minX);
+        if (zoneX >= maxX) continue;
+        const bandTop = screenYFromLaneY(laneY(zone.laneIndex)) - bandHeight / 2;
+
+        const rect = document.createElementNS(SVG_NS, "rect");
+        rect.setAttribute("class", `cd-sync-zone cd-sync-${zone.state}`);
+        rect.setAttribute("x", String(zoneX));
+        rect.setAttribute("y", String(bandTop));
+        rect.setAttribute("width", String(maxX - zoneX));
+        rect.setAttribute("height", String(bandHeight));
+        svg.appendChild(rect);
+
+        const boundary = document.createElementNS(SVG_NS, "line");
+        boundary.setAttribute("class", `cd-sync-boundary cd-sync-${zone.state}`);
+        boundary.setAttribute("x1", String(zoneX));
+        boundary.setAttribute("x2", String(zoneX));
+        boundary.setAttribute("y1", String(bandTop));
+        boundary.setAttribute("y2", String(bandTop + bandHeight));
+        svg.appendChild(boundary);
+
+        const zoneLabel = document.createElementNS(SVG_NS, "text");
+        zoneLabel.setAttribute("class", `cd-sync-label cd-sync-${zone.state}`);
+        zoneLabel.setAttribute("x", String(zoneX + 8));
+        zoneLabel.setAttribute("y", String(bandTop + Math.min(13, bandHeight / 2)));
+        zoneLabel.textContent = syncZoneLabel(zone);
+        svg.appendChild(zoneLabel);
+      }
+    }
 
     const ticks = computeTimelineTicks(visibleStartMs, visibleEndMs);
     for (const tick of ticks) {

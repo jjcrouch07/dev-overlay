@@ -439,6 +439,38 @@
 .cd-ruler-bg {
   fill: var(--background-secondary-alt);
 }
+
+/* Sync shading: ahead = blue (push), behind = orange (pull), diverged = red (merge), no upstream
+   = grey hatching (publish). State is also carried by text (label + legend chip), never color
+   alone. Sets --cd-sync-color per state so the zone, boundary, label and chip share one source. */
+.cd-sync-ahead { --cd-sync-color: var(--color-blue); }
+.cd-sync-behind { --cd-sync-color: var(--color-orange); }
+.cd-sync-diverged { --cd-sync-color: var(--color-red); }
+.cd-sync-noUpstream { --cd-sync-color: var(--text-faint); }
+rect.cd-sync-zone {
+  fill: color-mix(in srgb, var(--cd-sync-color) 16%, transparent);
+  pointer-events: none;
+}
+rect.cd-sync-zone.cd-sync-noUpstream { fill: url(#cd-sync-hatch); }
+.cd-sync-hatch-line { stroke: color-mix(in srgb, var(--text-faint) 55%, transparent); stroke-width: 2; }
+line.cd-sync-boundary {
+  stroke: var(--cd-sync-color);
+  stroke-width: 2;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+text.cd-sync-label {
+  fill: var(--cd-sync-color);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+}
+.cd-legend-sync {
+  color: var(--cd-sync-color);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+}
 .cd-grid-line {
   stroke: var(--background-modifier-border);
   stroke-width: 1;

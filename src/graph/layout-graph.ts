@@ -4,7 +4,7 @@ export const PX_PER_MINUTE_BASE = 1;
 export const BUBBLE_RADIUS_PX = 14;
 
 const BASELINE_Y = 110;
-const LANE_HEIGHT = 70;
+export const LANE_HEIGHT = 70;
 export const VIEWBOX_MARGIN = 30;
 // Room for the message + meta text below each node — a long message now wraps onto a second
 // line instead of just truncating, so the worst case (two message lines + the meta line) needs

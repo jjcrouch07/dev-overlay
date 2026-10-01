@@ -149,6 +149,62 @@ export async function getGithubRemote(
   return { owner: match[1], repo: match[2] };
 }
 
+export type BranchSyncState = "sync" | "ahead" | "behind" | "diverged" | "noUpstream";
+
+export interface BranchSync {
+  name: string;
+  state: BranchSyncState;
+  /** Commits on the local branch that origin lacks. */
+  ahead: number;
+  /** Commits on origin/<branch> that the local branch lacks (as of the last fetch). */
+  behind: number;
+  originHash: string | null;
+  /** The last commit both sides share (merge-base); where the sync shading changes. */
+  baseHash: string | null;
+}
+
+async function gitOutput(worktreePath: string, args: string[]): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", args, { cwd: worktreePath });
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How each local branch compares with its `origin/<branch>` ref. "Behind" only
+ * reflects the last fetch — origin refs are a local cache.
+ */
+export async function getBranchSync(
+  worktreePath: string,
+  branchTips: BranchTip[]
+): Promise<BranchSync[]> {
+  return Promise.all(
+    branchTips.map(async ({ name, tipHash }): Promise<BranchSync> => {
+      const originHash = await getOriginTipHash(worktreePath, name);
+      if (!originHash) {
+        return { name, state: "noUpstream", ahead: 0, behind: 0, originHash: null, baseHash: null };
+      }
+      const [counts, baseHash] = await Promise.all([
+        gitOutput(worktreePath, [
+          "rev-list",
+          "--left-right",
+          "--count",
+          `${tipHash}...${originHash}`,
+        ]),
+        gitOutput(worktreePath, ["merge-base", tipHash, originHash]),
+      ]);
+      const [aheadStr, behindStr] = (counts ?? "").split(/\s+/);
+      const ahead = parseInt(aheadStr, 10) || 0;
+      const behind = parseInt(behindStr, 10) || 0;
+      const state: BranchSyncState =
+        ahead > 0 && behind > 0 ? "diverged" : ahead > 0 ? "ahead" : behind > 0 ? "behind" : "sync";
+      return { name, state, ahead, behind, originHash, baseHash: baseHash || null };
+    })
+  );
+}
+
 /** Number of commits reachable from `to` but not from `from`. */
 export async function getAheadCount(
   worktreePath: string,
