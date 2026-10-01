@@ -57,9 +57,9 @@ function compareTags(localTips: BranchTip[], remoteTips: BranchTip[]): BranchTag
   return tags;
 }
 
-const BRANCH_COLOR_COUNT = 6;
+const BRANCH_COLOR_COUNT = 7;
 
-/** Slot 1..6 per non-trunk branch name, by alphabetical position among every local and GitHub branch. */
+/** Slot 1..7 per non-trunk branch name, by alphabetical position among every local and GitHub branch. */
 function branchColorSlots(localTips: BranchTip[], remoteTips: BranchTip[], trunkName: string): Map<string, number> {
   const names = [...new Set([...localTips, ...remoteTips].map((tip) => tip.name))]
     .filter((name) => name !== trunkName)
