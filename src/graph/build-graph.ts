@@ -2,33 +2,43 @@ import type { CommitInfo, BranchTip, CommitGraph, GraphLane, GraphCommit } from 
 
 /**
  * Old lane index -> new lane index. Rows alternate above/below the trunk (odd = above, even =
- * below, further out as the number grows), so the order wanted top to bottom is
- * [block above] trunk [block below], and the numbers are handed out from the trunk outward.
+ * below, further out as the number grows), so numbers are handed out from the trunk outward.
+ *
+ * Branches are ranked by when they landed on the trunk, then by when they started. The two halves
+ * mirror each other around the trunk: the earliest landings are on the outside and the latest
+ * nearest the trunk, so a farther branch's connector crosses the nearer branch's row before that
+ * branch begins rather than cutting through it. Branches that landed in the same commit stay
+ * together, and branches that never landed come last (nearest the trunk).
  */
-function displayLaneOrder(lanes: GraphLane[], byHash: Map<string, CommitInfo>): Map<number, number> {
-  const dateOf = (hash: string | null) => (hash ? (byHash.get(hash)?.authorDate ?? "") : "");
+function displayLaneOrder(
+  lanes: GraphLane[],
+  byHash: Map<string, CommitInfo>,
+  landedAt: Map<number, string | null>
+): Map<number, number> {
+  const dateOf = (hash: string | null | undefined) => (hash ? (byHash.get(hash)?.authorDate ?? "") : "");
   const keyed = lanes
     .filter((lane) => lane.index !== 0)
-    .map((lane) => ({
-      lane,
-      merged: lane.mergeCommitHash ? dateOf(lane.mergeCommitHash) : "￿", // never merged: last
-      started: dateOf(lane.branchPointHash),
-    }))
+    .map((lane) => {
+      const landed = landedAt.get(lane.index) ?? null;
+      return {
+        lane,
+        landed,
+        landedDate: landed ? dateOf(landed) : "\uffff", // never landed: last
+        started: dateOf(lane.branchPointHash),
+      };
+    })
     .sort(
       (a, b) =>
-        a.merged.localeCompare(b.merged) ||
+        a.landedDate.localeCompare(b.landedDate) ||
         a.started.localeCompare(b.started) ||
         a.lane.branchName.localeCompare(b.lane.branchName)
     );
 
   const n = keyed.length;
-  // Split between the two blocks near the middle, but never between two branches that merged into
+  // Split between the two halves near the middle, but never between two branches that landed in
   // the same commit.
   const splitsAGroup = (at: number) =>
-    at > 0 &&
-    at < n &&
-    keyed[at - 1].lane.mergeCommitHash !== null &&
-    keyed[at - 1].lane.mergeCommitHash === keyed[at].lane.mergeCommitHash;
+    at > 0 && at < n && keyed[at - 1].landed !== null && keyed[at - 1].landed === keyed[at].landed;
   const middle = Math.ceil(n / 2);
   let above = middle;
   for (let step = 0; step <= n; step++) {
@@ -44,9 +54,12 @@ function displayLaneOrder(lanes: GraphLane[], byHash: Map<string, CommitInfo>): 
     }
   }
 
+  const below = n - above;
   const remap = new Map<number, number>();
   keyed.forEach((entry, i) => {
-    remap.set(entry.lane.index, i < above ? 2 * (above - i) - 1 : 2 * (i - above + 1));
+    // Above: the last of the ranked list is nearest the trunk (index 1). Below: mirrored, so the
+    // first of the lower half is the outermost row and the last is nearest (index 2).
+    remap.set(entry.lane.index, i < above ? 2 * (above - i) - 1 : 2 * (below - (i - above)));
   });
   return remap;
 }
@@ -109,6 +122,7 @@ export function buildCommitGraph(
     { index: 0, branchName: trunkName, merged: true, branchPointHash: null, mergeCommitHash: null },
   ];
   const laneCommits = new Map<number, string[]>([[0, trunkSpine]]);
+  const landedAt = new Map<number, string | null>(); // lane index -> commit it merged into the trunk at
 
   const otherBranches = branchTips
     .filter((b) => b.name !== trunkName)
@@ -140,6 +154,7 @@ export function buildCommitGraph(
       .map((tip) => trunkContaining.get(tip))
       .find((containing, i) => containing !== undefined && containing !== branchTipHashes[i]);
     const mergeCommit = directMerge ?? indirectMerge;
+    landedAt.set(laneIndex, mergeCommit ?? null);
 
     lanes.push({
       index: laneIndex,
@@ -154,7 +169,7 @@ export function buildCommitGraph(
   // for deciding which branch owns a shared commit. The number also picks the row, so renumber
   // for reading: branches that merged into the same commit sit next to each other, blocks are in
   // the order they merged, and never-merged branches come last.
-  const remap = displayLaneOrder(lanes, byHash);
+  const remap = displayLaneOrder(lanes, byHash, landedAt);
   lanes.forEach((lane) => {
     lane.index = remap.get(lane.index) ?? lane.index;
   });
