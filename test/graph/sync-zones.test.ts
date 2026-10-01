@@ -67,6 +67,39 @@ describe("computeSyncZones", () => {
     expect(zones[0].anchorHash).toBe("m1");
   });
 
+  describe("behind band starts where the GitHub-only commits start", () => {
+    const side = (hash: string, lane: number, x: number, s: "shared" | "local" | "github") => ({
+      ...commit(hash, lane, x),
+      side: s,
+    });
+    const compareGraph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: [
+        side("m1", 0, 1, "shared"),
+        side("m2", 0, 2, "shared"),
+        side("m3", 0, 3, "github"),
+        side("m4", 0, 4, "github"),
+      ],
+    };
+
+    it("moves the anchor to the commit just before the first GitHub-only commit", () => {
+      const zones = computeSyncZones(compareGraph, [sync("main", "behind", "m1", 0, 2)]);
+      expect(zones[0].anchorHash).toBe("m2");
+    });
+
+    it("keeps the merge-base anchor when no GitHub-only commit is drawn on the lane", () => {
+      const noSides: CommitGraph = {
+        ...compareGraph,
+        commits: compareGraph.commits.map(({ side: _side, ...c }) => c),
+      };
+      expect(computeSyncZones(noSides, [sync("main", "behind", "m1", 0, 2)])[0].anchorHash).toBe("m1");
+    });
+
+    it("does not move the anchor of an ahead lane", () => {
+      expect(computeSyncZones(compareGraph, [sync("main", "ahead", "m1", 2, 0)])[0].anchorHash).toBe("m1");
+    });
+  });
+
   it("ignores branch-sync entries that match no lane", () => {
     expect(computeSyncZones(graph, [sync("ghost", "ahead", "m1", 1, 0)])).toEqual([]);
   });

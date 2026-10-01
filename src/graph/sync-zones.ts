@@ -20,6 +20,13 @@ export interface SyncZone {
   anchorHash: string | null;
 }
 
+/** The lane commit just before its earliest GitHub-only commit, or null if none is drawn. */
+function beforeFirstGithubOnly(graph: CommitGraph, laneIndex: number): string | null {
+  const laneCommits = graph.commits.filter((c) => c.lane === laneIndex).sort((a, b) => a.x - b.x);
+  const first = laneCommits.findIndex((c) => c.side === "github");
+  return first > 0 ? laneCommits[first - 1].hash : null;
+}
+
 /**
  * Which lanes get a sync tint, and where it starts. Only out-of-sync lanes qualify, so color
  * means "needs attention". A branch that has already merged back into trunk is skipped (its
@@ -35,7 +42,11 @@ export function computeSyncZones(graph: CommitGraph, branchSync: BranchSync[]): 
     if (!sync || sync.state === "sync") continue;
 
     let anchorHash = sync.baseHash;
-    if (sync.state === "noUpstream") {
+    if (sync.state === "behind" || sync.state === "diverged") {
+      // The merge-base can sit far left of the commits GitHub actually has extra, so when those
+      // are drawn start the band just before the first of them.
+      anchorHash = beforeFirstGithubOnly(graph, lane.index) ?? anchorHash;
+    } else if (sync.state === "noUpstream") {
       // Nothing to compare against, so shade from where the branch started instead.
       const earliest = graph.commits
         .filter((c) => c.lane === lane.index)
