@@ -122,6 +122,34 @@ describe("branch tags", () => {
   });
 });
 
+describe("branch color slots", () => {
+  const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
+  const slotOf = (g: ReturnType<typeof buildGraphForView>, name: string) =>
+    g.lanes.find((l) => l.branchName === name)?.colorSlot;
+
+  it("gives a branch the same color slot in every view", () => {
+    const mine = buildGraphForView({ ...base, view: "mine" });
+    const gh = buildGraphForView({ ...base, view: "gh" });
+    const compare = buildGraphForView({ ...base, view: "compare" });
+    expect(slotOf(mine, "feat")).toBeDefined();
+    expect(slotOf(gh, "gh-branch")).toBeDefined();
+    expect(slotOf(mine, "feat")).toBe(slotOf(compare, "feat"));
+    expect(slotOf(gh, "gh-branch")).toBe(slotOf(compare, "gh-branch"));
+  });
+
+  it("keeps different branches on different colors, never using the trunk's slot 0", () => {
+    const compare = buildGraphForView({ ...base, view: "compare" });
+    const slots = compare.lanes.filter((l) => l.index !== 0).map((l) => l.colorSlot);
+    expect(new Set(slots).size).toBe(slots.length);
+    expect(slots.every((s) => s !== undefined && s >= 1 && s <= 6)).toBe(true);
+  });
+
+  it("leaves the trunk on slot 0", () => {
+    const compare = buildGraphForView({ ...base, view: "compare" });
+    expect(slotOf(compare, "main")).toBe(0);
+  });
+});
+
 describe("hasRemoteTrunk", () => {
   it("is true only when origin has the trunk branch", () => {
     expect(hasRemoteTrunk(remoteTips, "main")).toBe(true);

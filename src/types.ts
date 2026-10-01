@@ -48,6 +48,8 @@ export interface GraphLane {
   merged: boolean;
   branchPointHash: string | null;
   mergeCommitHash: string | null;
+  /** Which of the 6 branch colors to use (0 = trunk). Fixed per branch name across all views. */
+  colorSlot?: number;
 }
 
 export interface GraphCommit {
