@@ -999,7 +999,25 @@ export function renderRepoDetail(
       }
     }
 
-    const MAX_MESSAGE_CHARS = 20;
+    const MAX_MESSAGE_CHARS = 20; // per line
+    const MESSAGE_LINE_HEIGHT_PX = 14;
+
+    // Greedily wraps onto at most two lines instead of just cutting a long message down to one
+    // short truncated line — the second line still truncates with an ellipsis if there's more
+    // than fits. Hovering the dot or the label always shows the untruncated message via tooltip.
+    function wrapMessageTwoLines(message: string): [string, string] {
+      if (message.length <= MAX_MESSAGE_CHARS) return [message, ""];
+      const words = message.split(" ");
+      let line1 = "";
+      let i = 0;
+      for (; i < words.length; i++) {
+        const candidate = line1 ? `${line1} ${words[i]}` : words[i];
+        if (candidate.length > MAX_MESSAGE_CHARS && line1) break;
+        line1 = candidate;
+      }
+      const rest = words.slice(i).join(" ");
+      return [line1, truncate(rest, MAX_MESSAGE_CHARS)];
+    }
 
     // Below this screen-pixel gap, a commit's message+meta text would overlap its neighbor's —
     // the dot-merge threshold (MIN_DOT_GAP_PX, 20px) only keeps the small dots themselves from
@@ -1060,21 +1078,35 @@ export function renderRepoDetail(
       svg.appendChild(nodeEl);
 
       if (!hideLabelForHash.has(commit.hash)) {
+        const [messageLine1, messageLine2] = wrapMessageTwoLines(commit.message);
+
         const messageText = document.createElementNS(SVG_NS, "text");
         messageText.setAttribute("class", "cd-node-message");
         messageText.setAttribute("x", String(commit.px));
         messageText.setAttribute("y", String(commit.py + NODE_RADIUS + 16));
         messageText.setAttribute("text-anchor", "middle");
-        messageText.textContent = truncate(commit.message, MAX_MESSAGE_CHARS);
+        const line1Tspan = document.createElementNS(SVG_NS, "tspan");
+        line1Tspan.setAttribute("x", String(commit.px));
+        line1Tspan.textContent = messageLine1;
+        messageText.appendChild(line1Tspan);
+        if (messageLine2) {
+          const line2Tspan = document.createElementNS(SVG_NS, "tspan");
+          line2Tspan.setAttribute("x", String(commit.px));
+          line2Tspan.setAttribute("dy", String(MESSAGE_LINE_HEIGHT_PX));
+          line2Tspan.textContent = messageLine2;
+          messageText.appendChild(line2Tspan);
+        }
         messageText.addEventListener("mouseenter", (event) => showTooltip(event, commit.message));
         messageText.addEventListener("mousemove", (event) => showTooltip(event, commit.message));
         messageText.addEventListener("mouseleave", hideTooltip);
         svg.appendChild(messageText);
 
+        const metaY =
+          commit.py + NODE_RADIUS + 16 + MESSAGE_LINE_HEIGHT_PX + (messageLine2 ? MESSAGE_LINE_HEIGHT_PX : 0);
         const metaText = document.createElementNS(SVG_NS, "text");
         metaText.setAttribute("class", "cd-node-meta");
         metaText.setAttribute("x", String(commit.px));
-        metaText.setAttribute("y", String(commit.py + NODE_RADIUS + 30));
+        metaText.setAttribute("y", String(metaY));
         metaText.setAttribute("text-anchor", "middle");
         metaText.textContent = `${formatCommitDate(commit.authorDate)} · ${shortHash(commit.hash)}`;
         svg.appendChild(metaText);

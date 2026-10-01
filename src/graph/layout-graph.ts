@@ -6,7 +6,10 @@ export const BUBBLE_RADIUS_PX = 14;
 const BASELINE_Y = 110;
 const LANE_HEIGHT = 70;
 export const VIEWBOX_MARGIN = 30;
-export const LABEL_HEIGHT = 40; // room for the message + meta text below each node
+// Room for the message + meta text below each node — a long message now wraps onto a second
+// line instead of just truncating, so the worst case (two message lines + the meta line) needs
+// more room than a single-line label did.
+export const LABEL_HEIGHT = 56;
 
 export interface LaidOutCommit extends GraphCommit {
   kind: "commit";
