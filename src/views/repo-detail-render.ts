@@ -123,7 +123,15 @@ function syncZoneLabel(zone: SyncZone): string {
       : `↓ ${zone.behind} BEHIND ORIGIN · ${fresh} NEW TO YOUR MACHINE`;
   }
   if (zone.state === "diverged") return `↑${zone.ahead} YOURS · ↓${zone.behind} GITHUB’S`;
-  return "NOT ON GITHUB";
+  // noUpstream: the branch NAME is not on GitHub. Its commits may still be there (merged into
+  // main, or under another branch), so only a positive count is called missing.
+  return zone.notOnGithub ? `${zone.notOnGithub} NOT ON GITHUB AT ALL` : "NOT ON GITHUB";
+}
+
+// A branch with no remote twin whose every commit is already on GitHub needs no action, so it
+// gets a quiet chip and no shaded band.
+function isFullyOnGithub(zone: SyncZone): boolean {
+  return zone.state === "noUpstream" && zone.notOnGithub === 0;
 }
 
 function syncZoneChip(zone: SyncZone): string {
@@ -136,7 +144,14 @@ function syncZoneChip(zone: SyncZone): string {
     return fresh === zone.behind ? `↓${zone.behind} pull` : `↓${zone.behind} pull (${fresh} new)`;
   }
   if (zone.state === "diverged") return `⇅ ↑${zone.ahead} ↓${zone.behind} merge`;
-  return "publish";
+  if (isFullyOnGithub(zone)) return "on GitHub";
+  return zone.notOnGithub ? `publish (${zone.notOnGithub})` : "publish";
+}
+
+function syncZoneChipTitle(zone: SyncZone): string {
+  return isFullyOnGithub(zone)
+    ? "This branch name isn't on GitHub, but all its commits are on GitHub (under other branches)"
+    : syncZoneLabel(zone).toLowerCase();
 }
 
 // Sets the `hidden` attribute AND forces `display` inline. Obsidian's own theme CSS resets
@@ -332,7 +347,7 @@ export function renderRepoDetail(
         const chip = document.createElement("span");
         chip.className = `cd-legend-sync cd-sync-${syncZone.state}`;
         chip.textContent = syncZoneChip(syncZone);
-        chip.title = syncZoneLabel(syncZone).toLowerCase();
+        chip.title = syncZoneChipTitle(syncZone);
         item.appendChild(chip);
       }
       if (worktreeBranches.has(lane.branchName)) {
@@ -880,6 +895,7 @@ export function renderRepoDetail(
       const SYNC_BAND_GAP_PX = 2;
       const bandHeight = Math.max(LANE_HEIGHT * verticalScale - SYNC_BAND_GAP_PX * 2, 1);
       for (const zone of syncZones) {
+        if (isFullyOnGithub(zone)) continue;
         const anchor = zone.anchorHash ? laidOutByHash.get(zone.anchorHash) : undefined;
         if (!anchor) continue;
         const zoneX = Math.max(screenXFromLayoutX(anchor.x) + NODE_RADIUS + 4, minX);

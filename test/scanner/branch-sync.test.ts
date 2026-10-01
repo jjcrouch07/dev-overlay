@@ -51,6 +51,11 @@ describe("getBranchSync", () => {
     await git(repoPath, "checkout", "-q", "elsewhere");
     await git(repoPath, "commit", "--allow-empty", "-q", "-m", "pushed under another name");
     await git(repoPath, "push", "-q", "origin", "elsewhere:other-name");
+    // a local branch with no origin twin whose commit is on GitHub under another name...
+    await git(repoPath, "branch", "no-twin", "origin/other-name");
+    // ...and one carrying a commit that is on no GitHub branch at all
+    await git(repoPath, "checkout", "-q", "-b", "unpublished", "main");
+    await git(repoPath, "commit", "--allow-empty", "-q", "-m", "unpublished work");
 
     // and commits that exist only on this machine
     for (const name of ["ahead", "diverged"]) {
@@ -105,6 +110,14 @@ describe("getBranchSync", () => {
   it("counts how many of the commits to pull are on no local branch at all", async () => {
     expect(await syncFor("behind")).toMatchObject({ behind: 1, behindNew: 1 });
     expect(await syncFor("stale")).toMatchObject({ state: "behind", behind: 1, behindNew: 0 });
+  });
+
+  it("says how many commits of a branch with no remote twin are on no GitHub branch at all", async () => {
+    // the branch NAME is not on GitHub, but all of its commits are, under other names
+    expect(await syncFor("no-twin")).toMatchObject({ state: "noUpstream", notOnGithub: 0 });
+    expect(await syncFor("local-only")).toMatchObject({ state: "noUpstream", notOnGithub: 0 });
+    // one commit exists nowhere on GitHub
+    expect(await syncFor("unpublished")).toMatchObject({ state: "noUpstream", notOnGithub: 1 });
   });
 
   it("reports a branch with no origin ref as noUpstream", async () => {
