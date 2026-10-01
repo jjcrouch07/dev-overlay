@@ -28,7 +28,11 @@ function chooseStep(rangeMs: number, targetCount: number): number {
   return STEPS_MS[STEPS_MS.length - 1];
 }
 
-function formatTickLabel(ms: number, step: number): string {
+function dateKey(d: Date): string {
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function formatTickLabel(ms: number, step: number, showDate: boolean): string {
   const d = new Date(ms);
   if (step >= 30 * DAY) {
     return MONTH_NAMES[d.getMonth()];
@@ -41,7 +45,12 @@ function formatTickLabel(ms: number, step: number): string {
   const ampm = hours >= 12 ? "pm" : "am";
   hours = hours % 12;
   if (hours === 0) hours = 12;
-  return minutes === 0 ? `${hours}${ampm}` : `${hours}:${String(minutes).padStart(2, "0")}${ampm}`;
+  const timeLabel = minutes === 0 ? `${hours}${ampm}` : `${hours}:${String(minutes).padStart(2, "0")}${ampm}`;
+  // Below day granularity, a lone time like "3pm" loses all date context — zoomed in far enough,
+  // every tick on the ruler reads as just times with no way to tell which day they belong to.
+  // The first tick always carries the date, and any later tick that crosses into a new calendar
+  // day carries it again, the same way a day boundary gets called out on a calendar app's axis.
+  return showDate ? `${MONTH_NAMES[d.getMonth()]} ${d.getDate()}, ${timeLabel}` : timeLabel;
 }
 
 export function computeTimelineTicks(
@@ -57,8 +66,12 @@ export function computeTimelineTicks(
 
   const ticks: TimelineTick[] = [];
   let index = 0;
+  let lastDateKey: string | null = null;
   for (let ms = firstTickMs; ms <= visibleEndMs; ms += step) {
-    ticks.push({ ms, label: formatTickLabel(ms, step), major: index % 2 === 0 });
+    const key = dateKey(new Date(ms));
+    const showDate = step < DAY && key !== lastDateKey;
+    if (showDate) lastDateKey = key;
+    ticks.push({ ms, label: formatTickLabel(ms, step, showDate), major: index % 2 === 0 });
     index++;
   }
   return ticks;
