@@ -788,6 +788,7 @@ export function renderRepoDetail(
     // as "this continues off-screen," exactly like the lane-internal off-screen edges above.
     function drawLaneConnector(
       hash: string,
+      anchorHash: string,
       anchor: { px: number; py: number },
       curveClassName: string,
       straightClassName: string,
@@ -795,7 +796,10 @@ export function renderRepoDetail(
     ): void {
       const resolved = resolveAnyPoint(hash);
       if (!resolved) return;
-      if (pointsByHash.has(hash)) {
+      // A curve only reads as a followable lane change when BOTH ends are genuinely on-screen —
+      // the anchor itself can now also be an off-screen, edge-clamped stand-in (see the lane loop
+      // below), not only ever a real visible point like before.
+      if (pointsByHash.has(hash) && pointsByHash.has(anchorHash)) {
         const from = curveFrom === "anchor-to-other" ? anchor : resolved;
         const to = curveFrom === "anchor-to-other" ? resolved : anchor;
         drawCurve(from, to, curveClassName);
@@ -806,39 +810,44 @@ export function renderRepoDetail(
 
     // branch-off and merge-back edges connecting a lane to its parent lane. These represent a
     // single, fixed real event (where this lane actually forked off, or actually merged back) —
-    // not "whatever the leftmost/rightmost currently-visible item happens to be." Anchoring to the
-    // latter meant that panning past any intermediate cluster re-drew a brand new stub hanging off
-    // it, over and over, as if the lane branched off again at every scroll position — the fix is
-    // to only draw it when the visible boundary item truly IS the lane's one real first/last
-    // commit (checked the same way the lane-internal off-screen stub above already does), and
-    // simply not draw it at all otherwise (the real fork point is off-screen; scroll to it).
+    // never "whatever the leftmost/rightmost currently-visible item happens to be," which would
+    // redraw a brand new stub hanging off a different node every time you pan past one. The
+    // anchor is always the lane's one true first/last commit, resolved via resolveAnyPoint —
+    // exactly like the lane-internal off-screen stubs above — so the connector stays correctly
+    // attached and still draws as a stub toward the real position even when that true boundary
+    // commit (or the branch point itself) is currently off-screen, rather than vanishing outright.
     for (const lane of data.graph.lanes) {
       if (lane.index === 0) continue;
-      const laneItems = byLane.get(lane.index);
-      if (!laneItems || laneItems.length === 0) continue;
       const laneCommits = layout.commits.filter((c) => c.lane === lane.index); // x-ascending
-      const first = laneItems[0];
-      const last = laneItems[laneItems.length - 1];
-      const isTrueFirst = laneCommits.length > 0 && laneCommits[0].hash === first.earliestHash;
-      const isTrueLast = laneCommits.length > 0 && laneCommits[laneCommits.length - 1].hash === last.latestHash;
+      if (laneCommits.length === 0) continue;
 
-      if (lane.branchPointHash && isTrueFirst) {
-        drawLaneConnector(
-          lane.branchPointHash,
-          { px: first.px, py: first.py },
-          `cd-branch-edge cd-lane-${lane.index}`,
-          `cd-edge cd-lane-${lane.index}`,
-          "other-to-anchor"
-        );
+      if (lane.branchPointHash) {
+        const firstHash = laneCommits[0].hash;
+        const trueFirst = resolveAnyPoint(firstHash);
+        if (trueFirst) {
+          drawLaneConnector(
+            lane.branchPointHash,
+            firstHash,
+            trueFirst,
+            `cd-branch-edge cd-lane-${lane.index}`,
+            `cd-edge cd-lane-${lane.index}`,
+            "other-to-anchor"
+          );
+        }
       }
-      if (lane.merged && lane.mergeCommitHash && isTrueLast) {
-        drawLaneConnector(
-          lane.mergeCommitHash,
-          { px: last.px, py: last.py },
-          `cd-merge-edge cd-lane-${lane.index}`,
-          `cd-edge cd-lane-${lane.index}`,
-          "anchor-to-other"
-        );
+      if (lane.merged && lane.mergeCommitHash) {
+        const lastHash = laneCommits[laneCommits.length - 1].hash;
+        const trueLast = resolveAnyPoint(lastHash);
+        if (trueLast) {
+          drawLaneConnector(
+            lane.mergeCommitHash,
+            lastHash,
+            trueLast,
+            `cd-merge-edge cd-lane-${lane.index}`,
+            `cd-edge cd-lane-${lane.index}`,
+            "anchor-to-other"
+          );
+        }
       }
     }
 
@@ -965,7 +974,7 @@ export function renderRepoDetail(
       label.setAttribute("x", String(capsule.centerX));
       label.setAttribute("y", String(capsule.y + 4));
       label.setAttribute("text-anchor", "middle");
-      label.textContent = `${capsule.count} commits`;
+      label.textContent = `${capsule.count}`;
       svg.appendChild(label);
 
       if (capsule.hashes.some((h) => worktreeTipsByHash.has(h))) {
