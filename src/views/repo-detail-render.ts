@@ -317,10 +317,12 @@ export function renderRepoDetail(
   const ZOOM_STEP_FACTOR = 0.2; // 20% of current range per +/- button click
   const RULER_HEIGHT = 28; // date ruler band below the graph content
   // Blank margin reserved on each side of the time-to-pixel mapping so a node sitting exactly at
-  // visibleStartMs/visibleEndMs (e.g. the very first/last commit at full-history zoom) draws
-  // fully on screen instead of having its circle clipped by the viewBox edge — BUBBLE_RADIUS_PX
-  // (14) plus its stroke, with a little breathing room.
-  const GRAPH_EDGE_PADDING_PX = 20;
+  // visibleStartMs/visibleEndMs (e.g. the very first/last commit at full-history zoom, or the
+  // "Start" marker) draws fully on screen instead of being clipped by the viewBox edge. Sized for
+  // the node's text label, not just its circle — the message/meta label is centered under the
+  // node (text-anchor: middle) and can run ~120px wide at MAX_MESSAGE_CHARS, so an edge-most
+  // node's label needs roughly half that on each side to avoid getting clipped itself.
+  const GRAPH_EDGE_PADDING_PX = 70;
 
   // Empty repo / single commit: epochEndMs - epochStartMs is 0. Clamp to a ±1 day window around
   // the single timestamp so pxPerMinute never divides by zero.
