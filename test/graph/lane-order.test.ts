@@ -65,10 +65,9 @@ describe("lane order", () => {
     expect(graph.commits.find((x) => x.hash === "c9")!.lane).toBe(laneOf("C"));
   });
 
-  describe("mirrored around main", () => {
-    // P,Q merge together first; R,S merge together later. Within each pair the later-starting
-    // branch (Q, S) should be nearest main: a farther branch's connector then passes the nearer
-    // branch's row before that branch begins, instead of cutting across it.
+  describe("reads in time order, top to bottom", () => {
+    // P,Q merge together first; R,S merge together later. Rows run earliest to latest down the
+    // page with main in the middle, so a branch is never out of sequence with its neighbours.
     const mirrored: CommitInfo[] = [
       c("c1", [], "2026-01-01T00:00:00Z"),
       c("c2", ["c1"], "2026-01-02T00:00:00Z"),
@@ -88,18 +87,36 @@ describe("lane order", () => {
       { name: "S", tipHash: "s1" },
     ];
 
-    it("puts the later-starting branch of each block nearest main, on both sides", () => {
+    it("runs P, Q above main and R, S below it, each side earliest first", () => {
       const graph = buildCommitGraph(mirrored, mirroredTips, "main");
-      expect(yOf(graph, "Q")).toBeLessThan(0); // above main
-      expect(yOf(graph, "P")).toBeLessThan(yOf(graph, "Q")); // P further up than Q
-      expect(yOf(graph, "S")).toBeGreaterThan(0); // below main
-      expect(yOf(graph, "R")).toBeGreaterThan(yOf(graph, "S")); // R further down than S
+      expect(yOf(graph, "P")).toBeLessThan(yOf(graph, "Q"));
+      expect(yOf(graph, "Q")).toBeLessThan(0);
+      expect(yOf(graph, "R")).toBeGreaterThan(0);
+      expect(yOf(graph, "R")).toBeLessThan(yOf(graph, "S"));
     });
+  });
 
-    it("puts the earliest merge on the outside of each block", () => {
-      const graph = buildCommitGraph(mirrored, mirroredTips, "main");
-      expect(Math.abs(yOf(graph, "P"))).toBeGreaterThan(Math.abs(yOf(graph, "Q")));
-      expect(Math.abs(yOf(graph, "R"))).toBeGreaterThan(Math.abs(yOf(graph, "S")));
+  describe("branches that merged into the same commit", () => {
+    // X started first but was last touched late (Jan 9); Y started late but was last touched
+    // early (Jan 4). Both merge in M. They are ordered by when they were last touched, so
+    // branches that were active at the same time end up side by side.
+    const together: CommitInfo[] = [
+      c("c1", [], "2026-01-01T00:00:00Z"),
+      c("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      c("c3", ["c2"], "2026-01-03T00:00:00Z"),
+      c("y1", ["c3"], "2026-01-04T00:00:00Z"),
+      c("x1", ["c1"], "2026-01-09T00:00:00Z"),
+      c("M", ["c3", "x1", "y1"], "2026-01-12T00:00:00Z"),
+    ];
+    const togetherTips: BranchTip[] = [
+      { name: "main", tipHash: "M" },
+      { name: "X", tipHash: "x1" },
+      { name: "Y", tipHash: "y1" },
+    ];
+
+    it("orders them by their last commit, not by when they started", () => {
+      const graph = buildCommitGraph(together, togetherTips, "main");
+      expect(yOf(graph, "Y")).toBeLessThan(yOf(graph, "X"));
     });
   });
 

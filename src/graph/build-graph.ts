@@ -4,16 +4,16 @@ import type { CommitInfo, BranchTip, CommitGraph, GraphLane, GraphCommit } from 
  * Old lane index -> new lane index. Rows alternate above/below the trunk (odd = above, even =
  * below, further out as the number grows), so numbers are handed out from the trunk outward.
  *
- * Branches are ranked by when they landed on the trunk, then by when they started. The two halves
- * mirror each other around the trunk: the earliest landings are on the outside and the latest
- * nearest the trunk, so a farther branch's connector crosses the nearer branch's row before that
- * branch begins rather than cutting through it. Branches that landed in the same commit stay
- * together, and branches that never landed come last (nearest the trunk).
+ * Rows read in time order, top to bottom, with the trunk in the middle: branches are ranked by
+ * when they landed on the trunk, then by when they were last touched (so branches that were active
+ * together sit together), and never-landed branches come last. Branches that landed in the same
+ * commit stay on the same side of the trunk.
  */
 function displayLaneOrder(
   lanes: GraphLane[],
   byHash: Map<string, CommitInfo>,
-  landedAt: Map<number, string | null>
+  landedAt: Map<number, string | null>,
+  tippedAt: Map<number, string>
 ): Map<number, number> {
   const dateOf = (hash: string | null | undefined) => (hash ? (byHash.get(hash)?.authorDate ?? "") : "");
   const keyed = lanes
@@ -24,13 +24,13 @@ function displayLaneOrder(
         lane,
         landed,
         landedDate: landed ? dateOf(landed) : "\uffff", // never landed: last
-        started: dateOf(lane.branchPointHash),
+        tipped: tippedAt.get(lane.index) ?? "",
       };
     })
     .sort(
       (a, b) =>
         a.landedDate.localeCompare(b.landedDate) ||
-        a.started.localeCompare(b.started) ||
+        a.tipped.localeCompare(b.tipped) ||
         a.lane.branchName.localeCompare(b.lane.branchName)
     );
 
@@ -54,12 +54,12 @@ function displayLaneOrder(
     }
   }
 
-  const below = n - above;
   const remap = new Map<number, number>();
   keyed.forEach((entry, i) => {
-    // Above: the last of the ranked list is nearest the trunk (index 1). Below: mirrored, so the
-    // first of the lower half is the outermost row and the last is nearest (index 2).
-    remap.set(entry.lane.index, i < above ? 2 * (above - i) - 1 : 2 * (below - (i - above)));
+    // Above: the last of the upper half is nearest the trunk (index 1), so the half reads
+    // earliest-first downward. Below: the first of the lower half is nearest the trunk (index 2),
+    // so it keeps reading earliest-first downward.
+    remap.set(entry.lane.index, i < above ? 2 * (above - i) - 1 : 2 * (i - above + 1));
   });
   return remap;
 }
@@ -123,6 +123,7 @@ export function buildCommitGraph(
   ];
   const laneCommits = new Map<number, string[]>([[0, trunkSpine]]);
   const landedAt = new Map<number, string | null>(); // lane index -> commit it merged into the trunk at
+  const tippedAt = new Map<number, string>(); // lane index -> date of its newest tip commit
 
   const otherBranches = branchTips
     .filter((b) => b.name !== trunkName)
@@ -155,6 +156,12 @@ export function buildCommitGraph(
       .find((containing, i) => containing !== undefined && containing !== branchTipHashes[i]);
     const mergeCommit = directMerge ?? indirectMerge;
     landedAt.set(laneIndex, mergeCommit ?? null);
+    tippedAt.set(
+      laneIndex,
+      branchTipHashes
+        .map((tip) => byHash.get(tip)?.authorDate ?? "")
+        .reduce((latest, date) => (date > latest ? date : latest), "")
+    );
 
     lanes.push({
       index: laneIndex,
@@ -169,7 +176,7 @@ export function buildCommitGraph(
   // for deciding which branch owns a shared commit. The number also picks the row, so renumber
   // for reading: branches that merged into the same commit sit next to each other, blocks are in
   // the order they merged, and never-merged branches come last.
-  const remap = displayLaneOrder(lanes, byHash, landedAt);
+  const remap = displayLaneOrder(lanes, byHash, landedAt, tippedAt);
   lanes.forEach((lane) => {
     lane.index = remap.get(lane.index) ?? lane.index;
   });
