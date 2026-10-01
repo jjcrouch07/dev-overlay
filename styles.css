@@ -160,7 +160,6 @@
 /* ---------- repo detail: graph ---------- */
 .cd-graph {
   position: relative;
-  overflow: auto;
   /* flex: 1 inside .cd-page-wrapper's column gives this exactly whatever's left after the
      header's own natural size — computed natively by the browser's flex layout, not
      reconstructed by hand in JS, so it correctly accounts for the wrapper's own box model (an
@@ -168,15 +167,24 @@
      clientHeight includes padding that children can't actually render into). min-height: 0
      overrides flex's default "never shrink below content size," which is what let this collapse
      below the commit graph's own natural height in the first place — without it, a sparse graph
-     would just stay at its own larger content height instead of shrinking to fill exactly. A
-     repo with few lanes no longer renders a short graph box with wasted space below it; a tall
-     one still grows further and scrolls (via drag/wheel, the scrollbar itself is hidden above)
-     exactly as before. */
+     would just stay at its own larger content height instead of shrinking to fill exactly. */
   flex: 1 1 auto;
   min-height: 0;
+  /* A flex column of its own: the legend/zoom-bar/filter rows below stay a fixed, always-visible
+     size (flex-shrink: 0), and .cd-graph-canvas (flex: 1) gets exactly what's left — not the
+     whole box, which would ignore the space those rows already take and force a scroll past the
+     bottom of the graph just to reach content that should've been visible immediately. */
+  display: flex;
+  flex-direction: column;
   padding: 12px 16px;
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
+}
+.cd-graph-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   scroll-behavior: smooth;
   /* Panning/zooming is handled entirely by the custom wheel/drag handlers below — overflow stays
      `auto` so a tall multi-lane graph is still reachable (trackpad/OS scroll, or dragging the
@@ -184,7 +192,7 @@
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* legacy Edge */
 }
-.cd-graph::-webkit-scrollbar {
+.cd-graph-canvas::-webkit-scrollbar {
   display: none; /* Obsidian's Chromium/Electron runtime */
 }
 .cd-nav-arrow {
@@ -215,6 +223,7 @@
   margin-bottom: 8px;
   position: sticky;
   left: 0;
+  flex-shrink: 0; /* .cd-graph is now a flex column; this row always keeps its natural size */
 }
 .cd-zoom-bar button {
   font-family: var(--font-monospace);
@@ -232,6 +241,7 @@
   margin-bottom: 10px;
   position: sticky;
   left: 0;
+  flex-shrink: 0; /* .cd-graph is now a flex column; this row always keeps its natural size */
 }
 .cd-filter-brush {
   display: block;
@@ -274,6 +284,7 @@
   margin-bottom: 10px;
   position: sticky;
   left: 0;
+  flex-shrink: 0; /* .cd-graph is now a flex column; this row always keeps its natural size */
 }
 .cd-legend-item {
   display: flex;

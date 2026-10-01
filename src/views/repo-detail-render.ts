@@ -316,6 +316,18 @@ export function renderRepoDetail(
   const filterContainer = document.createElement("div");
   graphContainer.appendChild(filterContainer);
 
+  // The legend/zoom-bar/filter rows above are fixed-size (flex-shrink: 0) and always stay
+  // visible — only this canvas scrolls internally when a tall multi-lane graph needs more room
+  // than it has. It's a dedicated flex: 1 child of `graphContainer` (itself flex-column) rather
+  // than those rows and the svg all sharing one scrolling box: stretching the svg to fill
+  // graphContainer's FULL height (ignoring that the legend/zoom-bar/filter rows already take up
+  // part of it) made the combined content taller than the box by exactly their height, forcing a
+  // scroll past the bottom of the graph just to reach content that should've been visible
+  // immediately — and losing the legend/zoom-bar off the top in the process.
+  const graphCanvas = document.createElement("div");
+  graphCanvas.className = "cd-graph-canvas";
+  graphContainer.appendChild(graphCanvas);
+
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
   const layout = layoutTimeline(data.graph);
@@ -352,15 +364,17 @@ export function renderRepoDetail(
     return graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
   }
 
-  // Safe to read graphContainer's own clientHeight here (unlike an earlier version of this
-  // function) now that .cd-graph's height comes from `flex: 1; min-height: 0` in a flex column —
-  // the flex algorithm sizes it purely from the column's own fixed height and the header's
-  // natural size, never from .cd-graph's own content, so there's no self-reference for the svg's
-  // height (set right below, from this same value) to feed back into on the next render. No
-  // fallback constant here (unlike width) — 0 (its default outside a real layout, e.g. tests) is
-  // already the correct "no extra room to stretch into" value via the Math.max() below.
+  // Reads graphCanvas (the dedicated scrollable area below the legend/zoom-bar/filter rows), not
+  // graphContainer (.cd-graph) itself — graphContainer's clientHeight includes those rows, which
+  // would make the svg stretch to fill space they're already occupying. Safe to read without
+  // reintroducing the old feedback loop: graphCanvas's own size comes from `flex: 1; min-height: 0`
+  // in graphContainer's flex column, purely a function of graphContainer's fixed height and its
+  // other rows' natural sizes — never of graphCanvas's own content — so there's no self-reference
+  // for the svg's height (set right below, from this same value) to feed back into on the next
+  // render. No fallback constant here (unlike width) — 0 (its default outside a real layout, e.g.
+  // tests) is already the correct "no extra room to stretch into" value via the Math.max() below.
   function currentContainerHeight(): number {
-    return graphContainer.clientHeight;
+    return graphCanvas.clientHeight;
   }
 
   // The actual pixel span the visible time range maps onto — the full container width minus the
@@ -1244,7 +1258,7 @@ export function renderRepoDetail(
   // reads graphContainer.clientWidth, which is always 0 for a detached element regardless of CSS,
   // so measuring it one statement too early would silently break the width-dependent layout math
   // on every initial render (it'd only pick up a real value after some later re-render).
-  graphContainer.appendChild(svg);
+  graphCanvas.appendChild(svg);
   pageWrapper.appendChild(graphContainer);
 
   renderGraphContent();

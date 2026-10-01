@@ -684,10 +684,10 @@ describe("renderRepoDetail", () => {
           onSelectWorktree: () => {},
         }
       );
-      const graphContainer = container.querySelector(".cd-graph") as HTMLElement;
+      const graphCanvas = container.querySelector(".cd-graph-canvas") as HTMLElement;
       const row = container.querySelector(".cd-worktree-row") as HTMLElement;
       expect(() => row.click()).not.toThrow();
-      expect(graphContainer.scrollLeft).toBe(0);
+      expect(graphCanvas.scrollLeft).toBe(0);
       expect(container.querySelector(".cd-node-jump-flash")).toBeNull();
     });
 
@@ -1029,32 +1029,34 @@ describe("renderRepoDetail", () => {
       expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler reaches the svg's bottom edge
     });
 
-    it("stretches the svg to fill the graph box when that box is taller than the content needs, ruler pinned to its bottom", () => {
-      // A sparse graph's natural content height is small — once .cd-graph itself fills the full
-      // view (a prior fix), the content shouldn't just sit in a short svg with dead CSS padding
-      // below it; the svg itself should grow to match, with the ruler sliding down to the true
-      // bottom of that space rather than floating right under the last lane.
+    it("stretches the svg to fill the graph canvas when that area is taller than the content needs, ruler pinned to its bottom", () => {
+      // A sparse graph's natural content height is small — once .cd-graph-canvas itself fills the
+      // full view (a prior fix), the content shouldn't just sit in a short svg with dead CSS
+      // padding below it; the svg itself should grow to match, with the ruler sliding down to the
+      // true bottom of that space rather than floating right under the last lane.
       //
-      // Mocked on `.cd-graph` itself — safe to read its own clientHeight here because
-      // `flex: 1; min-height: 0` sizes it purely from .cd-page-wrapper's fixed height and the
-      // header's natural size, never from its own content, so there's nothing for the svg's
-      // height (set from this same value, right below) to feed back into on a later render. See
-      // the "does not keep growing" test below for the bug this replaced: an earlier min-height:
-      // calc(100% - headerPx) version made the box's own rendered height partly a function of
-      // its content, which WAS a feedback loop (a graph that became "miles" tall over a few
-      // minutes of 15s polling).
+      // Mocked on `.cd-graph-canvas`, not `.cd-graph` itself — `.cd-graph` is the flex column
+      // that also holds the legend/zoom-bar/filter rows above the canvas, so its clientHeight
+      // includes space those rows already occupy; stretching the svg to fill ALL of it (not just
+      // the canvas's own share) would make the combined content taller than the box by exactly
+      // those rows' height. Safe to read .cd-graph-canvas's own clientHeight here because
+      // `flex: 1; min-height: 0` sizes it purely from .cd-graph's fixed height and its other
+      // rows' natural sizes, never from the canvas's own content, so there's nothing for the
+      // svg's height (set from this same value, right below) to feed back into on a later render.
+      // See the "does not keep growing" test below for the bug an earlier, non-flex version of
+      // this had (a graph that became "miles" tall over a few minutes of 15s polling).
       const container = document.createElement("div");
       renderRepoDetail(
         container,
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
-      const graphBox = container.querySelector(".cd-graph") as HTMLElement;
+      const graphCanvas = container.querySelector(".cd-graph-canvas") as HTMLElement;
       const naturalHeight = Number(
         (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
       );
       const tallerThanContent = naturalHeight + 400;
-      Object.defineProperty(graphBox, "clientHeight", { value: tallerThanContent, configurable: true });
+      Object.defineProperty(graphCanvas, "clientHeight", { value: tallerThanContent, configurable: true });
 
       (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // forces a re-render pass
 
@@ -1068,15 +1070,15 @@ describe("renderRepoDetail", () => {
       expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler still reaches the (now taller) bottom
     });
 
-    it("does not keep growing the svg's height across repeated renders, with the graph box's own height held fixed", () => {
+    it("does not keep growing the svg's height across repeated renders, with the graph canvas's own height held fixed", () => {
       // The bug this guards against: an earlier version gave .cd-graph a `min-height:
       // calc(100% - headerHeightPx)` CSS rule — its rendered height was then
       // max(that min-height, the svg's current content height), which DOES depend on its own
       // content. Feeding that back in as the next render's stretch target was a one-way ratchet
       // (Math.max never shrinks), so any transient bump got permanently baked in and compounded
       // on every 15s poll tick, snowballing into something "miles" tall after being left open a
-      // while. Now that the box's size instead comes from flex (a function of .cd-page-wrapper's
-      // fixed height, not of .cd-graph's own content), simulating several render passes with its
+      // while. Now that .cd-graph-canvas's size instead comes from flex (a function of .cd-graph's
+      // fixed height, not of the canvas's own content), simulating several render passes with its
       // clientHeight held constant must converge immediately and stay flat, not keep climbing.
       const container = document.createElement("div");
       renderRepoDetail(
@@ -1084,8 +1086,8 @@ describe("renderRepoDetail", () => {
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
-      const graphBox = container.querySelector(".cd-graph") as HTMLElement;
-      Object.defineProperty(graphBox, "clientHeight", { value: 900, configurable: true });
+      const graphCanvas = container.querySelector(".cd-graph-canvas") as HTMLElement;
+      Object.defineProperty(graphCanvas, "clientHeight", { value: 900, configurable: true });
 
       const zoomReset = container.querySelector(".cd-zoom-reset") as HTMLElement;
       const heights: number[] = [];
@@ -1096,6 +1098,41 @@ describe("renderRepoDetail", () => {
       }
       expect(new Set(heights).size).toBe(1); // identical every pass — no growth across renders
       expect(heights[0]).toBeCloseTo(900, 5);
+    });
+
+    it("keeps the legend/zoom-bar/filter rows inside the graph box's own fixed height, not pushed out by the stretched svg", () => {
+      // The legend/zoom-bar/filter rows and the svg used to share ONE scrolling box
+      // (.cd-graph). Stretching the svg to fill that box's FULL clientHeight ignored that those
+      // rows already occupy part of it — the combined content ended up taller than the box by
+      // exactly their height, forcing a scroll past the bottom of the graph just to see
+      // everything, and losing the legend/zoom-bar off the top in the process (reported as "the
+      // legend disappeared" after the graph was made to fill the screen). The legend/zoom-bar/
+      // filter rows must stay reachable without any scrolling at all, whatever the svg's height.
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      try {
+        renderRepoDetail(
+          container,
+          { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+          basicCallbacks
+        );
+        const graphBox = container.querySelector(".cd-graph") as HTMLElement;
+        const graphCanvas = container.querySelector(".cd-graph-canvas") as HTMLElement;
+        const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+        const legend = container.querySelector(".cd-lane-legend") as HTMLElement;
+        const zoomBar = container.querySelector(".cd-zoom-bar") as HTMLElement;
+        // The legend/zoom-bar rows are direct children of .cd-graph (the flex column — styles.css
+        // gives overflow: auto to its own scrolling .cd-graph-canvas, not loaded in this DOM-only
+        // test environment, so the structure itself is what's checked here), never nested inside
+        // .cd-graph-canvas — only the svg itself lives there, so stretching ITS height can never
+        // push these rows out of view the way sharing one box did.
+        expect(legend.parentElement).toBe(graphBox);
+        expect(zoomBar.parentElement).toBe(graphBox);
+        expect(svg.parentElement).toBe(graphCanvas);
+        expect(legend.parentElement).not.toBe(graphCanvas);
+      } finally {
+        container.remove();
+      }
     });
 
     it("ruler ticks shift with pan, same as the commit nodes", () => {
