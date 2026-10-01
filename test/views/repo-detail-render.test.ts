@@ -57,6 +57,21 @@ describe("renderRepoDetail", () => {
     expect(container.querySelectorAll(".cd-tree-row")).toHaveLength(2);
   });
 
+  it("exposes the rendered header's height as a CSS custom property, so .cd-graph's full-height fill can subtract it back out", () => {
+    // .cd-graph's min-height resolves against 100% of `container` — without subtracting the
+    // header's own height back out, header + graph together overshoot the view's real visible
+    // height by exactly the header's height, leaving dead space below the graph before it
+    // actually "fills the screen."
+    const container = document.createElement("div");
+    renderRepoDetail(container, data, {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c) => c,
+    });
+    const header = container.querySelector(".cd-detail-header") as HTMLElement;
+    expect(container.style.getPropertyValue("--cd-header-height")).toBe(`${header.offsetHeight}px`);
+  });
+
   it("shows a custom tooltip with the full commit message when hovering the node circle, and hides it on mouseleave", () => {
     const longMessageGraph: CommitGraph = {
       lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
