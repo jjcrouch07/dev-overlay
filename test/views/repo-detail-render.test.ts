@@ -2033,6 +2033,25 @@ describe("date-range filter", () => {
     });
   });
 
+  describe("graph edge padding", () => {
+    it("keeps the first and last commit inset from the viewBox edge, not flush against it", () => {
+      // At full-history zoom, the first/last commit sits exactly at visibleStartMs/visibleEndMs —
+      // without a reserved margin its circle (and a capsule's larger radius) would be clipped by
+      // the viewBox boundary, as seen with a capsule rendered half-off-screen at the left edge.
+      const container = document.createElement("div");
+      renderRepoDetail(container, data, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (c) => c,
+      });
+      const nodes = container.querySelectorAll(".cd-node");
+      const firstCx = Number((nodes[0] as SVGCircleElement).getAttribute("cx"));
+      const lastCx = Number((nodes[nodes.length - 1] as SVGCircleElement).getAttribute("cx"));
+      expect(firstCx).toBeGreaterThan(0);
+      expect(lastCx).toBeLessThan(800); // DEFAULT_GRAPH_WIDTH_PX fallback used in this test environment
+    });
+  });
+
   describe("off-screen navigation arrows", () => {
     const basicCallbacks = {
       onStartClaudeCode: () => {},
@@ -2070,6 +2089,27 @@ describe("date-range filter", () => {
       );
       expect((container.querySelector(".cd-nav-arrow-left") as HTMLElement).hidden).toBe(true);
       expect((container.querySelector(".cd-nav-arrow-right") as HTMLElement).hidden).toBe(true);
+    });
+
+    it("hides an arrow via an explicit inline display:none, not just the hidden attribute", () => {
+      // Obsidian's own theme CSS resets `display` on every <button> for consistent icon-button
+      // layout — any author rule for `display`, at any specificity, beats the UA default
+      // `[hidden] { display: none }` in the cascade, so the `hidden` attribute alone silently
+      // fails to hide a real <button> inside the app even though it reads as hidden here. An
+      // inline style can't be beaten by an external stylesheet rule, so it must be set too.
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: gappedGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const left = container.querySelector(".cd-nav-arrow-left") as HTMLElement;
+      expect(left.style.display).toBe("none");
+
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      zoomToEmptyMidpoint(svg);
+      expect(left.hidden).toBe(false);
+      expect(left.style.display).not.toBe("none");
     });
 
     it("shows both arrows when panned to a gap with no commits on screen, between two real commits", () => {

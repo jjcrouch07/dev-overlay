@@ -83,6 +83,18 @@ export interface RepoDetailCallbacks {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+// Sets the `hidden` attribute AND forces `display` inline. Obsidian's own theme CSS resets
+// `display` on <button> elements (for consistent icon-button layout) — ANY author rule for
+// `display`, at any specificity, beats the UA default `[hidden] { display: none }` in the
+// cascade, so toggling just the attribute silently fails to hide a <button> inside Obsidian even
+// though it works fine in a plain DOM/test environment with no such rule loaded. An inline
+// `!important` style can't be beaten by an external stylesheet rule.
+function setHidden(el: HTMLElement, hidden: boolean): void {
+  el.hidden = hidden;
+  if (hidden) el.style.setProperty("display", "none", "important");
+  else el.style.removeProperty("display");
+}
+
 export function renderRepoDetail(
   container: HTMLElement,
   data: RepoDetailData,
@@ -162,11 +174,11 @@ export function renderRepoDetail(
   // zooming in manually first. Positioned the same way as the tooltip above.
   const clusterPopup = document.createElement("div");
   clusterPopup.className = "cd-cluster-popup";
-  clusterPopup.hidden = true;
+  setHidden(clusterPopup, true);
   container.appendChild(clusterPopup);
 
   function hideClusterPopup(): void {
-    clusterPopup.hidden = true;
+    setHidden(clusterPopup, true);
   }
 
   function showClusterPopup(event: MouseEvent, commits: GraphCommit[]): void {
@@ -187,7 +199,7 @@ export function renderRepoDetail(
       });
       clusterPopup.appendChild(row);
     }
-    clusterPopup.hidden = false;
+    setHidden(clusterPopup, false);
     const rect = container.getBoundingClientRect();
     clusterPopup.style.left = `${event.clientX - rect.left + 10}px`;
     clusterPopup.style.top = `${event.clientY - rect.top + 10}px`;
@@ -277,12 +289,12 @@ export function renderRepoDetail(
   navArrowLeft.className = "cd-nav-arrow cd-nav-arrow-left";
   navArrowLeft.type = "button";
   navArrowLeft.textContent = "←";
-  navArrowLeft.hidden = true;
+  setHidden(navArrowLeft, true);
   const navArrowRight = document.createElement("button");
   navArrowRight.className = "cd-nav-arrow cd-nav-arrow-right";
   navArrowRight.type = "button";
   navArrowRight.textContent = "→";
-  navArrowRight.hidden = true;
+  setHidden(navArrowRight, true);
   graphContainer.append(navArrowLeft, navArrowRight);
 
   const filterContainer = document.createElement("div");
@@ -304,6 +316,11 @@ export function renderRepoDetail(
   const DEFAULT_GRAPH_WIDTH_PX = 800; // fallback when the container has no real layout yet (e.g. tests, first paint)
   const ZOOM_STEP_FACTOR = 0.2; // 20% of current range per +/- button click
   const RULER_HEIGHT = 28; // date ruler band below the graph content
+  // Blank margin reserved on each side of the time-to-pixel mapping so a node sitting exactly at
+  // visibleStartMs/visibleEndMs (e.g. the very first/last commit at full-history zoom) draws
+  // fully on screen instead of having its circle clipped by the viewBox edge — BUBBLE_RADIUS_PX
+  // (14) plus its stroke, with a little breathing room.
+  const GRAPH_EDGE_PADDING_PX = 20;
 
   // Empty repo / single commit: epochEndMs - epochStartMs is 0. Clamp to a ±1 day window around
   // the single timestamp so pxPerMinute never divides by zero.
@@ -315,6 +332,16 @@ export function renderRepoDetail(
 
   function currentContainerWidth(): number {
     return graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
+  }
+
+  // The actual pixel span the visible time range maps onto — the full container width minus the
+  // blank margin reserved on each side (see GRAPH_EDGE_PADDING_PX). Every px-per-minute
+  // computation and every time-to-screen-x formula in this file must use this, not the raw
+  // container width, and must add GRAPH_EDGE_PADDING_PX back as a constant offset when producing
+  // a final screen x — otherwise the padding would just shrink the drawing without actually
+  // moving it off the edges.
+  function currentEffectiveWidth(): number {
+    return Math.max(currentContainerWidth() - GRAPH_EDGE_PADDING_PX * 2, 1);
   }
 
   function setVisibleRange(startMs: number, endMs: number): void {
@@ -384,8 +411,7 @@ export function renderRepoDetail(
         return;
       }
       const deltaPx = event.deltaX !== 0 ? event.deltaX : event.deltaY;
-      const containerWidth = currentContainerWidth();
-      const deltaMs = (deltaPx / containerWidth) * (visibleEndMs - visibleStartMs);
+      const deltaMs = (deltaPx / currentEffectiveWidth()) * (visibleEndMs - visibleStartMs);
       setVisibleRange(visibleStartMs + deltaMs, visibleEndMs + deltaMs);
     },
     { passive: false }
@@ -399,8 +425,7 @@ export function renderRepoDetail(
   // for the life of the pane.
   function onDragMove(event: MouseEvent): void {
     const deltaPx = event.clientX - dragStartClientX;
-    const containerWidth = currentContainerWidth();
-    const deltaMs = (deltaPx / containerWidth) * (dragStartVisibleEnd - dragStartVisibleStart);
+    const deltaMs = (deltaPx / currentEffectiveWidth()) * (dragStartVisibleEnd - dragStartVisibleStart);
     setVisibleRange(dragStartVisibleStart - deltaMs, dragStartVisibleEnd - deltaMs);
   }
   function onDragEnd(): void {
@@ -431,7 +456,6 @@ export function renderRepoDetail(
     if (idx < laneCommits.length - 1) gapsMinutes.push(laneCommits[idx + 1].x - target.x);
     const minGapMinutes = gapsMinutes.length ? Math.min(...gapsMinutes) : Infinity;
 
-    const containerWidth = currentContainerWidth();
     let widthMs: number;
     if (!Number.isFinite(minGapMinutes) || minGapMinutes <= 0) {
       widthMs = MIN_VISIBLE_RANGE_MS;
@@ -441,7 +465,7 @@ export function renderRepoDetail(
       // at the exact threshold.
       const SAFETY_FACTOR = 1.1;
       const requiredPxPerMinute = (MIN_DOT_GAP_PX / minGapMinutes) * SAFETY_FACTOR;
-      widthMs = Math.max(MIN_VISIBLE_RANGE_MS, (containerWidth / requiredPxPerMinute) * 60000);
+      widthMs = Math.max(MIN_VISIBLE_RANGE_MS, (currentEffectiveWidth() / requiredPxPerMinute) * 60000);
     }
 
     setVisibleRange(targetMs - widthMs / 2, targetMs + widthMs / 2);
@@ -452,9 +476,9 @@ export function renderRepoDetail(
   // first zooms tight enough to isolate it) and panToCommitHash (which doesn't change zoom at
   // all) — both end with the same "confirm it landed" flash once the commit is on screen.
   function flashCommitAtHash(hash: string): void {
-    const containerWidth = currentContainerWidth();
+    const effectiveWidth = currentEffectiveWidth();
     const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
-    const pxPerMinute = rangeMinutes > 0 ? containerWidth / rangeMinutes : containerWidth;
+    const pxPerMinute = rangeMinutes > 0 ? effectiveWidth / rangeMinutes : effectiveWidth;
     const resolved = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs).find(
       (n) => n.kind === "dot" && n.hash === hash
     ) as VisibleDot | undefined;
@@ -464,7 +488,7 @@ export function renderRepoDetail(
     // setVisibleRange's own render already redrew the SVG in screen coordinates.
     const visibleStartLayoutX = ((visibleStartMs - layout.epochStartMs) / 60000) * PX_PER_MINUTE_BASE;
     const screenScale = PX_PER_MINUTE_BASE > 0 ? pxPerMinute / PX_PER_MINUTE_BASE : 0;
-    const flashX = (resolved.x - visibleStartLayoutX) * screenScale;
+    const flashX = (resolved.x - visibleStartLayoutX) * screenScale + GRAPH_EDGE_PADDING_PX;
 
     const flash = document.createElementNS(SVG_NS, "circle");
     flash.setAttribute("cx", String(flashX));
@@ -594,8 +618,9 @@ export function renderRepoDetail(
     hideTooltip();
 
     const containerWidth = currentContainerWidth();
+    const effectiveWidth = currentEffectiveWidth();
     const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
-    const pxPerMinute = rangeMinutes > 0 ? containerWidth / rangeMinutes : containerWidth;
+    const pxPerMinute = rangeMinutes > 0 ? effectiveWidth / rangeMinutes : effectiveWidth;
 
     const hasAnyCommitsInFilter = layout.commits.some(
       (c) => Date.parse(c.authorDate) >= filterStartMs && Date.parse(c.authorDate) <= filterEndMs
@@ -626,7 +651,7 @@ export function renderRepoDetail(
     const visibleStartLayoutX = ((visibleStartMs - layout.epochStartMs) / 60000) * PX_PER_MINUTE_BASE;
     const screenScale = PX_PER_MINUTE_BASE > 0 ? pxPerMinute / PX_PER_MINUTE_BASE : 0;
     function screenXFromLayoutX(layoutX: number): number {
-      return (layoutX - visibleStartLayoutX) * screenScale;
+      return (layoutX - visibleStartLayoutX) * screenScale + GRAPH_EDGE_PADDING_PX;
     }
 
     const minX = 0;
@@ -658,7 +683,7 @@ export function renderRepoDetail(
 
     const ticks = computeTimelineTicks(visibleStartMs, visibleEndMs);
     for (const tick of ticks) {
-      const tickX = ((tick.ms - visibleStartMs) / 60000) * pxPerMinute;
+      const tickX = ((tick.ms - visibleStartMs) / 60000) * pxPerMinute + GRAPH_EDGE_PADDING_PX;
 
       const gridLine = document.createElementNS(SVG_NS, "line");
       gridLine.setAttribute("class", tick.major ? "cd-grid-line cd-grid-line-major" : "cd-grid-line");
@@ -697,7 +722,7 @@ export function renderRepoDetail(
     // clear where "the present" sits relative to whatever range of history is on screen.
     const nowMs = data.now ?? Date.now();
     if (nowMs >= visibleStartMs && nowMs <= visibleEndMs) {
-      const nowX = ((nowMs - visibleStartMs) / 60000) * pxPerMinute;
+      const nowX = ((nowMs - visibleStartMs) / 60000) * pxPerMinute + GRAPH_EDGE_PADDING_PX;
       const nowLine = document.createElementNS(SVG_NS, "line");
       nowLine.setAttribute("class", "cd-now-line");
       nowLine.setAttribute("x1", String(nowX));
@@ -720,7 +745,7 @@ export function renderRepoDetail(
     if (layout.commits.length > 0) {
       const startMs = layout.epochStartMs;
       if (startMs >= visibleStartMs && startMs <= visibleEndMs) {
-        const startX = ((startMs - visibleStartMs) / 60000) * pxPerMinute;
+        const startX = ((startMs - visibleStartMs) / 60000) * pxPerMinute + GRAPH_EDGE_PADDING_PX;
         const startLine = document.createElementNS(SVG_NS, "line");
         startLine.setAttribute("class", "cd-start-line");
         startLine.setAttribute("x1", String(startX));
@@ -743,11 +768,11 @@ export function renderRepoDetail(
     const visibleNodes = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs);
 
     if (visibleNodes.length === 0) {
-      navArrowLeft.hidden = !findNearestOutsideView("prev");
-      navArrowRight.hidden = !findNearestOutsideView("next");
+      setHidden(navArrowLeft, !findNearestOutsideView("prev"));
+      setHidden(navArrowRight, !findNearestOutsideView("next"));
     } else {
-      navArrowLeft.hidden = true;
-      navArrowRight.hidden = true;
+      setHidden(navArrowLeft, true);
+      setHidden(navArrowRight, true);
     }
 
     const pointsByHash = new Map<string, { px: number; py: number }>();
