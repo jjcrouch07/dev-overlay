@@ -1,0 +1,123 @@
+// test/views/sync-shading.test.ts
+import { describe, it, expect } from "vitest";
+import { renderRepoDetail, repoDetailRenderKey } from "../../src/views/repo-detail-render";
+import type { CommitGraph, RepoDetailData } from "../../src/views/repo-detail-render";
+
+const twoLaneGraph: CommitGraph = {
+  lanes: [
+    { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+    { index: 1, branchName: "feat", merged: false, branchPointHash: "c1", mergeCommitHash: null },
+  ],
+  commits: [
+    { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+    { hash: "c2", message: "second", authorDate: "2026-01-02T00:00:00Z", lane: 0, x: 1, isMerge: false },
+    { hash: "f1", message: "feature", authorDate: "2026-01-02T12:00:00Z", lane: 1, x: 1, isMerge: false },
+  ],
+};
+
+const baseData: RepoDetailData = {
+  repoName: "sample-repo",
+  repoPath: "/repo",
+  graph: twoLaneGraph,
+  originHash: "c1",
+  ahead: 1,
+  fileTree: [],
+};
+
+const deps = {
+  onStartClaudeCode: () => {},
+  loadFileContent: async () => ({ isBinary: false as const, content: "" }),
+  highlight: (c: string) => c,
+};
+
+function render(branchSync: RepoDetailData["branchSync"], graph = twoLaneGraph): HTMLElement {
+  const container = document.createElement("div");
+  renderRepoDetail(container, { ...baseData, graph, branchSync }, deps);
+  return container;
+}
+
+const mainAhead = { name: "main", state: "ahead" as const, ahead: 1, behind: 0, originHash: "c1", baseHash: "c1" };
+
+describe("sync shading", () => {
+  it("draws no sync zones when branchSync is omitted or every branch is in sync", () => {
+    expect(render(undefined).querySelectorAll(".cd-sync-zone")).toHaveLength(0);
+    const inSync = render([
+      { name: "main", state: "sync", ahead: 0, behind: 0, originHash: "c2", baseHash: "c2" },
+    ]);
+    expect(inSync.querySelectorAll(".cd-sync-zone")).toHaveLength(0);
+  });
+
+  it("draws one zone rect per out-of-sync lane, classed by state", () => {
+    const container = render([
+      mainAhead,
+      { name: "feat", state: "noUpstream", ahead: 0, behind: 0, originHash: null, baseHash: null },
+    ]);
+    expect(container.querySelectorAll("rect.cd-sync-zone")).toHaveLength(2);
+    expect(container.querySelector("rect.cd-sync-zone.cd-sync-ahead")).not.toBeNull();
+    expect(container.querySelector("rect.cd-sync-zone.cd-sync-noUpstream")).not.toBeNull();
+  });
+
+  it("paints the zones behind edges and nodes", () => {
+    const container = render([mainAhead]);
+    const zone = container.querySelector(".cd-sync-zone") as Element;
+    const node = container.querySelector(".cd-node") as Element;
+    const edge = container.querySelector(".cd-edge") as Element;
+    expect(zone.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(zone.compareDocumentPosition(edge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("starts the zone to the right of its anchor commit and runs to the right edge", () => {
+    const container = render([mainAhead]);
+    const zone = container.querySelector(".cd-sync-zone") as SVGRectElement;
+    const svg = container.querySelector("svg.cd-graph-svg") as SVGElement;
+    const anchorNode = container.querySelectorAll(".cd-node")[0] as SVGElement;
+    const zoneX = Number(zone.getAttribute("x"));
+    const zoneWidth = Number(zone.getAttribute("width"));
+    expect(zoneX).toBeGreaterThan(Number(anchorNode.getAttribute("cx")));
+    expect(zoneX + zoneWidth).toBe(Number(svg.getAttribute("width")));
+  });
+
+  it("labels each zone in plain words with the commit count", () => {
+    expect(render([mainAhead]).querySelector(".cd-sync-label")?.textContent).toBe(
+      "↑ 1 ONLY ON YOUR MACHINE"
+    );
+  });
+
+  it("words behind and diverged zones differently from ahead", () => {
+    const behind = render([
+      { name: "main", state: "behind", ahead: 0, behind: 2, originHash: "c2", baseHash: "c2" },
+    ]);
+    expect(behind.querySelector(".cd-sync-label")?.textContent).toBe("↓ 2 ONLY ON GITHUB");
+    const diverged = render([
+      { name: "main", state: "diverged", ahead: 3, behind: 2, originHash: "c2", baseHash: "c1" },
+    ]);
+    expect(diverged.querySelector(".cd-sync-label")?.textContent).toBe("↑3 YOURS · ↓2 GITHUB’S");
+  });
+
+  it("adds a push / pull / merge chip beside the lane name in the legend", () => {
+    const container = render([
+      mainAhead,
+      { name: "feat", state: "diverged", ahead: 2, behind: 1, originHash: "f1", baseHash: "c1" },
+    ]);
+    const chips = Array.from(container.querySelectorAll(".cd-legend-sync")).map((c) => c.textContent);
+    expect(chips).toEqual(["↑1 push", "⇅ ↑2 ↓1 merge"]);
+  });
+
+  it("does not shade a lane that has already merged back", () => {
+    const merged: CommitGraph = {
+      ...twoLaneGraph,
+      lanes: [twoLaneGraph.lanes[0], { ...twoLaneGraph.lanes[1], merged: true, mergeCommitHash: "c2" }],
+    };
+    const container = render(
+      [{ name: "feat", state: "ahead", ahead: 1, behind: 0, originHash: "c1", baseHash: "c1" }],
+      merged
+    );
+    expect(container.querySelectorAll(".cd-sync-zone")).toHaveLength(0);
+  });
+
+  it("re-renders when sync state changes", () => {
+    const a = repoDetailRenderKey({ ...baseData, branchSync: [] });
+    const b = repoDetailRenderKey({ ...baseData, branchSync: [mainAhead] });
+    expect(a).not.toBe(b);
+  });
+});

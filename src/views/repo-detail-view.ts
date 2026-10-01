@@ -8,6 +8,7 @@ import {
   pickTrunkBranch,
   getOriginTipHash,
   getAheadCount,
+  getBranchSync,
   getGithubRemote,
   getHeadCommit,
 } from "../scanner/git-log";
@@ -169,8 +170,10 @@ export class RepoDetailView extends ItemView {
       // is no origin/<trunk> ref, and the checked-out worktree may be on a
       // different branch than trunk entirely (final review Important #7).
       const originHash = await getOriginTipHash(this.repoPath, trunkName);
-      const ahead =
-        originHash && trunkTip ? await getAheadCount(this.repoPath, originHash, trunkTip.tipHash) : 0;
+      const [ahead, branchSync] = await Promise.all([
+        originHash && trunkTip ? getAheadCount(this.repoPath, originHash, trunkTip.tipHash) : 0,
+        getBranchSync(this.repoPath, branchTips),
+      ]);
 
       this.lastLocalData = {
         repoName: this.repoName,
@@ -178,6 +181,7 @@ export class RepoDetailView extends ItemView {
         graph,
         originHash,
         ahead,
+        branchSync,
         fileTree,
         worktrees,
         selectedWorktreePath: worktreePath,
