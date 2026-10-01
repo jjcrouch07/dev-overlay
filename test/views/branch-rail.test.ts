@@ -1,6 +1,7 @@
 // test/views/branch-rail.test.ts
 import { describe, it, expect } from "vitest";
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
+import { formatCommitDate } from "../../src/format";
 import type { CommitGraph, RepoDetailData } from "../../src/views/repo-detail-render";
 
 // Two commits far enough apart in time to stay separate dots.
@@ -202,6 +203,8 @@ describe("finding a branch's flag from its name", () => {
   });
 });
 
+const FEATURE_NAME = "feature/a-rather-long-branch-name-that-keeps-going";
+
 describe("tip flags", () => {
   const withTags = (branchTags: CommitGraph["branchTags"]) => render({ ...graph, branchTags });
 
@@ -215,14 +218,42 @@ describe("tip flags", () => {
     expect(node).not.toBeNull();
   });
 
-  it("draws a GitHub pointer as a dashed flag", () => {
+  it("says in icons whose pointer a flag is: laptop = your machine, cloud = GitHub, both = same commit", () => {
+    const c = withTags([
+      { name: "main", hash: "c1" },
+      { name: "origin/main", hash: "c2", remote: true },
+      { name: FEATURE_NAME, hash: "f1", both: true },
+    ]);
+    const kinds = Array.from(c.querySelectorAll(".cd-tip-flag")).map((f) => [
+      f.querySelector(".cd-tip-icon-laptop") !== null,
+      f.querySelector(".cd-tip-icon-cloud") !== null,
+    ]);
+    expect(kinds).toEqual([
+      [true, false],
+      [false, true],
+      [true, true],
+    ]);
+  });
+
+  it("keeps the GitHub-only marker visibly different from a local one", () => {
     const c = withTags([
       { name: "main", hash: "c1" },
       { name: "origin/main", hash: "c2", remote: true },
     ]);
     const flags = Array.from(c.querySelectorAll(".cd-tip-flag"));
     expect(flags.map((f) => f.classList.contains("cd-tip-flag-remote"))).toEqual([false, true]);
-    expect(tip(c, flags[1])).toBe("origin/main (only on GitHub)");
+  });
+
+  it("explains each flag in words on hover", () => {
+    const c = withTags([
+      { name: "main", hash: "c1" },
+      { name: "origin/main", hash: "c2", remote: true },
+      { name: FEATURE_NAME, hash: "f1", both: true },
+    ]);
+    const flags = Array.from(c.querySelectorAll(".cd-tip-flag"));
+    expect(tip(c, flags[0])).toBe("main (your machine)");
+    expect(tip(c, flags[1])).toBe("origin/main (GitHub)");
+    expect(tip(c, flags[2])).toBe(`${FEATURE_NAME} (your machine and GitHub, same commit)`);
   });
 
   it("skips a flag whose commit is not drawn", () => {
@@ -239,5 +270,65 @@ describe("tip flags", () => {
     expect(more.querySelector("text")!.textContent).toBe("+2");
     expect(tip(c, more)).toBe("Also at this branch's tip: Josiah, form-contexts");
     expect(c.querySelectorAll(".cd-tip-flag")).toHaveLength(1); // only main has a lane
+  });
+});
+
+describe("branch tips that are off screen", () => {
+  const FEATURE = "feature/a-rather-long-branch-name-that-keeps-going";
+  const zoomedIn = (tags: CommitGraph["branchTags"]) => {
+    const c = render({ ...graph, branchTags: tags });
+    const zoomIn = c.querySelector(".cd-zoom-in") as HTMLElement;
+    for (let i = 0; i < 60; i++) zoomIn.click();
+    return c;
+  };
+  const hoverRow = (c: HTMLElement, name: string) =>
+    rowFor(c, name).dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+
+  it("still points at a tip that is off the right edge, and says when it is", () => {
+    const c = zoomedIn([{ name: FEATURE, hash: "f1" }]); // f1 is Jan 20, window is around Jan 13
+    expect(c.querySelector(".cd-node[data-hash='f1']")).toBeNull(); // confirms it is off screen
+    hoverRow(c, FEATURE);
+    const leader = c.querySelector(".cd-flag-leader") as SVGLineElement;
+    expect(leader).not.toBeNull();
+    const chip = c.querySelector(".cd-flag-offscreen") as SVGElement;
+    expect(chip.textContent).toContain(formatCommitDate("2026-01-20T00:00:00Z"));
+    expect(chip.classList.contains("cd-flag-offscreen-right")).toBe(true);
+    const svg = c.querySelector(".cd-graph-svg") as SVGElement;
+    const width = Number(svg.getAttribute("width"));
+    expect(Number(leader.getAttribute("x2"))).toBeGreaterThan(width - 40);
+  });
+
+  it("points left for a tip before the window", () => {
+    const c = zoomedIn([{ name: "main", hash: "c1" }]); // Jan 1
+    hoverRow(c, "main");
+    const chip = c.querySelector(".cd-flag-offscreen") as SVGElement;
+    expect(chip.classList.contains("cd-flag-offscreen-left")).toBe(true);
+    const rail = c.querySelector(".cd-rail-bg") as SVGRectElement;
+    const railRight = Number(rail.getAttribute("x")) + Number(rail.getAttribute("width"));
+    expect(Number((c.querySelector(".cd-flag-leader") as SVGLineElement).getAttribute("x2"))).toBeLessThan(railRight + 60);
+  });
+
+  it("removes the off-screen marker when the pointer leaves", () => {
+    const c = zoomedIn([{ name: FEATURE, hash: "f1" }]);
+    hoverRow(c, FEATURE);
+    expect(c.querySelectorAll(".cd-flag-offscreen").length).toBeGreaterThan(0);
+    rowFor(c, FEATURE).dispatchEvent(new MouseEvent("mouseleave"));
+    expect(c.querySelectorAll(".cd-flag-offscreen, .cd-flag-leader")).toHaveLength(0);
+  });
+
+  it("clicking a branch name pans the graph to its tip", () => {
+    const c = zoomedIn([{ name: FEATURE, hash: "f1" }]);
+    expect(c.querySelector(".cd-node[data-hash='f1']")).toBeNull();
+    (rowFor(c, FEATURE) as unknown as HTMLElement).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(c.querySelector(".cd-node[data-hash='f1']")).not.toBeNull();
+  });
+
+  it("makes the rows reachable and operable from the keyboard", () => {
+    const c = zoomedIn([{ name: FEATURE, hash: "f1" }]);
+    const row = rowFor(c, FEATURE);
+    expect(row.getAttribute("role")).toBe("button");
+    expect(row.getAttribute("tabindex")).toBe("0");
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(c.querySelector(".cd-node[data-hash='f1']")).not.toBeNull();
   });
 });

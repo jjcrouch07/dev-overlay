@@ -67,8 +67,9 @@ function branchColorSlots(localTips: BranchTip[], remoteTips: BranchTip[], trunk
   return new Map(names.map((name, i) => [name, (i % BRANCH_COLOR_COUNT) + 1]));
 }
 
-function plainTags(tips: BranchTip[]): BranchTag[] {
-  return tips.map((tip) => ({ name: tip.name, hash: tip.tipHash }));
+// Every pointer in the GitHub view is GitHub's, under its plain name.
+function githubTags(tips: BranchTip[]): BranchTag[] {
+  return tips.map((tip) => ({ name: tip.name, hash: tip.tipHash, remote: true }));
 }
 
 export function buildGraphForView(input: GraphViewInput): CommitGraph {
@@ -79,10 +80,12 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   let tags: BranchTag[];
   if (view === "mine" || !canUseRemote) {
     graph = buildCommitGraph(commits, localTips, trunkName);
-    tags = plainTags(localTips);
+    // Local pointers, plus GitHub's where a copy sits on a commit this graph draws. A GitHub
+    // pointer on a commit the graph doesn't contain is dropped below.
+    tags = compareTags(localTips, remoteTips);
   } else if (view === "gh") {
     graph = buildCommitGraph(commits, remoteTips, trunkName);
-    tags = plainTags(remoteTips);
+    tags = githubTags(remoteTips);
   } else {
     graph = buildCommitGraph(commits, unionTips(localTips, remoteTips), trunkName);
     tags = compareTags(localTips, remoteTips);
