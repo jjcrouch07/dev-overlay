@@ -445,7 +445,14 @@ export function renderRepoDetail(
     }
 
     setVisibleRange(targetMs - widthMs / 2, targetMs + widthMs / 2);
+    flashCommitAtHash(hash);
+  }
 
+  // Draws the jump-flash ring on an already-visible commit. Shared by jumpToCommitHash (which
+  // first zooms tight enough to isolate it) and panToCommitHash (which doesn't change zoom at
+  // all) — both end with the same "confirm it landed" flash once the commit is on screen.
+  function flashCommitAtHash(hash: string): void {
+    const containerWidth = currentContainerWidth();
     const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
     const pxPerMinute = rangeMinutes > 0 ? containerWidth / rangeMinutes : containerWidth;
     const resolved = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs).find(
@@ -466,6 +473,19 @@ export function renderRepoDetail(
     flash.setAttribute("class", "cd-node-jump-flash");
     flash.addEventListener("animationend", () => flash.remove());
     svg.appendChild(flash);
+  }
+
+  // Re-centers the visible window on a commit at the CURRENT zoom level, rather than zooming in
+  // to isolate it like jumpToCommitHash does — used by the off-screen nav arrows, where the user
+  // just skipped past the edge of their current view and wants to keep that same context, not
+  // get dropped into a tight close-up of a single commit.
+  function panToCommitHash(hash: string): void {
+    const target = layout.commits.find((c) => c.hash === hash);
+    if (!target) return;
+    const targetMs = Date.parse(target.authorDate);
+    const currentWidthMs = visibleEndMs - visibleStartMs;
+    setVisibleRange(targetMs - currentWidthMs / 2, targetMs + currentWidthMs / 2);
+    flashCommitAtHash(hash);
   }
 
   // Nearest commit strictly before/after the current visible window, restricted to the active
@@ -491,11 +511,11 @@ export function renderRepoDetail(
 
   navArrowLeft.addEventListener("click", () => {
     const target = findNearestOutsideView("prev");
-    if (target) jumpToCommitHash(target.hash);
+    if (target) panToCommitHash(target.hash);
   });
   navArrowRight.addEventListener("click", () => {
     const target = findNearestOutsideView("next");
-    if (target) jumpToCommitHash(target.hash);
+    if (target) panToCommitHash(target.hash);
   });
 
   function drawEdge(
