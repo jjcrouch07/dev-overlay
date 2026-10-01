@@ -159,6 +159,14 @@
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
   scroll-behavior: smooth;
+  /* Panning/zooming is handled entirely by the custom wheel/drag handlers below — overflow stays
+     `auto` so a tall multi-lane graph is still reachable (trackpad/OS scroll, or dragging the
+     thumb), but the scrollbar chrome itself is just visual clutter on top of those controls. */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* legacy Edge */
+}
+.cd-graph::-webkit-scrollbar {
+  display: none; /* Obsidian's Chromium/Electron runtime */
 }
 .cd-nav-arrow {
   position: absolute;
