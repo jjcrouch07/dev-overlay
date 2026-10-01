@@ -102,16 +102,39 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const SYNC_LABEL_CHAR_PX = 6.6;
 
 // In-band wording says whose commits sit past the boundary; the chip says what to do about it.
+//
+// "Ahead"/"behind" compare a branch with its own origin branch, but a commit can already be on
+// the other side under a different branch (a local `Josiah` branch can hold nearly everything
+// origin/main is "ahead" by). When only some of the count is genuinely new, the wording says
+// so instead of calling all of it "only on" one side.
 function syncZoneLabel(zone: SyncZone): string {
-  if (zone.state === "ahead") return `↑ ${zone.ahead} ONLY ON YOUR MACHINE`;
-  if (zone.state === "behind") return `↓ ${zone.behind} ONLY ON GITHUB`;
+  if (zone.state === "ahead") {
+    const fresh = zone.aheadNew ?? zone.ahead;
+    if (fresh === zone.ahead) return `↑ ${zone.ahead} ONLY ON YOUR MACHINE`;
+    return fresh === 0
+      ? `↑ ${zone.ahead} AHEAD OF ORIGIN · ALL ON OTHER GITHUB BRANCHES`
+      : `↑ ${zone.ahead} AHEAD OF ORIGIN · ${fresh} NOT ON GITHUB`;
+  }
+  if (zone.state === "behind") {
+    const fresh = zone.behindNew ?? zone.behind;
+    if (fresh === zone.behind) return `↓ ${zone.behind} ONLY ON GITHUB`;
+    return fresh === 0
+      ? `↓ ${zone.behind} BEHIND ORIGIN · ALL ON YOUR OTHER BRANCHES`
+      : `↓ ${zone.behind} BEHIND ORIGIN · ${fresh} NEW TO YOUR MACHINE`;
+  }
   if (zone.state === "diverged") return `↑${zone.ahead} YOURS · ↓${zone.behind} GITHUB’S`;
   return "NOT ON GITHUB";
 }
 
 function syncZoneChip(zone: SyncZone): string {
-  if (zone.state === "ahead") return `↑${zone.ahead} push`;
-  if (zone.state === "behind") return `↓${zone.behind} pull`;
+  if (zone.state === "ahead") {
+    const fresh = zone.aheadNew ?? zone.ahead;
+    return fresh === zone.ahead ? `↑${zone.ahead} push` : `↑${zone.ahead} push (${fresh} new)`;
+  }
+  if (zone.state === "behind") {
+    const fresh = zone.behindNew ?? zone.behind;
+    return fresh === zone.behind ? `↓${zone.behind} pull` : `↓${zone.behind} pull (${fresh} new)`;
+  }
   if (zone.state === "diverged") return `⇅ ↑${zone.ahead} ↓${zone.behind} merge`;
   return "publish";
 }
