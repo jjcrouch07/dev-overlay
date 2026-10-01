@@ -506,6 +506,15 @@ rect.cd-sync-zone {
   pointer-events: none;
 }
 rect.cd-sync-zone.cd-sync-noUpstream { fill: url(#cd-sync-hatch); }
+/* Commits GitHub has that this machine already holds under another branch: neutral and darker
+   than the orange "new to you" band beside it, so the two numbers can't be read as one pile. */
+rect.cd-sync-held {
+  fill: color-mix(in srgb, var(--text-faint) 30%, transparent);
+  stroke: color-mix(in srgb, var(--text-faint) 50%, transparent);
+  stroke-width: 1;
+  pointer-events: all; /* so the tooltip works; nodes are drawn later and stay on top */
+}
+text.cd-sync-label.cd-sync-held-label { fill: var(--text-muted); }
 .cd-sync-hatch-line { stroke: color-mix(in srgb, var(--text-faint) 55%, transparent); stroke-width: 2; }
 line.cd-sync-boundary {
   stroke: var(--cd-sync-color);

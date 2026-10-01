@@ -18,6 +18,11 @@ export interface SyncZone {
   notOnGithub?: number;
   /** Commit where the lane stops agreeing with GitHub; the shading starts to its right. */
   anchorHash: string | null;
+  /**
+   * Only when `anchorHash` was moved right of the merge-base: the merge-base commit. The stretch
+   * between the two is commits GitHub has that this machine already has under another branch.
+   */
+  baseAnchorHash?: string;
 }
 
 /** The lane commit just before its earliest GitHub-only commit, or null if none is drawn. */
@@ -42,10 +47,15 @@ export function computeSyncZones(graph: CommitGraph, branchSync: BranchSync[]): 
     if (!sync || sync.state === "sync") continue;
 
     let anchorHash = sync.baseHash;
+    let baseAnchorHash: string | undefined;
     if (sync.state === "behind" || sync.state === "diverged") {
       // The merge-base can sit far left of the commits GitHub actually has extra, so when those
       // are drawn start the band just before the first of them.
-      anchorHash = beforeFirstGithubOnly(graph, lane.index) ?? anchorHash;
+      const moved = beforeFirstGithubOnly(graph, lane.index);
+      if (moved && moved !== anchorHash) {
+        baseAnchorHash = anchorHash ?? undefined;
+        anchorHash = moved;
+      }
     } else if (sync.state === "noUpstream") {
       // Nothing to compare against, so shade from where the branch started instead.
       const earliest = graph.commits
@@ -67,6 +77,7 @@ export function computeSyncZones(graph: CommitGraph, branchSync: BranchSync[]): 
       behindNew: sync.behindNew,
       notOnGithub: sync.notOnGithub,
       anchorHash,
+      ...(baseAnchorHash ? { baseAnchorHash } : {}),
     });
   }
   return zones;
