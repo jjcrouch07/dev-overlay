@@ -38,6 +38,22 @@ export function buildCommitGraph(
   const claimed = new Map<string, number>();
   trunkSpine.forEach((hash) => claimed.set(hash, 0));
 
+  // For every commit, the OLDEST trunk commit that contains it (through any parent, not just
+  // the first). A branch merged straight into the trunk is a direct parent of that commit, but
+  // one merged through another branch only shows up here: that branch's own merge reaches the
+  // trunk, and this finds where. Walking the spine oldest-first means each commit is claimed by
+  // the earliest trunk commit that reaches it.
+  const trunkContaining = new Map<string, string>();
+  for (const spineHash of trunkSpine) {
+    const pending = [spineHash];
+    while (pending.length > 0) {
+      const hash = pending.pop()!;
+      if (trunkContaining.has(hash)) continue;
+      trunkContaining.set(hash, spineHash);
+      pending.push(...(byHash.get(hash)?.parents ?? []));
+    }
+  }
+
   const lanes: GraphLane[] = [
     { index: 0, branchName: trunkName, merged: true, branchPointHash: null, mergeCommitHash: null },
   ];
@@ -64,9 +80,15 @@ export function buildCommitGraph(
     laneCommits.set(laneIndex, spine);
 
     const branchTipHashes = tipHashesOf(branch);
-    const mergeCommit = trunkSpine.find((hash) =>
+    const directMerge = trunkSpine.find((hash) =>
       byHash.get(hash)?.parents.some((parent) => branchTipHashes.includes(parent))
     );
+    // Not a direct parent of any trunk commit: it may still have reached the trunk through
+    // another branch. A tip that IS a trunk commit is the trunk itself, not a merge.
+    const indirectMerge = branchTipHashes
+      .map((tip) => trunkContaining.get(tip))
+      .find((containing, i) => containing !== undefined && containing !== branchTipHashes[i]);
+    const mergeCommit = directMerge ?? indirectMerge;
 
     lanes.push({
       index: laneIndex,

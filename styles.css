@@ -469,6 +469,28 @@
   fill: var(--background-secondary-alt);
 }
 
+/* Branch tags: a branch's name pinned beside its tip commit, outlined in the lane's color. A
+   pointer on GitHub (origin/<name>) is dashed and muted so it reads as "where GitHub is". */
+.cd-branch-tag { pointer-events: none; }
+.cd-branch-tag-box {
+  fill: var(--background-primary);
+  stroke: var(--interactive-accent);
+  stroke-width: 1.5;
+}
+.cd-branch-tag-box.cd-lane-1 { stroke: var(--color-cyan); }
+.cd-branch-tag-box.cd-lane-2 { stroke: var(--color-purple); }
+.cd-branch-tag-box.cd-lane-3 { stroke: var(--color-pink); }
+.cd-branch-tag-box.cd-lane-4 { stroke: var(--color-orange); }
+.cd-branch-tag-box.cd-lane-5 { stroke: var(--color-yellow); }
+.cd-branch-tag-box.cd-lane-6 { stroke: var(--color-red); }
+.cd-branch-tag-text {
+  fill: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: 10px;
+}
+.cd-branch-tag-remote .cd-branch-tag-box { stroke-dasharray: 3 2; }
+.cd-branch-tag-remote .cd-branch-tag-text { fill: var(--text-muted); }
+
 /* Sync shading: ahead = blue (push), behind = orange (pull), diverged = red (merge), no upstream
    = grey hatching (publish). State is also carried by text (label + legend chip), never color
    alone. Sets --cd-sync-color per state so the zone, boundary, label and chip share one source. */

@@ -79,6 +79,49 @@ describe("buildGraphForView", () => {
   });
 });
 
+describe("branch tags", () => {
+  const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
+
+  it("my machine tags each local branch at its tip", () => {
+    const graph = buildGraphForView({ ...base, view: "mine" });
+    expect(graph.branchTags).toEqual([
+      { name: "main", hash: "l2" },
+      { name: "feat", hash: "f1" },
+    ]);
+  });
+
+  it("GitHub tags each of origin's branches at its tip, under its plain name", () => {
+    const graph = buildGraphForView({ ...base, view: "gh" });
+    expect(graph.branchTags).toEqual([
+      { name: "main", hash: "g2" },
+      { name: "gh-branch", hash: "r1" },
+    ]);
+  });
+
+  it("compare tags both pointers where they differ, marking origin's as remote", () => {
+    const graph = buildGraphForView({ ...base, view: "compare" });
+    expect(graph.branchTags).toEqual(
+      expect.arrayContaining([
+        { name: "main", hash: "l2" },
+        { name: "origin/main", hash: "g2", remote: true },
+        { name: "feat", hash: "f1" },
+        { name: "origin/gh-branch", hash: "r1", remote: true },
+      ])
+    );
+    expect(graph.branchTags).toHaveLength(4);
+  });
+
+  it("compare uses one tag when local and origin point at the same commit", () => {
+    const graph = buildGraphForView({
+      ...base,
+      localTips: [{ name: "main", tipHash: "c2" }],
+      remoteTips: [{ name: "main", tipHash: "c2" }],
+      view: "compare",
+    });
+    expect(graph.branchTags).toEqual([{ name: "main", hash: "c2" }]);
+  });
+});
+
 describe("hasRemoteTrunk", () => {
   it("is true only when origin has the trunk branch", () => {
     expect(hasRemoteTrunk(remoteTips, "main")).toBe(true);

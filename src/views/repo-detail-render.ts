@@ -1426,6 +1426,49 @@ export function renderRepoDetail(
       tick.setAttribute("y2", String(originPoint.py + NODE_RADIUS + 24));
       svg.appendChild(tick);
     }
+
+    // Branch tags: every branch's name, pinned beside the commit its tip is on. A branch with no
+    // commits of its own to draw (fast-forwarded into the trunk, say) would otherwise be
+    // invisible. Drawn last so a tag is never hidden under a commit or an edge. Several tags on
+    // one commit stack downward instead of overlapping.
+    const BRANCH_TAG_GAP_PX = 5;
+    const BRANCH_TAG_HEIGHT_PX = 15;
+    const BRANCH_TAG_CHAR_PX = 6.2;
+    const BRANCH_TAG_MAX_CHARS = 24;
+    const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
+    const tagsAlreadyAt = new Map<string, number>();
+    for (const tag of data.graph.branchTags ?? []) {
+      const point = pointsByHash.get(tag.hash);
+      const commit = graphCommitsByHash.get(tag.hash);
+      if (!point || !commit) continue; // off-screen, clustered away, or not in this graph
+
+      const slot = tagsAlreadyAt.get(tag.hash) ?? 0;
+      tagsAlreadyAt.set(tag.hash, slot + 1);
+      const radius = capsuleMemberHashes.has(tag.hash) ? BUBBLE_RADIUS : NODE_RADIUS;
+      const label = truncate(tag.name, BRANCH_TAG_MAX_CHARS);
+      const width = label.length * BRANCH_TAG_CHAR_PX + 10;
+      const left = point.px + radius + BRANCH_TAG_GAP_PX;
+      const top = point.py - BRANCH_TAG_HEIGHT_PX / 2 + slot * (BRANCH_TAG_HEIGHT_PX + 2);
+
+      const group = document.createElementNS(SVG_NS, "g");
+      group.setAttribute("class", tag.remote ? "cd-branch-tag cd-branch-tag-remote" : "cd-branch-tag");
+      const box = document.createElementNS(SVG_NS, "rect");
+      box.setAttribute("class", `cd-branch-tag-box cd-lane-${commit.lane}`);
+      box.setAttribute("x", String(left));
+      box.setAttribute("y", String(top));
+      box.setAttribute("width", String(width));
+      box.setAttribute("height", String(BRANCH_TAG_HEIGHT_PX));
+      box.setAttribute("rx", "3");
+      const text = document.createElementNS(SVG_NS, "text");
+      text.setAttribute("class", "cd-branch-tag-text");
+      text.setAttribute("x", String(left + 5));
+      text.setAttribute("y", String(top + BRANCH_TAG_HEIGHT_PX / 2 + 3.5));
+      text.textContent = label;
+      const title = document.createElementNS(SVG_NS, "title");
+      title.textContent = tag.remote ? `${tag.name} (on GitHub)` : tag.name;
+      group.append(box, text, title);
+      svg.appendChild(group);
+    }
   }
 
   renderGraphFilter(
