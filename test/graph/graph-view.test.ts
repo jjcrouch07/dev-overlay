@@ -118,7 +118,7 @@ describe("branch tags", () => {
       remoteTips: [{ name: "main", tipHash: "c2" }],
       view: "compare",
     });
-    expect(graph.branchTags).toEqual([{ name: "main", hash: "c2" }]);
+    expect(graph.branchTags).toEqual([{ name: "main", hash: "c2", both: true }]);
   });
 });
 

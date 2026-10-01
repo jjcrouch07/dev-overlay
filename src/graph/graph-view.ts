@@ -42,9 +42,10 @@ function compareTags(localTips: BranchTip[], remoteTips: BranchTip[]): BranchTag
   const localNames = new Set(localTips.map((tip) => tip.name));
   const tags: BranchTag[] = [];
   for (const local of localTips) {
-    tags.push({ name: local.name, hash: local.tipHash });
     const remote = remoteByName.get(local.name);
-    if (remote && remote.tipHash !== local.tipHash) {
+    const same = remote !== undefined && remote.tipHash === local.tipHash;
+    tags.push(same ? { name: local.name, hash: local.tipHash, both: true } : { name: local.name, hash: local.tipHash });
+    if (remote && !same) {
       tags.push({ name: `origin/${local.name}`, hash: remote.tipHash, remote: true });
     }
   }

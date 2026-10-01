@@ -67,6 +67,8 @@ export interface BranchTag {
   hash: string;
   /** True for a pointer on GitHub (origin/<name>) drawn alongside the local one. */
   remote?: boolean;
+  /** True for a local branch whose origin/<name> points at the very same commit. */
+  both?: boolean;
 }
 
 export interface CommitGraph {
