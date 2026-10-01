@@ -141,7 +141,24 @@ describe("branch color slots", () => {
     const compare = buildGraphForView({ ...base, view: "compare" });
     const slots = compare.lanes.filter((l) => l.index !== 0).map((l) => l.colorSlot);
     expect(new Set(slots).size).toBe(slots.length);
-    expect(slots.every((s) => s !== undefined && s >= 1 && s <= 6)).toBe(true);
+    expect(slots.every((s) => s !== undefined && s >= 1 && s <= 7)).toBe(true);
+  });
+
+  it("gives seven branches seven different colors (a repo like talon-hub)", () => {
+    const names = ["a", "b", "c", "d", "e", "f", "g"];
+    const many = buildGraphForView({
+      commits: [
+        commit("c1", [], "2026-01-01T00:00:00Z"),
+        ...names.map((n, i) => commit(`t${n}`, ["c1"], `2026-01-0${i + 2}T00:00:00Z`)),
+      ],
+      localTips: [{ name: "main", tipHash: "c1" }, ...names.map((n) => ({ name: n, tipHash: `t${n}` }))],
+      remoteTips: [{ name: "main", tipHash: "c1" }],
+      trunkName: "main",
+      view: "mine",
+    });
+    const slots = many.lanes.filter((l) => l.index !== 0).map((l) => l.colorSlot);
+    expect(slots).toHaveLength(7);
+    expect(new Set(slots).size).toBe(7);
   });
 
   it("leaves the trunk on slot 0", () => {

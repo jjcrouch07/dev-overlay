@@ -150,6 +150,14 @@ describe("sync shading", () => {
     expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↓174 pull (16 new)");
   });
 
+  it("prints the band's words on top of the commits so they stay readable", () => {
+    const container = render([mainAhead]);
+    const lastNode = Array.from(container.querySelectorAll(".cd-node")).pop() as Element;
+    const label = container.querySelector(".cd-sync-label") as Element;
+    expect(lastNode.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(label.classList.contains("cd-sync-label")).toBe(true);
+  });
+
   describe("a behind band split by what you already have", () => {
     const compareGraph: CommitGraph = {
       lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],

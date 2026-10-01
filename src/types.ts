@@ -50,7 +50,7 @@ export interface GraphLane {
   merged: boolean;
   branchPointHash: string | null;
   mergeCommitHash: string | null;
-  /** Which of the 6 branch colors to use (0 = trunk). Fixed per branch name across all views. */
+  /** Which of the 7 branch colors to use (0 = trunk). Fixed per branch name across all views. */
   colorSlot?: number;
   /** A branch with this name exists on this machine / on GitHub (same in every view). */
   onMachine?: boolean;

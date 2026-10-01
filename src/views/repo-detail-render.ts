@@ -538,12 +538,12 @@ export function renderRepoDetail(
   // on top of the graph. The time axis starts to its right. Without lanes there is no rail and
   // the left margin stays the plain edge padding.
   const RAIL_NAME_MAX_CHARS = 30;
-  const RAIL_CHAR_PX = 6.6;
-  const RAIL_ICONS_PX = 66; // laptop + cloud + "+N" chip
+  const RAIL_CHAR_PX = 7;
+  const RAIL_ICONS_PX = 72; // laptop + cloud + "+N" chip
   const railWidth =
     data.graph.lanes.length > 0
       ? Math.ceil(
-          16 +
+          22 +
             Math.max(...data.graph.lanes.map((l) => Math.min(l.branchName.length, RAIL_NAME_MAX_CHARS))) *
               RAIL_CHAR_PX +
             RAIL_ICONS_PX
@@ -939,6 +939,10 @@ export function renderRepoDetail(
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
+    // Sync-band words are collected here and drawn after the commits, so a capsule or flag never
+    // sits on top of them.
+    const deferredSyncLabels: SVGElement[] = [];
+
     // Date ruler: a fixed band pinned to the bottom of the (possibly stretched) svg, with a
     // gridline running up from each tick through the full graph height — drawn in the same
     // screen-pixel space as the commit nodes, so it pans/zooms exactly in sync and always shows
@@ -1013,7 +1017,7 @@ export function renderRepoDetail(
               heldLabel.setAttribute("x", String(heldX + 8));
               heldLabel.setAttribute("y", String(bandTop + Math.min(13, bandHeight / 2)));
               heldLabel.textContent = heldText;
-              svg.appendChild(heldLabel);
+              deferredSyncLabels.push(heldLabel);
             }
           }
         }
@@ -1044,7 +1048,7 @@ export function renderRepoDetail(
         if (!labelFits) zoneLabel.setAttribute("text-anchor", "end");
         zoneLabel.setAttribute("y", String(bandTop + Math.min(13, bandHeight / 2)));
         zoneLabel.textContent = labelText;
-        svg.appendChild(zoneLabel);
+        deferredSyncLabels.push(zoneLabel);
       }
     }
 
@@ -1574,11 +1578,16 @@ export function renderRepoDetail(
     // GitHub pointer is dashed. Names live in the rail, so nothing here can overlap. A branch with
     // no lane of its own (fast-forwarded into the trunk, say) has no flag; it is listed on the rail
     // row of the lane its tip sits on instead.
-    const TIP_FLAG_POLE_PX = 14;
-    const TIP_FLAG_PENNANT_PX = 9;
+    const TIP_FLAG_POLE_PX = 18;
+    const TIP_FLAG_PENNANT_PX = 12;
     const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
     const laneByName = new Map(data.graph.lanes.map((l) => [l.branchName, l]));
     const alsoAtLane = new Map<number, string[]>();
+    // Where each named lane's flags are drawn, so hovering its rail row can find them, and which
+    // other lane a branch's tip actually sits on (a branch merged into the trunk has no row of
+    // its own to put its flag on).
+    const flagsByLane = new Map<number, { el: SVGGElement; px: number; py: number }[]>();
+    const tipOnLaneNote = new Map<number, string>();
     for (const tag of data.graph.branchTags ?? []) {
       const commit = graphCommitsByHash.get(tag.hash);
       if (!commit) continue; // not in this graph
@@ -1586,6 +1595,10 @@ export function renderRepoDetail(
       if (!lane) {
         alsoAtLane.set(commit.lane, [...(alsoAtLane.get(commit.lane) ?? []), tag.name]);
         continue;
+      }
+      if (commit.lane !== lane.index) {
+        const host = data.graph.lanes.find((l) => l.index === commit.lane)?.branchName;
+        if (host) tipOnLaneNote.set(lane.index, host);
       }
       const point = pointsByHash.get(tag.hash);
       if (!point) continue; // off-screen or clustered away
@@ -1613,7 +1626,14 @@ export function renderRepoDetail(
       );
       flag.appendChild(shape);
       svg.appendChild(flag);
+      flagsByLane.set(lane.index, [
+        ...(flagsByLane.get(lane.index) ?? []),
+        { el: flag, px: point.px, py: topY - TIP_FLAG_POLE_PX / 2 },
+      ]);
     }
+
+    // Words for the sync bands, now that the commits and flags are down.
+    for (const label of deferredSyncLabels) svg.appendChild(label);
 
     // The rail: drawn last so it also hides anything panned underneath it. One row per lane, level
     // with that lane, with the full branch name and two icons: a laptop (this machine has the
@@ -1652,10 +1672,33 @@ export function renderRepoDetail(
               : lane.onMachine
                 ? "only on your machine"
                 : "";
-        attachTooltip(row, where ? `${lane.branchName}: ${where}` : lane.branchName);
-        // Hovering a branch's name brings its connectors to full strength.
-        row.addEventListener("mouseenter", () => focusLaneConnectors(lane.index, true));
-        row.addEventListener("mouseleave", () => focusLaneConnectors(lane.index, false));
+        const tipNote = tipOnLaneNote.get(lane.index);
+        attachTooltip(
+          row,
+          (where ? `${lane.branchName}: ${where}` : lane.branchName) + (tipNote ? ` · tip is on ${tipNote}` : "")
+        );
+        // Hovering a branch's name brings its connectors to full strength, enlarges its flag(s) and
+        // draws a line from the name to them, so the name can be matched to its place on the graph.
+        const leaders: SVGLineElement[] = [];
+        row.addEventListener("mouseenter", () => {
+          focusLaneConnectors(lane.index, true);
+          for (const f of flagsByLane.get(lane.index) ?? []) {
+            f.el.classList.add("cd-tip-flag-focus");
+            const leader = document.createElementNS(SVG_NS, "line");
+            leader.setAttribute("class", `cd-flag-leader cd-lane-${laneSlot(lane.index)}`);
+            leader.setAttribute("x1", String(railWidth));
+            leader.setAttribute("y1", String(y));
+            leader.setAttribute("x2", String(f.px));
+            leader.setAttribute("y2", String(f.py));
+            svg.appendChild(leader);
+            leaders.push(leader);
+          }
+        });
+        row.addEventListener("mouseleave", () => {
+          focusLaneConnectors(lane.index, false);
+          for (const f of flagsByLane.get(lane.index) ?? []) f.el.classList.remove("cd-tip-flag-focus");
+          leaders.splice(0).forEach((l) => l.remove());
+        });
         // A transparent strip so the whole row answers to the pointer, not just its glyphs.
         const hit = document.createElementNS(SVG_NS, "rect");
         hit.setAttribute("class", "cd-rail-hit");

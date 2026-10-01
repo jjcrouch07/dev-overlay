@@ -261,7 +261,7 @@
   stroke-width: 2;
   stroke-dasharray: 3 3;
 }
-.cd-graph-svg .cd-node.cd-lane-0.cd-side-github { stroke: var(--interactive-accent); }
+.cd-graph-svg .cd-node.cd-lane-0.cd-side-github { stroke: var(--text-normal); }
 .cd-graph-svg .cd-node.cd-side-local {
   stroke: var(--color-blue);
   stroke-width: 3;
@@ -330,14 +330,15 @@
   height: 8px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: var(--interactive-accent);
+  background: var(--text-normal);
 }
 .cd-legend-swatch.cd-lane-1 { background: var(--color-cyan); }
-.cd-legend-swatch.cd-lane-2 { background: var(--color-purple); }
+.cd-legend-swatch.cd-lane-2 { background: var(--color-orange); }
 .cd-legend-swatch.cd-lane-3 { background: var(--color-pink); }
-.cd-legend-swatch.cd-lane-4 { background: var(--color-orange); }
-.cd-legend-swatch.cd-lane-5 { background: var(--color-yellow); }
-.cd-legend-swatch.cd-lane-6 { background: var(--color-red); }
+.cd-legend-swatch.cd-lane-4 { background: var(--color-green); }
+.cd-legend-swatch.cd-lane-5 { background: var(--color-red); }
+.cd-legend-swatch.cd-lane-6 { background: var(--color-yellow); }
+.cd-legend-swatch.cd-lane-7 { background: var(--color-blue); }
 .cd-legend-label {
   font-family: var(--font-monospace);
   font-size: 11px;
@@ -446,38 +447,43 @@
    neutral; other lanes/worktree branches cycle through Obsidian's
    theme-provided palette so each branch reads as a distinct color, in
    both light and dark themes */
+/* The trunk is neutral, not the theme accent (often purple): no branch is drawn in purple, so
+   no two branches can share the trunk's color. */
 .cd-node {
-  fill: var(--interactive-accent);
+  fill: var(--text-normal);
 }
 .cd-edge {
   stroke: var(--text-faint);
   stroke-width: 2;
 }
 .cd-node.cd-lane-1, .cd-edge.cd-lane-1 { fill: var(--color-cyan); stroke: var(--color-cyan); }
-.cd-node.cd-lane-2, .cd-edge.cd-lane-2 { fill: var(--color-purple); stroke: var(--color-purple); }
+.cd-node.cd-lane-2, .cd-edge.cd-lane-2 { fill: var(--color-orange); stroke: var(--color-orange); }
 .cd-node.cd-lane-3, .cd-edge.cd-lane-3 { fill: var(--color-pink); stroke: var(--color-pink); }
-.cd-node.cd-lane-4, .cd-edge.cd-lane-4 { fill: var(--color-orange); stroke: var(--color-orange); }
-.cd-node.cd-lane-5, .cd-edge.cd-lane-5 { fill: var(--color-yellow); stroke: var(--color-yellow); }
-.cd-node.cd-lane-6, .cd-edge.cd-lane-6 { fill: var(--color-red); stroke: var(--color-red); }
+.cd-node.cd-lane-4, .cd-edge.cd-lane-4 { fill: var(--color-green); stroke: var(--color-green); }
+.cd-node.cd-lane-5, .cd-edge.cd-lane-5 { fill: var(--color-red); stroke: var(--color-red); }
+.cd-node.cd-lane-6, .cd-edge.cd-lane-6 { fill: var(--color-yellow); stroke: var(--color-yellow); }
+.cd-node.cd-lane-7, .cd-edge.cd-lane-7 { fill: var(--color-blue); stroke: var(--color-blue); }
 
 /* capsule fill stays neutral (set below); only its stroke follows the lane
    color, matching how .cd-node/.cd-edge cycle through the same palette */
 .cd-capsule.cd-lane-1 { stroke: var(--color-cyan); }
-.cd-capsule.cd-lane-2 { stroke: var(--color-purple); }
+.cd-capsule.cd-lane-2 { stroke: var(--color-orange); }
 .cd-capsule.cd-lane-3 { stroke: var(--color-pink); }
-.cd-capsule.cd-lane-4 { stroke: var(--color-orange); }
-.cd-capsule.cd-lane-5 { stroke: var(--color-yellow); }
-.cd-capsule.cd-lane-6 { stroke: var(--color-red); }
+.cd-capsule.cd-lane-4 { stroke: var(--color-green); }
+.cd-capsule.cd-lane-5 { stroke: var(--color-red); }
+.cd-capsule.cd-lane-6 { stroke: var(--color-yellow); }
+.cd-capsule.cd-lane-7 { stroke: var(--color-blue); }
 
 /* stroke only, not fill — .cd-branch-edge/.cd-merge-edge are <path> curves
    that must stay fill: none (set below); a combined rule with .cd-node's
    fill would paint a filled wedge across the curve instead of a thin line */
 .cd-branch-edge.cd-lane-1, .cd-merge-edge.cd-lane-1 { stroke: var(--color-cyan); }
-.cd-branch-edge.cd-lane-2, .cd-merge-edge.cd-lane-2 { stroke: var(--color-purple); }
+.cd-branch-edge.cd-lane-2, .cd-merge-edge.cd-lane-2 { stroke: var(--color-orange); }
 .cd-branch-edge.cd-lane-3, .cd-merge-edge.cd-lane-3 { stroke: var(--color-pink); }
-.cd-branch-edge.cd-lane-4, .cd-merge-edge.cd-lane-4 { stroke: var(--color-orange); }
-.cd-branch-edge.cd-lane-5, .cd-merge-edge.cd-lane-5 { stroke: var(--color-yellow); }
-.cd-branch-edge.cd-lane-6, .cd-merge-edge.cd-lane-6 { stroke: var(--color-red); }
+.cd-branch-edge.cd-lane-4, .cd-merge-edge.cd-lane-4 { stroke: var(--color-green); }
+.cd-branch-edge.cd-lane-5, .cd-merge-edge.cd-lane-5 { stroke: var(--color-red); }
+.cd-branch-edge.cd-lane-6, .cd-merge-edge.cd-lane-6 { stroke: var(--color-yellow); }
+.cd-branch-edge.cd-lane-7, .cd-merge-edge.cd-lane-7 { stroke: var(--color-blue); }
 
 .cd-node-merge {
   stroke: var(--text-normal);
@@ -534,21 +540,40 @@
 .cd-rail-more { pointer-events: all; }
 .cd-rail-icon { fill: none; stroke: var(--text-faint); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.45; pointer-events: none; }
 .cd-rail-icon-on { stroke: var(--text-normal); opacity: 1; }
-.cd-rail-dot { fill: var(--interactive-accent); }
+.cd-rail-dot { fill: var(--text-normal); }
 .cd-rail-dot.cd-lane-1 { fill: var(--color-cyan); }
-.cd-rail-dot.cd-lane-2 { fill: var(--color-purple); }
+.cd-rail-dot.cd-lane-2 { fill: var(--color-orange); }
 .cd-rail-dot.cd-lane-3 { fill: var(--color-pink); }
-.cd-rail-dot.cd-lane-4 { fill: var(--color-orange); }
-.cd-rail-dot.cd-lane-5 { fill: var(--color-yellow); }
-.cd-rail-dot.cd-lane-6 { fill: var(--color-red); }
+.cd-rail-dot.cd-lane-4 { fill: var(--color-green); }
+.cd-rail-dot.cd-lane-5 { fill: var(--color-red); }
+.cd-rail-dot.cd-lane-6 { fill: var(--color-yellow); }
+.cd-rail-dot.cd-lane-7 { fill: var(--color-blue); }
 
-.cd-tip-flag { color: var(--interactive-accent); cursor: default; }
+.cd-tip-flag { color: var(--text-normal); cursor: default; transform-box: fill-box; transform-origin: 0 100%; transition: transform 0.12s ease-out; }
+/* Hovering a branch's name in the rail enlarges its flag and draws a line to it */
+.cd-tip-flag-focus { transform: scale(1.5); }
+.cd-tip-flag-focus path { stroke-width: 2.5; }
+line.cd-flag-leader {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+  color: var(--text-normal);
+}
+line.cd-flag-leader.cd-lane-1 { color: var(--color-cyan); }
+line.cd-flag-leader.cd-lane-2 { color: var(--color-orange); }
+line.cd-flag-leader.cd-lane-3 { color: var(--color-pink); }
+line.cd-flag-leader.cd-lane-4 { color: var(--color-green); }
+line.cd-flag-leader.cd-lane-5 { color: var(--color-red); }
+line.cd-flag-leader.cd-lane-6 { color: var(--color-yellow); }
+line.cd-flag-leader.cd-lane-7 { color: var(--color-blue); }
 .cd-tip-flag.cd-lane-1 { color: var(--color-cyan); }
-.cd-tip-flag.cd-lane-2 { color: var(--color-purple); }
+.cd-tip-flag.cd-lane-2 { color: var(--color-orange); }
 .cd-tip-flag.cd-lane-3 { color: var(--color-pink); }
-.cd-tip-flag.cd-lane-4 { color: var(--color-orange); }
-.cd-tip-flag.cd-lane-5 { color: var(--color-yellow); }
-.cd-tip-flag.cd-lane-6 { color: var(--color-red); }
+.cd-tip-flag.cd-lane-4 { color: var(--color-green); }
+.cd-tip-flag.cd-lane-5 { color: var(--color-red); }
+.cd-tip-flag.cd-lane-6 { color: var(--color-yellow); }
+.cd-tip-flag.cd-lane-7 { color: var(--color-blue); }
 .cd-tip-flag path { fill: currentColor; stroke: currentColor; stroke-width: 1.5; }
 /* A pointer on GitHub is an outline with a dashed edge: "where GitHub is" */
 .cd-tip-flag-remote path { fill: none; stroke-dasharray: 2 1.5; }
@@ -586,10 +611,15 @@ line.cd-sync-boundary {
 }
 text.cd-sync-label {
   fill: var(--cd-sync-color);
-  font-size: 9.5px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 700;
   letter-spacing: 0.05em;
   pointer-events: none;
+  /* a background-colored outline keeps the words readable where they cross a capsule or line */
+  paint-order: stroke;
+  stroke: var(--background-primary);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
 }
 .cd-legend-sync {
   color: var(--cd-sync-color);
@@ -771,7 +801,7 @@ text.cd-sync-label {
    the .cd-capsule.cd-lane-N rules above are more specific and still win */
 .cd-capsule {
   fill: var(--background-secondary);
-  stroke: var(--interactive-accent);
+  stroke: var(--text-normal);
   stroke-width: 2;
   cursor: pointer;
 }

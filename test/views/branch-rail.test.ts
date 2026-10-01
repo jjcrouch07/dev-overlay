@@ -157,6 +157,51 @@ describe("connector focus", () => {
   });
 });
 
+describe("finding a branch's flag from its name", () => {
+  const withTags = (branchTags: CommitGraph["branchTags"]) => render({ ...graph, branchTags });
+  const FEATURE = "feature/a-rather-long-branch-name-that-keeps-going";
+
+  it("draws a leader line from the hovered row to that branch's flag, and removes it on leave", () => {
+    const c = withTags([{ name: FEATURE, hash: "f1" }]);
+    const row = rowFor(c, FEATURE);
+    expect(c.querySelectorAll(".cd-flag-leader")).toHaveLength(0);
+    row.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    const leader = c.querySelector(".cd-flag-leader") as SVGLineElement;
+    expect(leader).not.toBeNull();
+    const railBg = c.querySelector(".cd-rail-bg") as SVGRectElement;
+    const railRight = Number(railBg.getAttribute("x")) + Number(railBg.getAttribute("width"));
+    expect(Number(leader.getAttribute("x1"))).toBeCloseTo(railRight, 0);
+    const node = c.querySelector(".cd-node[data-hash='f1']") as SVGElement;
+    expect(Number(leader.getAttribute("x2"))).toBeCloseTo(Number(node.getAttribute("cx")), 0);
+    row.dispatchEvent(new MouseEvent("mouseleave"));
+    expect(c.querySelectorAll(".cd-flag-leader")).toHaveLength(0);
+  });
+
+  it("enlarges that branch's flag while its row is hovered", () => {
+    const c = withTags([{ name: FEATURE, hash: "f1" }, { name: "main", hash: "c2" }]);
+    rowFor(c, FEATURE).dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    const flags = Array.from(c.querySelectorAll(".cd-tip-flag"));
+    expect(flags.map((f) => f.classList.contains("cd-tip-flag-focus"))).toEqual([true, false]);
+  });
+
+  it("points a branch with no commits of its own at the lane its tip sits on", () => {
+    const c = withTags([{ name: "gh-only", hash: "c2" }]); // gh-only's tip is a main commit
+    const row = rowFor(c, "gh-only");
+    row.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    expect((c.querySelector(".cd-tooltip") as HTMLElement).textContent).toContain("tip is on main");
+  });
+
+  it("leaves enough room in the rail for the longest name before the icons", () => {
+    const c = render();
+    const bg = c.querySelector(".cd-rail-bg") as SVGRectElement;
+    const longestShown = Math.max(...rows(c).map((r) => r.querySelector(".cd-rail-name")!.textContent!.length));
+    const laptop = rows(c)[0].querySelector(".cd-rail-laptop") as SVGElement;
+    const laptopX = Number(/translate\(([\d.]+)/.exec(laptop.getAttribute("transform")!)![1]);
+    expect(laptopX - 22).toBeGreaterThanOrEqual(longestShown * 7);
+    expect(Number(bg.getAttribute("width"))).toBeGreaterThan(laptopX);
+  });
+});
+
 describe("tip flags", () => {
   const withTags = (branchTags: CommitGraph["branchTags"]) => render({ ...graph, branchTags });
 
