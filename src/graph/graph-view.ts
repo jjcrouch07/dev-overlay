@@ -1,5 +1,5 @@
 import { buildCommitGraph } from "./build-graph";
-import type { BranchTip, CommitGraph, CommitInfo, CommitSide } from "../types";
+import type { BranchTag, BranchTip, CommitGraph, CommitInfo, CommitSide } from "../types";
 
 /** Which copy of the history to draw: your branches, GitHub's, or both at once. */
 export type GraphView = "mine" | "gh" | "compare";
@@ -35,24 +35,62 @@ function unionTips(localTips: BranchTip[], remoteTips: BranchTip[]): BranchTip[]
   return merged;
 }
 
+// One tag per branch tip. Where a branch's local and origin pointers differ (a stale local
+// `main`, say) both are tagged so the gap is visible; where they agree there is one tag.
+function compareTags(localTips: BranchTip[], remoteTips: BranchTip[]): BranchTag[] {
+  const remoteByName = new Map(remoteTips.map((tip) => [tip.name, tip]));
+  const localNames = new Set(localTips.map((tip) => tip.name));
+  const tags: BranchTag[] = [];
+  for (const local of localTips) {
+    tags.push({ name: local.name, hash: local.tipHash });
+    const remote = remoteByName.get(local.name);
+    if (remote && remote.tipHash !== local.tipHash) {
+      tags.push({ name: `origin/${local.name}`, hash: remote.tipHash, remote: true });
+    }
+  }
+  for (const remote of remoteTips) {
+    if (!localNames.has(remote.name)) {
+      tags.push({ name: `origin/${remote.name}`, hash: remote.tipHash, remote: true });
+    }
+  }
+  return tags;
+}
+
+function plainTags(tips: BranchTip[]): BranchTag[] {
+  return tips.map((tip) => ({ name: tip.name, hash: tip.tipHash }));
+}
+
 export function buildGraphForView(input: GraphViewInput): CommitGraph {
   const { commits, localTips, remoteTips, trunkName, view, localReach, remoteReach } = input;
   const canUseRemote = hasRemoteTrunk(remoteTips, trunkName);
 
-  if (view === "mine" || !canUseRemote) return buildCommitGraph(commits, localTips, trunkName);
-  if (view === "gh") return buildCommitGraph(commits, remoteTips, trunkName);
+  let graph: CommitGraph;
+  let tags: BranchTag[];
+  if (view === "mine" || !canUseRemote) {
+    graph = buildCommitGraph(commits, localTips, trunkName);
+    tags = plainTags(localTips);
+  } else if (view === "gh") {
+    graph = buildCommitGraph(commits, remoteTips, trunkName);
+    tags = plainTags(remoteTips);
+  } else {
+    graph = buildCommitGraph(commits, unionTips(localTips, remoteTips), trunkName);
+    tags = compareTags(localTips, remoteTips);
+    if (localReach && remoteReach) {
+      graph = {
+        ...graph,
+        commits: graph.commits.map((commit) => {
+          const side: CommitSide = !remoteReach.has(commit.hash)
+            ? "local"
+            : !localReach.has(commit.hash)
+              ? "github"
+              : "shared";
+          return { ...commit, side };
+        }),
+      };
+    }
+  }
 
-  const graph = buildCommitGraph(commits, unionTips(localTips, remoteTips), trunkName);
-  if (!localReach || !remoteReach) return graph;
-  return {
-    lanes: graph.lanes,
-    commits: graph.commits.map((commit) => {
-      const side: CommitSide = !remoteReach.has(commit.hash)
-        ? "local"
-        : !localReach.has(commit.hash)
-          ? "github"
-          : "shared";
-      return { ...commit, side };
-    }),
-  };
+  // A tag can only sit on a commit that is actually in the graph.
+  const drawn = new Set(graph.commits.map((c) => c.hash));
+  return { ...graph, branchTags: tags.filter((tag) => drawn.has(tag.hash)) };
 }

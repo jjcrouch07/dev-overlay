@@ -61,9 +61,22 @@ export interface GraphCommit {
   side?: CommitSide;
 }
 
+/** A branch name pinned to the commit its tip sits on. */
+export interface BranchTag {
+  name: string;
+  hash: string;
+  /** True for a pointer on GitHub (origin/<name>) drawn alongside the local one. */
+  remote?: boolean;
+}
+
 export interface CommitGraph {
   lanes: GraphLane[];
   commits: GraphCommit[];
+  /**
+   * Every branch tip, so a branch is visible even when it has no commits of its own to draw
+   * (e.g. it was fast-forwarded into the trunk and now sits on a trunk commit).
+   */
+  branchTags?: BranchTag[];
 }
 
 export interface FileTreeNode {
