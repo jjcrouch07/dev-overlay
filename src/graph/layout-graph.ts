@@ -3,13 +3,10 @@ import type { CommitGraph, GraphCommit } from "../types";
 export const PX_PER_MINUTE_BASE = 1;
 export const BUBBLE_RADIUS_PX = 14;
 
-const BASELINE_Y = 150;
-// Must clear a node's full label (LABEL_HEIGHT below it) plus its own radius on both sides with
-// room to spare — 70px left adjacent-lane commit messages/dates crowding into (or overlapping)
-// the next lane's node, as seen on a busy multi-branch repo.
-export const LANE_HEIGHT = 110;
-export const VIEWBOX_MARGIN = 36;
-export const LABEL_HEIGHT = 48; // room for the message + meta text below each node
+const BASELINE_Y = 110;
+const LANE_HEIGHT = 70;
+export const VIEWBOX_MARGIN = 30;
+export const LABEL_HEIGHT = 40; // room for the message + meta text below each node
 
 export interface LaidOutCommit extends GraphCommit {
   kind: "commit";

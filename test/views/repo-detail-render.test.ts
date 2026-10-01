@@ -13,7 +13,6 @@ function ctrlWheelEvent(deltaY: number): WheelEvent {
 import { renderRepoDetail, repoDetailRenderKey } from "../../src/views/repo-detail-render";
 import type { CommitGraph, FileTreeNode, RepoDetailData } from "../../src/views/repo-detail-render";
 import type { WorktreeInfo } from "../../src/types";
-import { laneY } from "../../src/graph/layout-graph";
 
 const graph: CommitGraph = {
   lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
@@ -1357,7 +1356,7 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // true first — off-screen
       expect(container.querySelector('[data-hash="far2"]')).toBeNull();
       // The connector always draws as a curve now — one endpoint is far1's clamped position
-      // (y=40, same lane as mid), the other is root's position (y=laneY(0), lane 0) — not mid's.
+      // (y=40, same lane as mid), the other is root's position (y=110, lane 0) — not mid's.
       const branchEdge = container.querySelector(".cd-branch-edge");
       expect(branchEdge).not.toBeNull();
       const d = branchEdge!.getAttribute("d") ?? "";
@@ -1365,7 +1364,7 @@ describe("renderRepoDetail", () => {
       if (!match) throw new Error(`unexpected curve path: ${d}`);
       const ys = [Number(match[2]), Number(match[4])];
       expect(ys).toContain(40);
-      expect(ys).toContain(laneY(0));
+      expect(ys).toContain(110);
       // Just the two legitimate lane-internal stubs toward far1 and far2 — no substitute drawn
       // from mid.
       expect(container.querySelectorAll(".cd-edge.cd-lane-1").length).toBe(2);
