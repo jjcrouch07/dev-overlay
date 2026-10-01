@@ -175,6 +175,33 @@ describe("sync shading", () => {
     expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↓2 pull");
   });
 
+  it("does not raise an alarm for a branch with no remote twin whose commits are all on GitHub", () => {
+    const container = render([
+      { name: "feat", state: "noUpstream", ahead: 0, behind: 0, notOnGithub: 0, originHash: null, baseHash: null },
+    ]);
+    expect(container.querySelectorAll(".cd-sync-zone")).toHaveLength(0);
+    const chip = container.querySelector(".cd-legend-sync");
+    expect(chip?.textContent).toBe("on GitHub");
+    expect(chip?.getAttribute("title")).toContain("all its commits are on GitHub");
+  });
+
+  it("counts the commits that are really missing from GitHub on a branch with no remote twin", () => {
+    const container = render([
+      { name: "feat", state: "noUpstream", ahead: 0, behind: 0, notOnGithub: 3, originHash: null, baseHash: null },
+    ]);
+    expect(container.querySelector(".cd-sync-zone.cd-sync-noUpstream")).not.toBeNull();
+    expect(container.querySelector(".cd-sync-label")?.textContent).toBe("3 NOT ON GITHUB AT ALL");
+    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("publish (3)");
+  });
+
+  it("keeps the plain no-upstream wording when the count is unknown", () => {
+    const container = render([
+      { name: "feat", state: "noUpstream", ahead: 0, behind: 0, originHash: null, baseHash: null },
+    ]);
+    expect(container.querySelector(".cd-sync-label")?.textContent).toBe("NOT ON GITHUB");
+    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("publish");
+  });
+
   it("re-renders when sync state changes", () => {
     const a = repoDetailRenderKey({ ...baseData, branchSync: [] });
     const b = repoDetailRenderKey({ ...baseData, branchSync: [mainAhead] });

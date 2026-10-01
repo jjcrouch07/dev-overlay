@@ -237,6 +237,11 @@ export interface BranchSync {
    * "all of them".
    */
   behindNew?: number;
+  /**
+   * Only for `noUpstream`: how many of the branch's commits are on no GitHub branch at all. Zero
+   * means the branch name is unpublished but all of its work is already on GitHub.
+   */
+  notOnGithub?: number;
   originHash: string | null;
   /** The last commit both sides share (merge-base); where the sync shading changes. */
   baseHash: string | null;
@@ -268,7 +273,18 @@ export async function getBranchSync(
     branchTips.map(async ({ name, tipHash }): Promise<BranchSync> => {
       const originHash = await getOriginTipHash(worktreePath, name);
       if (!originHash) {
-        return { name, state: "noUpstream", ahead: 0, behind: 0, originHash: null, baseHash: null };
+        // No branch of this name on GitHub — but its commits may well be there under other
+        // names (merged into main, say), so say how many truly are not.
+        const notOnGithub = await countCommits(worktreePath, [tipHash, "--not", "--remotes=origin"]);
+        return {
+          name,
+          state: "noUpstream",
+          ahead: 0,
+          behind: 0,
+          notOnGithub,
+          originHash: null,
+          baseHash: null,
+        };
       }
       const [counts, baseHash] = await Promise.all([
         gitOutput(worktreePath, [

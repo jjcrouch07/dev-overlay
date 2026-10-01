@@ -14,6 +14,8 @@ export interface SyncZone {
   aheadNew?: number;
   /** Of `behind`, how many are on no local branch at all; undefined means all of them. */
   behindNew?: number;
+  /** Only for noUpstream: how many commits are on no GitHub branch at all; undefined = unknown. */
+  notOnGithub?: number;
   /** Commit where the lane stops agreeing with GitHub; the shading starts to its right. */
   anchorHash: string | null;
 }
@@ -52,6 +54,7 @@ export function computeSyncZones(graph: CommitGraph, branchSync: BranchSync[]): 
       behind: sync.behind,
       aheadNew: sync.aheadNew,
       behindNew: sync.behindNew,
+      notOnGithub: sync.notOnGithub,
       anchorHash,
     });
   }
