@@ -342,6 +342,12 @@ export function renderRepoDetail(
     return graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
   }
 
+  // No fallback constant here (unlike width) — 0 (its default outside a real layout, e.g. tests)
+  // is already the correct "no extra room to stretch into" value via the Math.max() below.
+  function currentContainerHeight(): number {
+    return graphContainer.clientHeight;
+  }
+
   // The actual pixel span the visible time range maps onto — the full container width minus the
   // blank margin reserved on each side (see GRAPH_EDGE_PADDING_PX). Every px-per-minute
   // computation and every time-to-screen-x formula in this file must use this, not the raw
@@ -667,7 +673,13 @@ export function renderRepoDetail(
     const allYs = layout.commits.map((c) => c.y);
     const minY = (allYs.length ? Math.min(...allYs) : 0) - VIEWBOX_MARGIN;
     const maxY = (allYs.length ? Math.max(...allYs) : 0) + VIEWBOX_MARGIN + LABEL_HEIGHT;
-    const totalHeight = maxY - minY + RULER_HEIGHT;
+    const naturalTotalHeight = maxY - minY + RULER_HEIGHT;
+    // .cd-graph itself always fills the view (a prior fix), but that only stretches the CSS box —
+    // left alone, a sparse graph would still just sit in a short svg with dead padding below it.
+    // Stretching the svg's own height to match whenever the box has more room than the content
+    // needs makes the drawing itself fill that space; a tall multi-lane graph that already
+    // exceeds the box is unaffected (Math.max keeps it at its natural, larger height).
+    const totalHeight = Math.max(naturalTotalHeight, currentContainerHeight());
 
     svg.setAttribute("viewBox", `${minX} ${minY} ${maxX - minX} ${totalHeight}`);
     svg.setAttribute("width", String(containerWidth));
@@ -675,12 +687,13 @@ export function renderRepoDetail(
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
-    // Date ruler: a fixed band below the graph content, with a gridline running up from each
-    // tick through the full graph height — drawn in the same screen-pixel space as the commit
-    // nodes, so it pans/zooms exactly in sync and always shows "what point in time" is on screen.
-    // Drawn first so it paints behind the graph content (SVG has no z-index; paint order is DOM
-    // order) — appending it last would draw gridlines on top of edges, curves, and bubbles.
-    const rulerTop = maxY;
+    // Date ruler: a fixed band pinned to the bottom of the (possibly stretched) svg, with a
+    // gridline running up from each tick through the full graph height — drawn in the same
+    // screen-pixel space as the commit nodes, so it pans/zooms exactly in sync and always shows
+    // "what point in time" is on screen. Drawn first so it paints behind the graph content (SVG
+    // has no z-index; paint order is DOM order) — appending it last would draw gridlines on top
+    // of edges, curves, and bubbles.
+    const rulerTop = minY + totalHeight - RULER_HEIGHT;
     const rulerBg = document.createElementNS(SVG_NS, "rect");
     rulerBg.setAttribute("class", "cd-ruler-bg");
     rulerBg.setAttribute("x", String(minX));

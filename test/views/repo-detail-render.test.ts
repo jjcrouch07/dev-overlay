@@ -1021,6 +1021,36 @@ describe("renderRepoDetail", () => {
       expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler reaches the svg's bottom edge
     });
 
+    it("stretches the svg to fill the graph box when that box is taller than the content needs, ruler pinned to its bottom", () => {
+      // A sparse graph's natural content height is small — once .cd-graph itself fills the full
+      // view (a prior fix), the content shouldn't just sit in a short svg with dead CSS padding
+      // below it; the svg itself should grow to match, with the ruler sliding down to the true
+      // bottom of that space rather than floating right under the last lane.
+      const container = document.createElement("div");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
+        basicCallbacks
+      );
+      const graphBox = container.querySelector(".cd-graph") as HTMLElement;
+      const naturalHeight = Number(
+        (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
+      );
+      const tallerThanContent = naturalHeight + 400;
+      Object.defineProperty(graphBox, "clientHeight", { value: tallerThanContent, configurable: true });
+
+      (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // forces a re-render pass
+
+      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
+      const heightAttr = Number(svg.getAttribute("height"));
+      expect(heightAttr).toBeCloseTo(tallerThanContent, 5);
+      const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
+      const rulerBg = container.querySelector(".cd-ruler-bg") as SVGRectElement;
+      const rulerTop = Number(rulerBg.getAttribute("y"));
+      const rulerHeight = Number(rulerBg.getAttribute("height"));
+      expect(rulerTop + rulerHeight).toBeCloseTo(vb[1] + vb[3], 1); // ruler still reaches the (now taller) bottom
+    });
+
     it("ruler ticks shift with pan, same as the commit nodes", () => {
       const symmetricGraph: CommitGraph = {
         lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
