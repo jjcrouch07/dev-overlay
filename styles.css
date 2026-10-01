@@ -552,7 +552,7 @@
 .cd-tip-flag { color: var(--text-normal); cursor: default; transform-box: fill-box; transform-origin: 0 100%; transition: transform 0.12s ease-out; }
 /* Hovering a branch's name in the rail enlarges its flag and draws a line to it */
 .cd-tip-flag-focus { transform: scale(1.5); }
-.cd-tip-flag-focus path { stroke-width: 2.5; }
+.cd-tip-flag-focus .cd-tip-pole, .cd-tip-flag-focus .cd-tip-badge { stroke-width: 2.5; }
 line.cd-flag-leader {
   stroke: currentColor;
   stroke-width: 1.5;
@@ -574,9 +574,31 @@ line.cd-flag-leader.cd-lane-7 { color: var(--color-blue); }
 .cd-tip-flag.cd-lane-5 { color: var(--color-red); }
 .cd-tip-flag.cd-lane-6 { color: var(--color-yellow); }
 .cd-tip-flag.cd-lane-7 { color: var(--color-blue); }
-.cd-tip-flag path { fill: currentColor; stroke: currentColor; stroke-width: 1.5; }
-/* A pointer on GitHub is an outline with a dashed edge: "where GitHub is" */
-.cd-tip-flag-remote path { fill: none; stroke-dasharray: 2 1.5; }
+/* A tip pin: a pole and a badge in the branch's color. The badge holds the same icons as the rail
+   (laptop = your machine's branch, cloud = GitHub's, both = same commit). A GitHub-only pointer
+   also gets a dashed border, but the icon is what says it. */
+.cd-tip-pole { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.cd-tip-badge { fill: var(--background-primary); stroke: currentColor; stroke-width: 1.5; }
+.cd-tip-flag-remote .cd-tip-badge { stroke-dasharray: 3 2; }
+.cd-tip-icon { fill: none; stroke: var(--text-normal); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* A tip that is scrolled out of view: an edge chip with its date, at the end of the leader line */
+.cd-flag-offscreen rect { fill: var(--background-primary); stroke: currentColor; stroke-width: 1.5; }
+.cd-flag-offscreen text { fill: var(--text-normal); font-family: var(--font-monospace); font-size: 11px; }
+.cd-flag-offscreen { color: var(--text-normal); pointer-events: none; }
+.cd-flag-offscreen.cd-lane-1 { color: var(--color-cyan); }
+.cd-flag-offscreen.cd-lane-2 { color: var(--color-orange); }
+.cd-flag-offscreen.cd-lane-3 { color: var(--color-pink); }
+.cd-flag-offscreen.cd-lane-4 { color: var(--color-green); }
+.cd-flag-offscreen.cd-lane-5 { color: var(--color-red); }
+.cd-flag-offscreen.cd-lane-6 { color: var(--color-yellow); }
+.cd-flag-offscreen.cd-lane-7 { color: var(--color-blue); }
+
+/* A rail row with a tip to go to is a button */
+.cd-rail-row[role="button"] { cursor: pointer; }
+.cd-rail-row[role="button"]:hover .cd-rail-name { font-weight: 700; }
+.cd-rail-row[role="button"]:focus-visible { outline: none; }
+.cd-rail-row[role="button"]:focus-visible .cd-rail-hit { stroke: var(--interactive-accent); stroke-width: 2; }
 
 /* Sync shading: ahead = blue (push), behind = orange (pull), diverged = red (merge), no upstream
    = grey hatching (publish). State is also carried by text (label + legend chip), never color

@@ -93,9 +93,19 @@ describe("branch tags", () => {
   it("GitHub tags each of origin's branches at its tip, under its plain name", () => {
     const graph = buildGraphForView({ ...base, view: "gh" });
     expect(graph.branchTags).toEqual([
-      { name: "main", hash: "g2" },
-      { name: "gh-branch", hash: "r1" },
+      { name: "main", hash: "g2", remote: true },
+      { name: "gh-branch", hash: "r1", remote: true },
     ]);
+  });
+
+  it("my machine marks a branch GitHub also has at the same commit", () => {
+    const graph = buildGraphForView({
+      ...base,
+      localTips: [{ name: "main", tipHash: "c2" }],
+      remoteTips: [{ name: "main", tipHash: "c2" }],
+      view: "mine",
+    });
+    expect(graph.branchTags).toEqual([{ name: "main", hash: "c2", both: true }]);
   });
 
   it("compare tags both pointers where they differ, marking origin's as remote", () => {

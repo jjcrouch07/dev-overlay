@@ -1574,20 +1574,56 @@ export function renderRepoDetail(
       svg.appendChild(tick);
     }
 
-    // Tip flags: a small flag on the commit each lane's branch ends at, in the branch's color; a
-    // GitHub pointer is dashed. Names live in the rail, so nothing here can overlap. A branch with
-    // no lane of its own (fast-forwarded into the trunk, say) has no flag; it is listed on the rail
-    // row of the lane its tip sits on instead.
-    const TIP_FLAG_POLE_PX = 18;
-    const TIP_FLAG_PENNANT_PX = 12;
+    // Tip flags: a pin on the commit each lane's branch ends at, in the branch's color. The badge
+    // says whose pointer it is, with the same icons as the rail: a laptop for this machine's
+    // branch, a cloud for GitHub's, both when the two sit on the same commit. Names live in the
+    // rail, so nothing here can overlap. A branch with no lane of its own (fast-forwarded into the
+    // trunk, say) has no flag; it is listed on the rail row of the lane its tip sits on instead.
+    const TIP_POLE_PX = 10;
+    const TIP_BADGE_H = 14;
+    const TIP_ICON_PX = 14;
+    const OFFSCREEN_EDGE_INSET_PX = 6;
     const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
     const laneByName = new Map(data.graph.lanes.map((l) => [l.branchName, l]));
     const alsoAtLane = new Map<number, string[]>();
-    // Where each named lane's flags are drawn, so hovering its rail row can find them, and which
-    // other lane a branch's tip actually sits on (a branch merged into the trunk has no row of
-    // its own to put its flag on).
-    const flagsByLane = new Map<number, { el: SVGGElement; px: number; py: number }[]>();
+    // Where each named lane's tips are, so hovering its rail row can find them (a drawn flag, or
+    // for a tip scrolled out of view, the edge it lies past) and a click can pan to them; and which
+    // other lane a branch's tip actually sits on (a branch merged into the trunk has no row of its
+    // own to put its flag on).
+    interface TipTarget {
+      el: SVGGElement | null;
+      px: number;
+      py: number;
+      hash: string;
+      offscreen?: "left" | "right";
+      date: string;
+    }
+    const tipsByLane = new Map<number, TipTarget[]>();
     const tipOnLaneNote = new Map<number, string>();
+    const addTipTarget = (laneIndex: number, target: TipTarget): void => {
+      tipsByLane.set(laneIndex, [...(tipsByLane.get(laneIndex) ?? []), target]);
+    };
+    const drawIcon = (parent: Element, kind: "laptop" | "cloud", x: number, y: number, scale: number): void => {
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("class", `cd-tip-icon cd-tip-icon-${kind}`);
+      g.setAttribute("transform", `translate(${x} ${y}) scale(${scale})`);
+      if (kind === "laptop") {
+        const screen = document.createElementNS(SVG_NS, "rect");
+        screen.setAttribute("x", "3");
+        screen.setAttribute("y", "1.5");
+        screen.setAttribute("width", "12");
+        screen.setAttribute("height", "8");
+        screen.setAttribute("rx", "1");
+        const base = document.createElementNS(SVG_NS, "path");
+        base.setAttribute("d", "M1 12.5h16");
+        g.append(screen, base);
+      } else {
+        const cloud = document.createElementNS(SVG_NS, "path");
+        cloud.setAttribute("d", "M5.5 12.5a3.5 3.5 0 0 1-.4-7 5 5 0 0 1 9.6-.6A3.8 3.8 0 0 1 14.8 12.5z");
+        g.appendChild(cloud);
+      }
+      parent.appendChild(g);
+    };
     for (const tag of data.graph.branchTags ?? []) {
       const commit = graphCommitsByHash.get(tag.hash);
       if (!commit) continue; // not in this graph
@@ -1601,35 +1637,63 @@ export function renderRepoDetail(
         if (host) tipOnLaneNote.set(lane.index, host);
       }
       const point = pointsByHash.get(tag.hash);
-      if (!point) continue; // off-screen or clustered away
+      if (!point) {
+        // Scrolled out of view (or filtered out): remember which edge it lies past, so the rail
+        // can still point there and a click can bring it back.
+        const laid = layoutCommitsByHash.get(tag.hash);
+        if (laid) {
+          const side = screenXFromLayoutX(laid.x) < (graphLeftPx + maxX) / 2 ? "left" : "right";
+          addTipTarget(lane.index, {
+            el: null,
+            px: side === "left" ? graphLeftPx + OFFSCREEN_EDGE_INSET_PX : maxX - OFFSCREEN_EDGE_INSET_PX,
+            py: screenYFromLaneY(laneY(commit.lane)),
+            hash: tag.hash,
+            offscreen: side,
+            date: formatCommitDate(commit.authorDate),
+          });
+        }
+        continue;
+      }
 
       const radius = capsuleMemberHashes.has(tag.hash) ? BUBBLE_RADIUS : NODE_RADIUS;
+      const kinds: ("laptop" | "cloud")[] = tag.remote ? ["cloud"] : tag.both ? ["laptop", "cloud"] : ["laptop"];
       const topY = point.py - radius - 1;
+      const badgeW = kinds.length * TIP_ICON_PX + 6;
+      const badgeY = topY - TIP_POLE_PX - TIP_BADGE_H;
       const flag = document.createElementNS(SVG_NS, "g");
       flag.setAttribute(
         "class",
         `cd-tip-flag cd-lane-${laneSlot(lane.index)}${tag.remote ? " cd-tip-flag-remote" : ""}`
       );
       flag.setAttribute("data-hash", tag.hash);
-      const shape = document.createElementNS(SVG_NS, "path");
-      shape.setAttribute(
-        "d",
-        `M${point.px} ${topY} v${-TIP_FLAG_POLE_PX} l${TIP_FLAG_PENNANT_PX} 4 l${-TIP_FLAG_PENNANT_PX} 4`
-      );
+      const pole = document.createElementNS(SVG_NS, "path");
+      pole.setAttribute("class", "cd-tip-pole");
+      pole.setAttribute("d", `M${point.px} ${topY} V${badgeY + TIP_BADGE_H}`);
+      const badge = document.createElementNS(SVG_NS, "rect");
+      badge.setAttribute("class", "cd-tip-badge");
+      badge.setAttribute("x", String(point.px));
+      badge.setAttribute("y", String(badgeY));
+      badge.setAttribute("width", String(badgeW));
+      badge.setAttribute("height", String(TIP_BADGE_H));
+      badge.setAttribute("rx", "3");
+      flag.append(pole, badge);
+      kinds.forEach((kind, i) => drawIcon(flag, kind, point.px + 3 + i * TIP_ICON_PX, badgeY + 2, 0.72));
       attachTooltip(
         flag,
         tag.remote
-          ? `${tag.name} (only on GitHub)`
+          ? `${tag.name} (GitHub)`
           : tag.both
-            ? `${tag.name} (local and on GitHub)`
-            : tag.name
+            ? `${tag.name} (your machine and GitHub, same commit)`
+            : `${tag.name} (your machine)`
       );
-      flag.appendChild(shape);
       svg.appendChild(flag);
-      flagsByLane.set(lane.index, [
-        ...(flagsByLane.get(lane.index) ?? []),
-        { el: flag, px: point.px, py: topY - TIP_FLAG_POLE_PX / 2 },
-      ]);
+      addTipTarget(lane.index, {
+        el: flag,
+        px: point.px,
+        py: badgeY + TIP_BADGE_H / 2,
+        hash: tag.hash,
+        date: formatCommitDate(commit.authorDate),
+      });
     }
 
     // Words for the sync bands, now that the commits and flags are down.
@@ -1679,26 +1743,64 @@ export function renderRepoDetail(
         );
         // Hovering a branch's name brings its connectors to full strength, enlarges its flag(s) and
         // draws a line from the name to them, so the name can be matched to its place on the graph.
-        const leaders: SVGLineElement[] = [];
+        // A tip scrolled out of view gets the line to the edge it lies past, with its date.
+        const extras: Element[] = [];
+        const targets = tipsByLane.get(lane.index) ?? [];
         row.addEventListener("mouseenter", () => {
           focusLaneConnectors(lane.index, true);
-          for (const f of flagsByLane.get(lane.index) ?? []) {
-            f.el.classList.add("cd-tip-flag-focus");
+          for (const t of targets) {
+            t.el?.classList.add("cd-tip-flag-focus");
             const leader = document.createElementNS(SVG_NS, "line");
             leader.setAttribute("class", `cd-flag-leader cd-lane-${laneSlot(lane.index)}`);
             leader.setAttribute("x1", String(railWidth));
             leader.setAttribute("y1", String(y));
-            leader.setAttribute("x2", String(f.px));
-            leader.setAttribute("y2", String(f.py));
+            leader.setAttribute("x2", String(t.px));
+            leader.setAttribute("y2", String(t.py));
             svg.appendChild(leader);
-            leaders.push(leader);
+            extras.push(leader);
+            if (t.offscreen) {
+              const chip = document.createElementNS(SVG_NS, "g");
+              chip.setAttribute(
+                "class",
+                `cd-flag-offscreen cd-flag-offscreen-${t.offscreen} cd-lane-${laneSlot(lane.index)}`
+              );
+              const words = t.offscreen === "left" ? `◀ ${t.date}` : `${t.date} ▶`;
+              const w = words.length * 6.4 + 12;
+              const chipX = t.offscreen === "left" ? t.px : t.px - w;
+              const bg = document.createElementNS(SVG_NS, "rect");
+              bg.setAttribute("x", String(chipX));
+              bg.setAttribute("y", String(t.py - 10));
+              bg.setAttribute("width", String(w));
+              bg.setAttribute("height", "20");
+              bg.setAttribute("rx", "4");
+              const label = document.createElementNS(SVG_NS, "text");
+              label.setAttribute("x", String(chipX + 6));
+              label.setAttribute("y", String(t.py + 4));
+              label.textContent = words;
+              chip.append(bg, label);
+              svg.appendChild(chip);
+              extras.push(chip);
+            }
           }
         });
         row.addEventListener("mouseleave", () => {
           focusLaneConnectors(lane.index, false);
-          for (const f of flagsByLane.get(lane.index) ?? []) f.el.classList.remove("cd-tip-flag-focus");
-          leaders.splice(0).forEach((l) => l.remove());
+          for (const t of targets) t.el?.classList.remove("cd-tip-flag-focus");
+          extras.splice(0).forEach((e) => e.remove());
         });
+        // Clicking the name brings the branch's tip into view (and flashes it).
+        if (targets.length > 0) {
+          row.setAttribute("role", "button");
+          row.setAttribute("tabindex", "0");
+          row.setAttribute("aria-label", `${lane.branchName}: go to its tip`);
+          row.addEventListener("click", () => panToCommitHash(targets[0].hash));
+          row.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              panToCommitHash(targets[0].hash);
+            }
+          });
+        }
         // A transparent strip so the whole row answers to the pointer, not just its glyphs.
         const hit = document.createElementNS(SVG_NS, "rect");
         hit.setAttribute("class", "cd-rail-hit");
