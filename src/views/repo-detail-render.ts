@@ -158,6 +158,57 @@ export function renderRepoDetail(
     tooltip.hidden = true;
   }
 
+  // Lists every commit in a clicked capsule so the user can jump straight to one without
+  // zooming in manually first. Positioned the same way as the tooltip above.
+  const clusterPopup = document.createElement("div");
+  clusterPopup.className = "cd-cluster-popup";
+  clusterPopup.hidden = true;
+  container.appendChild(clusterPopup);
+
+  function hideClusterPopup(): void {
+    clusterPopup.hidden = true;
+  }
+
+  function showClusterPopup(event: MouseEvent, commits: GraphCommit[]): void {
+    clusterPopup.innerHTML = "";
+    for (const commit of commits) {
+      const row = document.createElement("div");
+      row.className = "cd-cluster-popup-row";
+      row.dataset.hash = commit.hash;
+      const hashEl = document.createElement("span");
+      hashEl.className = "cd-cluster-popup-hash";
+      hashEl.textContent = shortHash(commit.hash);
+      const msgEl = document.createElement("span");
+      msgEl.textContent = commit.message;
+      row.append(hashEl, msgEl);
+      row.addEventListener("click", () => {
+        hideClusterPopup();
+        jumpToCommitHash(commit.hash);
+      });
+      clusterPopup.appendChild(row);
+    }
+    clusterPopup.hidden = false;
+    const rect = container.getBoundingClientRect();
+    clusterPopup.style.left = `${event.clientX - rect.left + 10}px`;
+    clusterPopup.style.top = `${event.clientY - rect.top + 10}px`;
+  }
+
+  // Attached once per container, guarded by this flag on the DOM node itself — `container`
+  // persists across repeated renderRepoDetail calls (only its children are torn down each time),
+  // so an unguarded addEventListener here would register a new closure on every re-render.
+  const wiredContainer = container as HTMLElement & { _cdClusterPopupWired?: boolean };
+  if (!wiredContainer._cdClusterPopupWired) {
+    wiredContainer._cdClusterPopupWired = true;
+    container.addEventListener("mousedown", (event) => {
+      if (clusterPopup.hidden) return;
+      if (clusterPopup.contains(event.target as Node)) return;
+      hideClusterPopup();
+    });
+    container.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hideClusterPopup();
+    });
+  }
+
   const graphContainer = document.createElement("div");
   graphContainer.className = "cd-graph";
 
@@ -218,6 +269,21 @@ export function renderRepoDetail(
   zoomInButton.type = "button";
   zoomBar.append(zoomOutButton, zoomResetButton, zoomInButton);
   graphContainer.appendChild(zoomBar);
+
+  // Shown only when the current visible window holds zero commits/capsules but the active
+  // filter still has commits elsewhere — lets the user jump straight to the nearest one instead
+  // of hunting for it by hand via zoom/drag.
+  const navArrowLeft = document.createElement("button");
+  navArrowLeft.className = "cd-nav-arrow cd-nav-arrow-left";
+  navArrowLeft.type = "button";
+  navArrowLeft.textContent = "←";
+  navArrowLeft.hidden = true;
+  const navArrowRight = document.createElement("button");
+  navArrowRight.className = "cd-nav-arrow cd-nav-arrow-right";
+  navArrowRight.type = "button";
+  navArrowRight.textContent = "→";
+  navArrowRight.hidden = true;
+  graphContainer.append(navArrowLeft, navArrowRight);
 
   const filterContainer = document.createElement("div");
   graphContainer.appendChild(filterContainer);
@@ -401,6 +467,36 @@ export function renderRepoDetail(
     flash.addEventListener("animationend", () => flash.remove());
     svg.appendChild(flash);
   }
+
+  // Nearest commit strictly before/after the current visible window, restricted to the active
+  // date filter (not the full unfiltered history) — layout.commits is already x-ascending, i.e.
+  // chronological, so a single linear scan finds it without sorting.
+  function findNearestOutsideView(direction: "prev" | "next"): LaidOutCommit | undefined {
+    const candidates = layout.commits.filter((c) => {
+      const ms = Date.parse(c.authorDate);
+      return ms >= filterStartMs && ms <= filterEndMs;
+    });
+    if (direction === "prev") {
+      let nearest: LaidOutCommit | undefined;
+      for (const c of candidates) {
+        if (Date.parse(c.authorDate) < visibleStartMs) nearest = c;
+      }
+      return nearest;
+    }
+    for (const c of candidates) {
+      if (Date.parse(c.authorDate) > visibleEndMs) return c;
+    }
+    return undefined;
+  }
+
+  navArrowLeft.addEventListener("click", () => {
+    const target = findNearestOutsideView("prev");
+    if (target) jumpToCommitHash(target.hash);
+  });
+  navArrowRight.addEventListener("click", () => {
+    const target = findNearestOutsideView("next");
+    if (target) jumpToCommitHash(target.hash);
+  });
 
   function drawEdge(
     from: { px: number; py: number },
@@ -625,6 +721,14 @@ export function renderRepoDetail(
 
     const graphCommitsByHash = new Map(data.graph.commits.map((c) => [c.hash, c]));
     const visibleNodes = clusterVisible(layout, pxPerMinute, visibleStartMs, visibleEndMs);
+
+    if (visibleNodes.length === 0) {
+      navArrowLeft.hidden = !findNearestOutsideView("prev");
+      navArrowRight.hidden = !findNearestOutsideView("next");
+    } else {
+      navArrowLeft.hidden = true;
+      navArrowRight.hidden = true;
+    }
 
     const pointsByHash = new Map<string, { px: number; py: number }>();
     for (const node of visibleNodes) {
@@ -950,6 +1054,11 @@ export function renderRepoDetail(
       circle.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, tooltipText));
       circle.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, tooltipText));
       circle.addEventListener("mouseleave", hideTooltip);
+      circle.addEventListener("click", (event) => {
+        hideTooltip();
+        const commits = capsule.hashes.map((h) => graphCommitsByHash.get(h)).filter((c): c is GraphCommit => c !== undefined);
+        showClusterPopup(event as MouseEvent, commits);
+      });
       svg.appendChild(circle);
 
       const label = document.createElementNS(SVG_NS, "text");

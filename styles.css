@@ -153,11 +153,34 @@
 
 /* ---------- repo detail: graph ---------- */
 .cd-graph {
+  position: relative;
   overflow: auto;
   padding: 12px 16px;
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
   scroll-behavior: smooth;
+}
+.cd-nav-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 50;
+  font-family: var(--font-monospace);
+  font-size: 20px;
+  line-height: 1;
+  padding: 6px 10px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  box-shadow: var(--shadow-s);
+  cursor: pointer;
+}
+.cd-nav-arrow-left {
+  left: 16px;
+}
+.cd-nav-arrow-right {
+  right: 16px;
 }
 .cd-zoom-bar {
   display: flex;
@@ -282,6 +305,35 @@
   font-family: var(--font-text);
   font-size: 12px;
   pointer-events: none;
+}
+.cd-cluster-popup {
+  position: absolute;
+  z-index: 110;
+  max-height: 260px;
+  min-width: 220px;
+  max-width: 360px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  box-shadow: var(--shadow-s);
+  font-family: var(--font-text);
+  font-size: 12px;
+}
+.cd-cluster-popup-row {
+  padding: 4px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cd-cluster-popup-row:hover {
+  background: var(--background-modifier-hover);
+}
+.cd-cluster-popup-hash {
+  font-family: var(--font-monospace);
+  color: var(--text-muted);
+  margin-right: 6px;
 }
 
 /* trunk (lane 0) nodes use the accent color, its connecting line stays
@@ -521,6 +573,7 @@
   fill: var(--background-secondary);
   stroke: var(--interactive-accent);
   stroke-width: 2;
+  cursor: pointer;
 }
 /* marks a capsule holding a worktree's current HEAD; text-normal contrasts
    with the capsule's neutral fill in both themes (an unstyled SVG shape
