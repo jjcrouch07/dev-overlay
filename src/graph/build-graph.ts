@@ -1,5 +1,56 @@
 import type { CommitInfo, BranchTip, CommitGraph, GraphLane, GraphCommit } from "../types";
 
+/**
+ * Old lane index -> new lane index. Rows alternate above/below the trunk (odd = above, even =
+ * below, further out as the number grows), so the order wanted top to bottom is
+ * [block above] trunk [block below], and the numbers are handed out from the trunk outward.
+ */
+function displayLaneOrder(lanes: GraphLane[], byHash: Map<string, CommitInfo>): Map<number, number> {
+  const dateOf = (hash: string | null) => (hash ? (byHash.get(hash)?.authorDate ?? "") : "");
+  const keyed = lanes
+    .filter((lane) => lane.index !== 0)
+    .map((lane) => ({
+      lane,
+      merged: lane.mergeCommitHash ? dateOf(lane.mergeCommitHash) : "￿", // never merged: last
+      started: dateOf(lane.branchPointHash),
+    }))
+    .sort(
+      (a, b) =>
+        a.merged.localeCompare(b.merged) ||
+        a.started.localeCompare(b.started) ||
+        a.lane.branchName.localeCompare(b.lane.branchName)
+    );
+
+  const n = keyed.length;
+  // Split between the two blocks near the middle, but never between two branches that merged into
+  // the same commit.
+  const splitsAGroup = (at: number) =>
+    at > 0 &&
+    at < n &&
+    keyed[at - 1].lane.mergeCommitHash !== null &&
+    keyed[at - 1].lane.mergeCommitHash === keyed[at].lane.mergeCommitHash;
+  const middle = Math.ceil(n / 2);
+  let above = middle;
+  for (let step = 0; step <= n; step++) {
+    const later = middle + step;
+    const earlier = middle - step;
+    if (later <= n && !splitsAGroup(later)) {
+      above = later;
+      break;
+    }
+    if (earlier >= 0 && !splitsAGroup(earlier)) {
+      above = earlier;
+      break;
+    }
+  }
+
+  const remap = new Map<number, number>();
+  keyed.forEach((entry, i) => {
+    remap.set(entry.lane.index, i < above ? 2 * (above - i) - 1 : 2 * (i - above + 1));
+  });
+  return remap;
+}
+
 export function buildCommitGraph(
   commits: CommitInfo[],
   branchTips: BranchTip[],
@@ -99,8 +150,19 @@ export function buildCommitGraph(
     });
   });
 
+  // Lanes above were numbered in the order they were walked (oldest tip first), which only matters
+  // for deciding which branch owns a shared commit. The number also picks the row, so renumber
+  // for reading: branches that merged into the same commit sit next to each other, blocks are in
+  // the order they merged, and never-merged branches come last.
+  const remap = displayLaneOrder(lanes, byHash);
+  lanes.forEach((lane) => {
+    lane.index = remap.get(lane.index) ?? lane.index;
+  });
+  lanes.sort((a, b) => a.index - b.index);
+
   const graphCommits: GraphCommit[] = [];
-  for (const [laneIndex, hashes] of laneCommits) {
+  for (const [oldLaneIndex, hashes] of laneCommits) {
+    const laneIndex = remap.get(oldLaneIndex) ?? oldLaneIndex;
     for (const hash of hashes) {
       const commit = byHash.get(hash);
       if (!commit) continue;
