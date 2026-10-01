@@ -126,6 +126,37 @@ describe("branch name rail", () => {
   });
 });
 
+describe("connector focus", () => {
+  const FEATURE = "feature/a-rather-long-branch-name-that-keeps-going";
+  const connectors = (c: HTMLElement, lane: number) =>
+    Array.from(c.querySelectorAll(`.cd-branch-edge[data-lane='${lane}'], .cd-merge-edge[data-lane='${lane}']`));
+
+  it("tags each branch-off connector with the lane it belongs to", () => {
+    const c = render();
+    expect(connectors(c, 1).length).toBeGreaterThan(0);
+  });
+
+  it("lights up a branch's connectors while its rail row is hovered, and only that branch's", () => {
+    const c = render();
+    const other = Array.from(c.querySelectorAll(".cd-branch-edge, .cd-merge-edge")).filter(
+      (e) => e.getAttribute("data-lane") !== "1"
+    );
+    rowFor(c, FEATURE).dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    expect(connectors(c, 1).length).toBeGreaterThan(0);
+    expect(connectors(c, 1).every((e) => e.classList.contains("cd-connector-focus"))).toBe(true);
+    expect(other.some((e) => e.classList.contains("cd-connector-focus"))).toBe(false);
+  });
+
+  it("puts them back when the pointer leaves the row", () => {
+    const c = render();
+    const row = rowFor(c, FEATURE);
+    row.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    expect(c.querySelectorAll(".cd-connector-focus").length).toBeGreaterThan(0);
+    row.dispatchEvent(new MouseEvent("mouseleave"));
+    expect(c.querySelectorAll(".cd-connector-focus")).toHaveLength(0);
+  });
+});
+
 describe("tip flags", () => {
   const withTags = (branchTags: CommitGraph["branchTags"]) => render({ ...graph, branchTags });
 

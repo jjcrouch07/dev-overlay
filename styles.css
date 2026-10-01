@@ -489,6 +489,14 @@
   stroke: var(--interactive-accent);
   stroke-width: 1.5;
   fill: none;
+  /* Faint until the branch is hovered in the rail: dozens of long connectors to the trunk cross
+     each other, and at full strength they bury the graph. */
+  opacity: 0.28;
+}
+.cd-branch-edge.cd-connector-focus,
+.cd-merge-edge.cd-connector-focus {
+  opacity: 1;
+  stroke-width: 2.5;
 }
 .cd-ahead-edge {
   stroke: var(--interactive-accent);

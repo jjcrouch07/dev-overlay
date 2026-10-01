@@ -271,6 +271,9 @@ export function renderRepoDetail(
   function hideTooltip(): void {
     tooltip.hidden = true;
   }
+  function focusLaneConnectors(laneIndex: number, on: boolean): void {
+    svg.querySelectorAll(`[data-lane='${laneIndex}']`).forEach((el) => el.classList.toggle("cd-connector-focus", on));
+  }
   function attachTooltip(el: Element, text: string): void {
     el.addEventListener("mouseenter", (event) => showTooltip(event as MouseEvent, text));
     el.addEventListener("mousemove", (event) => showTooltip(event as MouseEvent, text));
@@ -808,7 +811,7 @@ export function renderRepoDetail(
     from: { px: number; py: number },
     to: { px: number; py: number },
     className: string
-  ): void {
+  ): SVGPathElement {
     const path = document.createElementNS(SVG_NS, "path");
     const dx = to.px - from.px;
     const dy = to.py - from.py;
@@ -838,6 +841,7 @@ export function renderRepoDetail(
     );
     path.setAttribute("class", className);
     svg.appendChild(path);
+    return path;
   }
 
   // Resolves any commit hash to a single real point: its own dot position, or its cluster's
@@ -1300,13 +1304,15 @@ export function renderRepoDetail(
       hash: string,
       anchor: { px: number; py: number },
       curveClassName: string,
-      curveFrom: "anchor-to-other" | "other-to-anchor"
+      curveFrom: "anchor-to-other" | "other-to-anchor",
+      laneIndex: number
     ): void {
       const resolved = resolveAnyPoint(hash);
       if (!resolved) return;
       const from = curveFrom === "anchor-to-other" ? anchor : resolved;
       const to = curveFrom === "anchor-to-other" ? resolved : anchor;
-      drawCurve(from, to, curveClassName);
+      // Connectors are faint until their branch is hovered in the rail (see focusLaneConnectors).
+      drawCurve(from, to, curveClassName).setAttribute("data-lane", String(laneIndex));
     }
 
     // branch-off and merge-back edges connecting a lane to its parent lane. These represent a
@@ -1329,7 +1335,8 @@ export function renderRepoDetail(
             lane.branchPointHash,
             trueFirst,
             `cd-branch-edge cd-lane-${laneSlot(lane.index)}`,
-            "other-to-anchor"
+            "other-to-anchor",
+            lane.index
           );
         }
       }
@@ -1340,7 +1347,8 @@ export function renderRepoDetail(
             lane.mergeCommitHash,
             trueLast,
             `cd-merge-edge cd-lane-${laneSlot(lane.index)}`,
-            "anchor-to-other"
+            "anchor-to-other",
+            lane.index
           );
         }
       }
@@ -1645,6 +1653,9 @@ export function renderRepoDetail(
                 ? "only on your machine"
                 : "";
         attachTooltip(row, where ? `${lane.branchName}: ${where}` : lane.branchName);
+        // Hovering a branch's name brings its connectors to full strength.
+        row.addEventListener("mouseenter", () => focusLaneConnectors(lane.index, true));
+        row.addEventListener("mouseleave", () => focusLaneConnectors(lane.index, false));
         // A transparent strip so the whole row answers to the pointer, not just its glyphs.
         const hit = document.createElementNS(SVG_NS, "rect");
         hit.setAttribute("class", "cd-rail-hit");
