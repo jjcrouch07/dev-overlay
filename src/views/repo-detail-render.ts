@@ -145,6 +145,12 @@ export function renderRepoDetail(
   header.appendChild(startButton);
   container.appendChild(header);
 
+  // .cd-graph's min-height resolves against 100% of `container`, but the header above it also
+  // consumes part of that same 100% — without subtracting it back out, the two together overshoot
+  // the view's actual visible height by exactly the header's own height, leaving a dead strip of
+  // blank space below the graph before the "full screen" fill actually starts.
+  container.style.setProperty("--cd-header-height", `${header.offsetHeight}px`);
+
   // A single shared tooltip, absolutely positioned relative to `container`
   // (which has position: relative in CSS) and computed from the mouse
   // event's viewport coordinates minus the container's own bounding rect.
