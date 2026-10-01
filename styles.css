@@ -186,14 +186,13 @@
   min-height: 0;
   overflow: auto;
   scroll-behavior: smooth;
-  /* Panning/zooming is handled entirely by the custom wheel/drag handlers below — overflow stays
-     `auto` so a tall multi-lane graph is still reachable (trackpad/OS scroll, or dragging the
-     thumb), but the scrollbar chrome itself is just visual clutter on top of those controls. */
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* legacy Edge */
-}
-.cd-graph-canvas::-webkit-scrollbar {
-  display: none; /* Obsidian's Chromium/Electron runtime */
+  /* The scrollbar here is NOT just decoration to hide (as it was on the old single .cd-graph box,
+     before the legend/zoom-bar/filter rows got their own fixed space): the svg's own wheel
+     handler below intercepts every wheel/trackpad gesture over it, horizontal or vertical, for
+     time-panning — a plain vertical scroll never reaches this element at all. Dragging this
+     scrollbar's thumb is the ONLY way to reach lower lanes (and the ruler) on a repo with enough
+     branches that the graph's natural height exceeds the view; hiding it made that content
+     permanently unreachable, not just visually tidier. */
 }
 .cd-nav-arrow {
   position: absolute;
