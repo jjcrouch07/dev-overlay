@@ -657,6 +657,16 @@ rect.cd-sync-zone {
   pointer-events: none;
 }
 rect.cd-sync-zone.cd-sync-noUpstream { fill: url(#cd-sync-hatch); }
+/* A branch that has merged back, or a name missing from GitHub whose commits are all there: the
+   same shading as above, only much fainter, with no edge. Words are in the tooltip. */
+rect.cd-sync-faint {
+  fill: color-mix(in srgb, var(--cd-sync-color) 8%, transparent);
+  stroke: none;
+  pointer-events: all; /* so the tooltip works; nodes are drawn later and stay on top */
+}
+rect.cd-sync-zone.cd-sync-noUpstream.cd-sync-faint { fill: url(#cd-sync-hatch); opacity: 0.45; }
+rect.cd-sync-held.cd-sync-faint { fill: color-mix(in srgb, var(--text-faint) 14%, transparent); stroke: none; }
+rect.cd-sync-quiet-band { fill: url(#cd-sync-hatch); opacity: 0.35; pointer-events: all; }
 /* Commits GitHub has that this machine already holds under another branch: neutral and darker
    than the orange "new to you" band beside it, so the two numbers can't be read as one pile. */
 rect.cd-sync-held {

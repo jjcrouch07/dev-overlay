@@ -109,16 +109,61 @@ describe("sync shading", () => {
     expect(chips).toEqual(["↑1 AHEAD", "⇅ DIVERGED"]);
   });
 
-  it("does not shade a lane that has already merged back", () => {
+  describe("a lane that has already merged back", () => {
     const merged: CommitGraph = {
       ...twoLaneGraph,
       lanes: [twoLaneGraph.lanes[0], { ...twoLaneGraph.lanes[1], merged: true, mergeCommitHash: "c2" }],
     };
-    const container = render(
-      [{ name: "feat", state: "ahead", ahead: 1, behind: 0, originHash: "c1", baseHash: "c1" }],
-      merged
-    );
-    expect(container.querySelectorAll(".cd-sync-zone")).toHaveLength(0);
+    const featBehind = { name: "feat", state: "behind" as const, ahead: 0, behind: 2, behindNew: 2, originHash: "f1", baseHash: "c1" };
+
+    it("is shaded too, faintly", () => {
+      const zone = render([featBehind], merged).querySelector("rect.cd-sync-zone") as SVGRectElement;
+      expect(zone).not.toBeNull();
+      expect(zone.classList.contains("cd-sync-faint")).toBe(true);
+    });
+
+    it("stops where its own commits stop instead of running to the right edge", () => {
+      const container = render([featBehind], merged);
+      const zone = container.querySelector("rect.cd-sync-zone") as SVGRectElement;
+      const tip = container.querySelector(".cd-node[data-hash='f1']") as SVGElement;
+      const svg = container.querySelector("svg.cd-graph-svg") as SVGElement;
+      const right = Number(zone.getAttribute("x")) + Number(zone.getAttribute("width"));
+      expect(right).toBeGreaterThan(Number(tip.getAttribute("cx")));
+      expect(right).toBeLessThan(Number(svg.getAttribute("width")));
+    });
+
+    it("prints no words on the band; they are in its tooltip", () => {
+      const container = render([featBehind], merged);
+      expect(container.querySelector(".cd-sync-label")).toBeNull();
+      const zone = container.querySelector("rect.cd-sync-zone")!;
+      zone.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+      expect((container.querySelector(".cd-tooltip") as HTMLElement).textContent).toBe("↓ 2 only on github");
+    });
+
+    it("uses the neutral 'you already have these' shade when nothing it is behind by is new to you", () => {
+      const container = render([{ ...featBehind, behindNew: 0 }], merged);
+      expect(container.querySelector("rect.cd-sync-zone.cd-sync-behind")).toBeNull();
+      const held = container.querySelector("rect.cd-sync-held.cd-sync-faint") as SVGRectElement;
+      expect(held).not.toBeNull();
+      held.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+      expect((container.querySelector(".cd-tooltip") as HTMLElement).textContent).toBe(
+        "↓ 2 behind origin · all on your other branches"
+      );
+    });
+
+    it("keeps the orange shade when some of what it is behind by is new to you", () => {
+      const container = render([{ ...featBehind, behindNew: 1 }], merged);
+      expect(container.querySelector("rect.cd-sync-zone.cd-sync-behind.cd-sync-faint")).not.toBeNull();
+    });
+
+    it("still runs an unmerged lane to the right edge at full strength, with its words", () => {
+      const container = render([featBehind]);
+      const zone = container.querySelector("rect.cd-sync-zone") as SVGRectElement;
+      const svg = container.querySelector("svg.cd-graph-svg") as SVGElement;
+      expect(zone.classList.contains("cd-sync-faint")).toBe(false);
+      expect(Number(zone.getAttribute("x")) + Number(zone.getAttribute("width"))).toBe(Number(svg.getAttribute("width")));
+      expect(container.querySelector(".cd-sync-label")).not.toBeNull();
+    });
   });
 
   it("leaves a visible gap between bands on neighbouring lanes so they read as separate", () => {
@@ -247,6 +292,19 @@ describe("sync shading", () => {
       { name: "feat", state: "noUpstream", ahead: 0, behind: 0, notOnGithub: 0, originHash: null, baseHash: null },
     ]);
     expect(container.querySelectorAll(".cd-sync-zone")).toHaveLength(0);
+    expect(container.querySelector(".cd-sync-label")).toBeNull();
+  });
+
+  it("marks that quiet case with a faint hatch only, saying in its tooltip that the work is on GitHub", () => {
+    const container = render([
+      { name: "feat", state: "noUpstream", ahead: 0, behind: 0, notOnGithub: 0, originHash: null, baseHash: null },
+    ]);
+    const band = container.querySelector("rect.cd-sync-quiet-band") as SVGRectElement;
+    expect(band).not.toBeNull();
+    band.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    expect((container.querySelector(".cd-tooltip") as HTMLElement).textContent).toBe(
+      "no branch by this name on github, but every commit is there"
+    );
   });
 
   it("counts the commits that are really missing from GitHub on a branch with no remote twin", () => {

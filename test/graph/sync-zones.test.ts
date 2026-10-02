@@ -47,12 +47,68 @@ describe("computeSyncZones", () => {
     ]);
   });
 
-  it("skips a branch that has already merged back, but never the trunk", () => {
+  it("shades a branch that has already merged back too, ending where its own commits end", () => {
     const zones = computeSyncZones(graph, [
       sync("main", "behind", "m3", 0, 2),
-      sync("done", "ahead", "d1", 1, 0),
+      sync("done", "ahead", "m1", 1, 0),
     ]);
-    expect(zones.map((z) => z.branchName)).toEqual(["main"]);
+    expect(zones.map((z) => z.branchName)).toEqual(["main", "done"]);
+    expect(zones[1]).toMatchObject({ anchorHash: "m1", endHash: "d1" });
+  });
+
+  it("lets the trunk and unmerged branches run on to the present, with no end", () => {
+    const zones = computeSyncZones(graph, [sync("main", "behind", "m3", 0, 2), sync("wip", "ahead", "m2", 1, 0)]);
+    expect(zones.find((z) => z.branchName === "main")!.endHash).toBeUndefined();
+    expect(zones.find((z) => z.branchName === "wip")!.endHash).toBeUndefined();
+  });
+
+  it("draws nothing for a merged branch with no commits of its own", () => {
+    const bare: CommitGraph = {
+      ...graph,
+      lanes: [...graph.lanes, { index: 4, branchName: "fast", merged: true, branchPointHash: "m1", mergeCommitHash: "m3" }],
+    };
+    expect(computeSyncZones(bare, [sync("fast", "ahead", "m1", 1, 0)])).toEqual([]);
+  });
+
+  describe("a branch only GitHub has", () => {
+    const side = (hash: string, lane: number, x: number, s: "shared" | "local" | "github") => ({
+      ...commit(hash, lane, x),
+      side: s,
+    });
+    const ghGraph = (sides: Array<"shared" | "local" | "github">): CommitGraph => ({
+      lanes: [
+        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
+        { index: 1, branchName: "gh-only", merged: true, branchPointHash: "m1", mergeCommitHash: "m3", onMachine: false, onGithub: true },
+      ],
+      commits: [
+        side("m1", 0, 1, "shared"),
+        side("g1", 1, 2, sides[0]),
+        side("g2", 1, 3, sides[1]),
+        side("m3", 0, 4, "shared"),
+      ],
+    });
+
+    it("gets a band from its branch point to its last commit, counting the commits you have nowhere", () => {
+      const zones = computeSyncZones(ghGraph(["shared", "github"]), []);
+      expect(zones).toEqual([
+        { laneIndex: 1, branchName: "gh-only", state: "behind", ahead: 0, behind: 2, behindNew: 1, anchorHash: "m1", endHash: "g2" },
+      ]);
+    });
+
+    it("counts none as new when you already hold every commit", () => {
+      expect(computeSyncZones(ghGraph(["shared", "shared"]), [])[0].behindNew).toBe(0);
+    });
+
+    it("counts them all as new when the graph does not say who has what", () => {
+      const noSides: CommitGraph = { ...ghGraph(["shared", "shared"]), commits: ghGraph(["shared", "shared"]).commits.map(({ side: _s, ...c }) => c) };
+      expect(computeSyncZones(noSides, [])[0].behindNew).toBeUndefined();
+    });
+
+    it("is skipped when the branch also exists on this machine", () => {
+      const both = ghGraph(["shared", "shared"]);
+      both.lanes[1] = { ...both.lanes[1], onMachine: true };
+      expect(computeSyncZones(both, [])).toEqual([]);
+    });
   });
 
   it("anchors a branch with no upstream at its branch-off point", () => {
