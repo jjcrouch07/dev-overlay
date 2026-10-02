@@ -381,6 +381,12 @@
 .cd-rail-worktree { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
 
 /* A rail row with a tip to go to is a button */
+.cd-graph-canvas.cd-magnified { scroll-behavior: auto; }
+.cd-graph-canvas.cd-magnified::-webkit-scrollbar { display: block; width: 8px; height: 8px; }
+.cd-graph-canvas.cd-magnified::-webkit-scrollbar-thumb { background: var(--background-modifier-border); border-radius: 4px; }
+.cd-magnify-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 10px; margin-bottom: 6px; border-radius: 4px; background: var(--background-modifier-hover); flex-shrink: 0; font-size: 12px; }
+.cd-magnify-bar[hidden] { display: none; }
+.cd-magnify-label { color: var(--text-muted); flex: 1; min-width: 0; }
 .cd-focus-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 10px; margin-bottom: 6px; border-radius: 4px; background: var(--background-modifier-hover); flex-shrink: 0; }
 .cd-focus-bar[hidden] { display: none; }
 .cd-focus-title { font-weight: 600; }

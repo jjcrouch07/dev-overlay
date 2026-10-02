@@ -1,4 +1,5 @@
 import type { Scene, SceneRow } from "../graph/track-scene";
+import { svgUserScale } from "./magnify";
 import { ATTACH_TICK_HALF_PX, STRAND_OFFSET_PX, TICK_HALF_PX } from "../graph/track-geometry";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -187,7 +188,7 @@ export function wireHairline(svg: SVGSVGElement): void {
   svg.addEventListener("mousemove", (event) => {
     const line = svg.querySelector<SVGLineElement>("line.cd-hairline");
     if (!line) return;
-    const x = (event as MouseEvent).clientX - svg.getBoundingClientRect().left;
+    const x = ((event as MouseEvent).clientX - svg.getBoundingClientRect().left) / svgUserScale(svg); // magnified: screen px -> drawing units
     line.setAttribute("x1", String(x));
     line.setAttribute("x2", String(x));
     // "inline", not removeProperty: happy-dom ignores a later display assignment once the property was cleared.
