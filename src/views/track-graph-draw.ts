@@ -1,5 +1,5 @@
 import type { Scene, SceneRow } from "../graph/track-scene";
-import { ATTACH_TICK_HALF_PX, TICK_HALF_PX } from "../graph/track-geometry";
+import { ATTACH_TICK_HALF_PX, STRAND_OFFSET_PX, TICK_HALF_PX } from "../graph/track-geometry";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -85,22 +85,26 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
       { "data-hash": tick.hash, "data-lane": tick.laneIndex, opacity: scene.tickOpacity },
       `cd-tick cd-lane-${tick.colorSlot}${tick.attach ? " cd-tick-attach" : ""}${env.isDimmed(tick.hash) ? " cd-dimmed" : ""}`
     );
-    if (tick.up) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: tick.y, y2: tick.y - h }, "cd-tick-up"));
-    if (tick.down) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: tick.y, y2: tick.y + h }, "cd-tick-down"));
-    const hit = svgEl("rect", { x: tick.x - 6, y: tick.y - h, width: 12, height: h * 2 }, "cd-tick-hit");
+    // Each half grows out of the strand it speaks for: up from the GitHub strand, down from the machine one.
+    const upFrom = tick.y - STRAND_OFFSET_PX;
+    const downFrom = tick.y + STRAND_OFFSET_PX;
+    if (tick.up) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: upFrom, y2: upFrom - h }, "cd-tick-up"));
+    if (tick.down) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: downFrom, y2: downFrom + h }, "cd-tick-down"));
+    const top = upFrom - h;
+    const hit = svgEl("rect", { x: tick.x - 6, y: top, width: 12, height: downFrom + h - top }, "cd-tick-hit");
     hover(hit, env, () => env.tickText(tick.hash));
     g.appendChild(hit);
     if (env.isWorktreeTip(tick.hash)) {
       const side = 8;
       const cx = tick.x + 9;
-      const cy = tick.y - h + 3;
+      const cy = upFrom - h + 3;
       g.appendChild(
         svgEl("rect", { x: cx - side / 2, y: cy - side / 2, width: side, height: side, transform: `rotate(45 ${cx} ${cy})` }, "cd-tick-worktree")
       );
     }
     const status = env.status(tick.hash);
-    if (status?.ci) g.appendChild(textAt("cd-node-ci", tick.x, tick.y + h + 12, status.ci));
-    if (status?.pr !== undefined) g.appendChild(textAt("cd-node-pr", tick.x, tick.y - h - 4, `#${status.pr}`));
+    if (status?.ci) g.appendChild(textAt("cd-node-ci", tick.x, downFrom + h + 12, status.ci));
+    if (status?.pr !== undefined) g.appendChild(textAt("cd-node-pr", tick.x, upFrom - h - 4,`#${status.pr}`));
     svg.appendChild(g);
   }
 

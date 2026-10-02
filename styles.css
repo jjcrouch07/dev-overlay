@@ -576,9 +576,10 @@
 .cd-graph-svg path.cd-connector-hit { stroke: transparent; stroke-width: 12; fill: none; pointer-events: stroke; }
 .cd-graph-svg rect.cd-track-hit { fill: transparent; pointer-events: all; }
 
-.cd-graph-svg g.cd-tick line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
-.cd-graph-svg g.cd-tick.cd-tick-attach line { stroke-width: 3; }
-.cd-graph-svg g.cd-tick line.cd-tick-down { stroke-dasharray: 3 2; }
+.cd-graph-svg g.cd-tick line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; }
+.cd-graph-svg g.cd-tick.cd-tick-attach line { stroke-width: 3.5; }
+/* The down half is dashed (on your machine), with a dash long enough to tell from solid at a glance. */
+.cd-graph-svg g.cd-tick line.cd-tick-down { stroke-dasharray: 4 3; }
 .cd-graph-svg g.cd-tick rect.cd-tick-hit { fill: transparent; pointer-events: all; }
 .cd-graph-svg g.cd-tick:hover rect.cd-tick-hit { stroke: var(--text-muted); stroke-width: 1; }
 .cd-graph-svg g.cd-tick.cd-dimmed { opacity: 0.2 !important; }
