@@ -64,7 +64,7 @@ export interface SceneRow {
   strands: SceneStrand[];
   zones: PinchZone[];
   /** Your copy of the GitHub name, stopped short: a 14px dashed stub at the commit it points to. */
-  staleStub?: { name: string; colorSlot: number; hash: string; x0: number; x1: number; y: number };
+  staleStub?: { name: string; colorSlot: number; hash: string; attachX: number; x0: number; x1: number; y: number };
 }
 
 export type ConnectorSides = "github" | "machine" | "both";
@@ -253,11 +253,12 @@ export function buildScene(input: SceneInput): Scene {
       const staleY = y + STRAND_OFFSET_PX;
       const tipX = xOfHash(track.staleLocal.tipHash);
       const x0 = tipX === undefined ? undefined : tipX + cornerInto(track.staleLocal.tipHash, laneIndex, staleY);
-      if (x0 !== undefined) {
+      if (x0 !== undefined && tipX !== undefined) {
         staleStub = {
           name: track.staleLocal.name,
           colorSlot: track.strands.find((s) => s.name === track.staleLocal!.name)?.colorSlot ?? 0,
           hash: track.staleLocal.tipHash,
+          attachX: tipX, // where the connector drops from; the stub itself starts after the corner
           x0,
           x1: x0 + STUB_LENGTH_PX,
           y: y + STRAND_OFFSET_PX,
@@ -326,7 +327,7 @@ export function buildScene(input: SceneInput): Scene {
           kind: "stale",
           laneIndex: row.laneIndex,
           colorSlot: row.staleStub.colorSlot,
-          d: forkPath(row.staleStub.x0, yAt(parentRow, row.staleStub.x0), row.staleStub.y, CORNER_RADIUS_PX),
+          d: forkPath(row.staleStub.attachX, yAt(parentRow, row.staleStub.attachX), row.staleStub.y, CORNER_RADIUS_PX),
           sides: "machine",
         });
       }
