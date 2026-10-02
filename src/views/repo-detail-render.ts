@@ -15,6 +15,7 @@ import { computeBranchAttention } from "../graph/branch-attention";
 import type { BranchSync } from "../scanner/git-log";
 import type { GraphView } from "../graph/graph-view";
 import { renderGraphFilter } from "./graph-filter";
+import { describeMergeRoute, routeCommitText } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../format";
 import type { CommitGraph, CommitSide, FileTreeNode, GraphCommit, GraphLane, MergeRoute, RouteCommit, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
@@ -139,48 +140,6 @@ function syncZoneLabel(zone: SyncZone): string {
 // gets a quiet chip and no shaded band.
 function isFullyOnGithub(zone: SyncZone): boolean {
   return zone.state === "noUpstream" && zone.notOnGithub === 0;
-}
-
-// A commit on the way into main, exactly as git records it: its message, who made it and when.
-function routeCommitText(commit: RouteCommit): string {
-  const when = formatCommitDate(commit.authorDate);
-  return `"${commit.message}" (${commit.authorName ? `${commit.authorName}, ${when}` : when})`;
-}
-
-/**
- * How a branch got into main, in plain words: the commit on main's own line it first entered at
- * (with its author and date and which main has it), and every merge it passed through to get there.
- * All of it comes straight from the commit history.
- */
-function whereCommitLives(onMachine: boolean | undefined, onGithub: boolean | undefined): string {
-  return onMachine && onGithub
-    ? ", which is on your machine and on GitHub"
-    : onGithub
-      ? ", which is only on GitHub (you haven't pulled it)"
-      : onMachine
-        ? ", which is only on your machine (not pushed)"
-        : "";
-}
-
-function describeMergeRoute(
-  branchName: string,
-  mainLabel: string,
-  route: MergeRoute,
-  mergedInto?: GraphLane["mergedInto"]
-): string {
-  const entry = route.entry;
-  const entryWhere = whereCommitLives(entry.onYourMain, entry.onGithubMain);
-  const joinStep = mergedInto ? route.steps.find((step) => step.hash === mergedInto.hash) : undefined;
-  if (mergedInto && joinStep) {
-    const joinWhere = whereCommitLives(joinStep.onMachine, joinStep.onGithub);
-    const via = route.steps.length > 1 ? ` Route: ${route.steps.map(routeCommitText).join(" → ")} → entered.` : "";
-    return (
-      `${branchName} is in ${mainLabel}. It was merged into ${mergedInto.branchName} at ${routeCommitText(joinStep)}${joinWhere}. ` +
-      `${mergedInto.branchName} then entered ${mainLabel} at ${routeCommitText(entry)}${entryWhere}.${via}`
-    );
-  }
-  const via = route.steps.length > 0 ? ` Route: ${route.steps.map(routeCommitText).join(" → ")} → entered.` : "";
-  return `${branchName} is in ${mainLabel}. It entered at ${routeCommitText(entry)}${entryWhere}.${via}`;
 }
 
 // Where a branch's merge marker and merge-back connector go: the merge into the branch it joined on
