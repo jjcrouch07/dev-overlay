@@ -61,12 +61,21 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
   }
 
   for (const connector of scene.connectors) {
-    const path = svgEl(
-      "path",
-      { d: connector.d, "data-lane": connector.laneIndex, fill: "none" },
-      `cd-connector cd-connector-${connector.kind} cd-lane-${connector.colorSlot}`
-    );
-    svg.appendChild(path);
+    const half = (side: "github" | "machine", transform?: string): void => {
+      svg.appendChild(
+        svgEl(
+          "path",
+          { d: connector.d, "data-lane": connector.laneIndex, fill: "none", ...(transform ? { transform } : {}) },
+          `cd-connector cd-connector-${connector.kind} cd-connector-${side} cd-lane-${connector.colorSlot}`
+        )
+      );
+    };
+    if (connector.sides === "both" && connector.machineShift) {
+      half("github");
+      half("machine", `translate(${connector.machineShift.dx} ${connector.machineShift.dy})`);
+    } else {
+      half(connector.sides === "machine" ? "machine" : "github");
+    }
     const words = env.connectorText(connector.laneIndex, connector.kind);
     if (words) {
       const wide = svgEl("path", { d: connector.d, "data-lane": connector.laneIndex, fill: "none" }, "cd-connector-hit");

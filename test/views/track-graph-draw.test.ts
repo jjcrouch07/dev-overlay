@@ -86,6 +86,31 @@ describe("drawTrackScene connectors", () => {
   });
 });
 
+describe("connector styling", () => {
+  it("a branch on both sides draws a solid half and a shifted dashed half", () => {
+    const svg = draw(fixture().scene);
+    const forks = [...svg.querySelectorAll("path.cd-connector-fork")];
+    expect(forks).toHaveLength(2);
+    expect(forks[0].classList.contains("cd-connector-github")).toBe(true);
+    expect(forks[1].classList.contains("cd-connector-machine")).toBe(true);
+    expect(forks[1].getAttribute("transform")).toMatch(/^translate\(/);
+    expect(forks[1].getAttribute("d")).toBe(forks[0].getAttribute("d"));
+  });
+
+  it("a machine-only branch draws one dashed connector", () => {
+    const svg = draw(fixture({ remote: false }).scene);
+    const forks = [...svg.querySelectorAll("path.cd-connector-fork")];
+    expect(forks).toHaveLength(1);
+    expect(forks[0].classList.contains("cd-connector-machine")).toBe(true);
+    expect(forks[0].hasAttribute("transform")).toBe(false);
+  });
+
+  it("only the first half of a merge carries the hover path", () => {
+    const svg = draw(fixture().scene, env({ connectorText: (_lane, kind) => (kind === "merge" ? "merged" : undefined) }));
+    expect(svg.querySelectorAll("path.cd-connector-hit")).toHaveLength(1);
+  });
+});
+
 describe("drawTrackScene ticks", () => {
   it("draws nothing per commit when zoomed out", () => {
     expect(draw(fixture({ pxPerDay: 10 }).scene).querySelectorAll(".cd-tick")).toHaveLength(0);
