@@ -205,6 +205,20 @@ describe("finding a branch's flag from its name", () => {
 
 const FEATURE_NAME = "feature/a-rather-long-branch-name-that-keeps-going";
 
+describe("room for the top lane's flag", () => {
+  it("leaves enough space above the top lane for a tip flag to be drawn in full", () => {
+    const c = render({ ...graph, branchTags: [{ name: "main", hash: "c2" }] });
+    const svg = c.querySelector(".cd-graph-svg") as SVGElement;
+    const viewBoxTop = Number(svg.getAttribute("viewBox")!.split(" ")[1]);
+    const topNodeY = Math.min(...Array.from(c.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy"))));
+    const flag = c.querySelector(".cd-tip-flag") as SVGElement;
+    const badge = flag.querySelector(".cd-tip-badge") as SVGRectElement;
+    // The flag's badge sits above the node; it must start inside the viewBox with room to spare.
+    expect(Number(badge.getAttribute("y"))).toBeGreaterThanOrEqual(viewBoxTop + 8);
+    expect(topNodeY - viewBoxTop).toBeGreaterThanOrEqual(60);
+  });
+});
+
 describe("tip flags", () => {
   const withTags = (branchTags: CommitGraph["branchTags"]) => render({ ...graph, branchTags });
 

@@ -126,10 +126,13 @@ export class RepoDetailView extends ItemView {
   // scroll position, and collapsed folder state. Without this guard, the
   // 15s poll timer would do that on every tick even when nothing changed.
   private renderIfChanged(payload: RepoDetailData): void {
-    const key = repoDetailRenderKey(payload);
+    // `now` ends the timeline at today instead of at the last commit; the key only changes with
+    // the day, so the 15s poll still skips redundant renders.
+    const withNow = { ...payload, now: Date.now() };
+    const key = repoDetailRenderKey(withNow);
     if (key === this.lastRenderedKey) return;
     this.lastRenderedKey = key;
-    renderRepoDetail(this.contentEl, payload, this.callbacks());
+    renderRepoDetail(this.contentEl, withNow, this.callbacks());
   }
 
   private async refresh(force = false): Promise<void> {

@@ -21,6 +21,36 @@ describe("layoutTimeline", () => {
     expect(layout.epochEndMs).toBe(Date.parse("2026-01-03T00:00:00Z"));
   });
 
+  it("ends the timeline at today when today is after the last commit", () => {
+    const graph = graphWith([
+      { hash: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0 },
+      { hash: "b", authorDate: "2026-01-03T00:00:00Z", lane: 0 },
+    ]);
+    const today = Date.parse("2026-02-10T12:00:00Z");
+    const layout = layoutTimeline(graph, today);
+    expect(layout.epochEndMs).toBe(today);
+    expect(layout.epochStartMs).toBe(Date.parse("2026-01-01T00:00:00Z"));
+  });
+
+  it("does not move any commit when the end is extended to today", () => {
+    const graph = graphWith([
+      { hash: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0 },
+      { hash: "b", authorDate: "2026-01-01T00:10:00Z", lane: 0 },
+    ]);
+    const layout = layoutTimeline(graph, Date.parse("2026-06-01T00:00:00Z"));
+    expect(layout.commits.map((c) => c.x)).toEqual([0, 10 * PX_PER_MINUTE_BASE]);
+  });
+
+  it("keeps the last commit as the end when it is somehow after today", () => {
+    const graph = graphWith([
+      { hash: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0 },
+      { hash: "b", authorDate: "2026-01-03T00:00:00Z", lane: 0 },
+    ]);
+    expect(layoutTimeline(graph, Date.parse("2025-12-01T00:00:00Z")).epochEndMs).toBe(
+      Date.parse("2026-01-03T00:00:00Z")
+    );
+  });
+
   it("assigns x linearly from minutes since epochStartMs, with no compression", () => {
     const graph = graphWith([
       { hash: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0 },
