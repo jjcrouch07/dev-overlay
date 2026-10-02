@@ -957,7 +957,12 @@ export function renderRepoDetail(
     const availableHeight = currentContainerHeight();
     const desiredLaneSpread =
       availableHeight > 0 ? Math.max(availableHeight - fixedVerticalChrome, 0) : rawLaneSpread;
-    const verticalScale = rawLaneSpread > 0 ? Math.min(1, desiredLaneSpread / rawLaneSpread) : 1;
+    // Never squeeze rows closer than a readable gap (a row can carry two lines of status): past
+    // that the graph scrolls rather than the rows running into each other.
+    const MIN_ROW_SPACING_PX = 40;
+    const minVerticalScale = MIN_ROW_SPACING_PX / LANE_HEIGHT;
+    const verticalScale =
+      rawLaneSpread > 0 ? Math.max(minVerticalScale, Math.min(1, desiredLaneSpread / rawLaneSpread)) : 1;
     function screenYFromLaneY(y: number): number {
       return laneYPivot + (y - laneYPivot) * verticalScale;
     }
@@ -1925,6 +1930,18 @@ export function renderRepoDetail(
   pageWrapper.appendChild(graphContainer);
 
   renderGraphContent();
+
+  // The room for the branches is measured at draw time, and the pane may not have its final size
+  // yet (or may be resized later), so re-fit whenever the graph's area changes size. One observer
+  // per container: drawing the view again drops the previous one.
+  const watched = container as HTMLElement & { _cdResizeObserver?: ResizeObserver };
+  watched._cdResizeObserver?.disconnect();
+  watched._cdResizeObserver = undefined;
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(() => renderGraphContent());
+    observer.observe(graphCanvas);
+    watched._cdResizeObserver = observer;
+  }
 
   const pageLayout = document.createElement("div");
   pageLayout.className = "cd-layout";

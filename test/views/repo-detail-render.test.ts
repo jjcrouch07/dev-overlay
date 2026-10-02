@@ -1134,7 +1134,7 @@ describe("renderRepoDetail", () => {
       const naturalHeight = Number(
         (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
       );
-      const shorterThanContent = naturalHeight - 200;
+      const shorterThanContent = naturalHeight - 150; // squeezed, but not past the minimum row gap
       expect(shorterThanContent).toBeGreaterThan(0); // sanity: the fixture really does need compressing
       Object.defineProperty(graphCanvas, "clientHeight", { value: shorterThanContent, configurable: true });
 
