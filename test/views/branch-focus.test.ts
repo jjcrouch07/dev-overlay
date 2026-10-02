@@ -47,7 +47,16 @@ describe("branch focus", () => {
   it("the close button and Escape leave focus and restore the zoom", () => {
     const c = mount();
     const canvas = c.querySelector(".cd-graph-canvas")!;
-    const before = rulerLabels(c);
+    press(canvas, "+"); // start from a zoom the user chose, not the default full view
+    press(canvas, "+");
+    const full = rulerLabels(c);
+    press(canvas, "-");
+    press(canvas, "-");
+    expect(rulerLabels(c)).not.toBe(full);
+    press(canvas, "+");
+    press(canvas, "+");
+    expect(rulerLabels(c)).toBe(full);
+    const before = full;
     focusButtonFor(c, "f").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(rulerLabels(c)).not.toBe(before);
     press(canvas, "Escape");

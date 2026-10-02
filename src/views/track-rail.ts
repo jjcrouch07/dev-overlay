@@ -104,7 +104,7 @@ export function drawTrackRail(svg: SVGSVGElement, scene: Scene, env: RailEnv): v
       }
       cursor += entryHeights[i];
     });
-    if (env.focus && env.focusedLane == null) {
+    if (env.focus && env.focusedLane == null && !row.stub) {
       const focus = env.focus;
       const cx = env.width - 15;
       const button = svgEl(

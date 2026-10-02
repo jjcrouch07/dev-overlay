@@ -123,10 +123,11 @@ describe("rail", () => {
 });
 
 describe("rail focus button", () => {
-  it("is on every row when focus is wired, and names the branch", () => {
+  it("is on every row but the stubs when focus is wired, and names the branch", () => {
     const svg = draw(talon(), { focus: () => {}, focusedLane: null });
     const buttons = [...svg.querySelectorAll("g.cd-rail-focus")];
-    expect(buttons).toHaveLength(svg.querySelectorAll(".cd-rail-row").length);
+    expect(svg.querySelectorAll(".cd-rail-row")).toHaveLength(7);
+    expect(buttons).toHaveLength(5); // talon-hub has 7 tracks, 2 of them stubs
     expect(buttons[0].getAttribute("role")).toBe("button");
     expect(buttons[0].getAttribute("aria-label")).toMatch(/^Focus /);
   });
@@ -148,6 +149,17 @@ describe("rail focus button", () => {
     svg.querySelector("g.cd-rail-focus")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(focus).toHaveBeenCalledTimes(1);
     expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it("is absent on a stub row, which has no commits to focus", () => {
+    const commits = [commit("c1", [], "2026-01-01T00:00:00Z"), commit("c2", ["c1"], "2026-01-02T00:00:00Z")];
+    const tips = [{ name: "main", tipHash: "c2" }, { name: "s", tipHash: "c1" }];
+    const svg = draw(modelFor(commits, tips, tips), { focus: () => {}, focusedLane: null });
+    const rows = [...svg.querySelectorAll(".cd-rail-row")];
+    const stubRow = rows.find((r) => r.getAttribute("data-branch") === "s")!;
+    const trunkRow = rows.find((r) => r.getAttribute("data-branch") === "main")!;
+    expect(stubRow.querySelector("g.cd-rail-focus")).toBeNull();
+    expect(trunkRow.querySelector("g.cd-rail-focus")).not.toBeNull();
   });
 
   it("is absent while a branch is focused, and when focus is not wired", () => {

@@ -2,7 +2,7 @@ import { layoutTimeline, type LaidOutCommit } from "../graph/layout-graph";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { computeBranchAttention } from "../graph/branch-attention";
 import { trackNames, tracksFromGraph } from "../graph/build-tracks";
-import { focusRange, focusRowsHeight } from "../graph/track-focus";
+import { fitRangeToFilter, focusRange, focusRowsHeight } from "../graph/track-focus";
 import { stepFocus, type NavFocus, type NavKey } from "../graph/track-nav";
 import { buildScene, naturalRowsHeight, describeTrackAt, MIN_ROW_SCALE, type Scene } from "../graph/track-scene";
 import { TICK_FADE_FULL_PX_PER_DAY, TICK_FADE_START_PX_PER_DAY } from "../graph/track-geometry";
@@ -514,8 +514,10 @@ export function renderRepoDetail(
   }
 
   function enterFocus(laneIndex: number): void {
-    const range = focusRange(data.graph, model, laneIndex);
-    if (!range) return; // a branch with no dated commit has nothing to blow up
+    const whole = focusRange(data.graph, model, laneIndex);
+    // The date filter bounds what can be shown: a branch entirely outside it has nothing to blow up.
+    const range = whole ? fitRangeToFilter(whole, filterStartMs, filterEndMs) : null;
+    if (!range) return;
     if (focusedLane === null) savedRange = { startMs: visibleStartMs, endMs: visibleEndMs };
     focusedLane = laneIndex;
     keyboardFocus = null;

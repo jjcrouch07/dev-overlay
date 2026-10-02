@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { focusLanes, focusRange, focusRowsHeight, FOCUS_ROW_PX, DIM_ROW_PX, FOCUS_NOTE_PX } from "../../src/graph/track-focus";
+import { fitRangeToFilter, focusLanes, focusRange, focusRowsHeight, FOCUS_ROW_PX, DIM_ROW_PX, FOCUS_NOTE_PX } from "../../src/graph/track-focus";
 import { buildScene } from "../../src/graph/track-scene";
 import { commit, modelFor } from "./track-fixtures";
 
@@ -53,6 +53,28 @@ describe("focusRange", () => {
   it("is null for a lane that is not a track", () => {
     const f = threeBranches();
     expect(focusRange(f.graph, f.model, 999)).toBeNull();
+  });
+  it("is null for a stub: a branch with no commits of its own has nothing to blow up", () => {
+    const commits = [commit("c1", [], "2026-01-01T00:00:00Z"), commit("c2", ["c1"], "2026-01-02T00:00:00Z")];
+    const tips = [{ name: "main", tipHash: "c2" }, { name: "s", tipHash: "c1" }];
+    const f = modelFor(commits, tips, tips);
+    const stub = f.model.tracks.find((t) => t.strands.some((s) => s.name === "s"))!;
+    expect(stub.stub).toBe(true);
+    expect(focusRange(f.graph, f.model, stub.laneIndex)).toBeNull();
+  });
+});
+
+describe("fitRangeToFilter", () => {
+  const range = { startMs: 10 * DAY, endMs: 20 * DAY };
+  it("leaves a range inside the filter alone", () => {
+    expect(fitRangeToFilter(range, 0, 30 * DAY)).toEqual(range);
+  });
+  it("cuts a range to the part the filter still shows", () => {
+    expect(fitRangeToFilter(range, 15 * DAY, 40 * DAY)).toEqual({ startMs: 15 * DAY, endMs: 20 * DAY });
+  });
+  it("is null when the filter shows none of it", () => {
+    expect(fitRangeToFilter(range, 30 * DAY, 40 * DAY)).toBeNull();
+    expect(fitRangeToFilter(range, 0, 5 * DAY)).toBeNull();
   });
 });
 

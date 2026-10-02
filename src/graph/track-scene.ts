@@ -231,16 +231,21 @@ export function buildScene(input: SceneInput): Scene {
 
     const github = strands.find((s) => s.side === "github");
     const machine = strands.find((s) => s.side === "machine");
+    // Where both strands begin at the connector's corner the connector is two halves, the dashed one
+    // shifted left (fork going down) or right (fork going up). The dashed strand begins where that
+    // half ends, at its own height, so the two join.
+    if (startsAtCorner && github && machine && github.x0 === machine.x0) {
+      const parentY = rowCentre.get(laneOfHash(track.forkHash) ?? -1);
+      if (parentY !== undefined) {
+        machine.x0 += github.y > parentY ? -STRAND_GAP_PX : STRAND_GAP_PX;
+        machine.x1 = Math.max(machine.x1, machine.x0);
+      }
+    }
     const zones =
       github && machine
         ? pinchZones(attachXs.get(laneIndex) ?? [], [Math.max(github.x0, machine.x0), Math.min(github.x1, machine.x1)])
         : [];
-    for (const s of strands) {
-      // Where a branch has both strands and the connector's corner lands, the dashed strand begins at
-      // the GitHub strand's height and opens away from it, so both come out of the corner's end.
-      const opensFromCorner = startsAtCorner && github && machine && s === machine && github.x0 === machine.x0;
-      s.d = strandPath(s.x0, s.x1, s.y, y, zones, opensFromCorner ? github.y : undefined);
-    }
+    for (const s of strands) s.d = strandPath(s.x0, s.x1, s.y, y, zones);
     if (github && zones.length > 0) github.solidRanges = solidClipRanges(github.x0, github.x1, zones.flatMap((z) => z.centers));
 
     let staleStub: SceneRow["staleStub"];
@@ -300,13 +305,17 @@ export function buildScene(input: SceneInput): Scene {
       const sides = sidesOf(reaching);
       const start = reaching.find((s) => s.side === "github") ?? reaching[0];
       const targetY = yAt(mergeRow, mergeX);
+      // The dashed copy sits below the solid one, so it is the outer corner when the path turns up
+      // and the inner one when it turns down; running left instead of right flips which side that is.
+      const dirX = mergeX >= start.x1 ? 1 : -1;
+      const dirY = targetY >= start.y ? 1 : -1;
       connectors.push({
         kind: "merge",
         laneIndex: row.laneIndex,
         colorSlot: slot,
         d: mergePath(start.x1, start.y, mergeX, targetY, CORNER_RADIUS_PX),
         sides,
-        ...(sides === "both" ? { machineShift: { dx: targetY >= start.y ? -STRAND_GAP_PX : STRAND_GAP_PX, dy: STRAND_GAP_PX } } : {}),
+        ...(sides === "both" ? { machineShift: { dx: -STRAND_GAP_PX * dirX * dirY, dy: STRAND_GAP_PX } } : {}),
       });
     }
 
