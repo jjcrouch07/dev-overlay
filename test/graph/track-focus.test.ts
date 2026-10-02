@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { focusLanes, focusRange, focusRowsHeight, FOCUS_ROW_PX, DIM_ROW_PX, FOCUS_NOTE_PX } from "../../src/graph/track-focus";
+import { buildScene } from "../../src/graph/track-scene";
 import { commit, modelFor } from "./track-fixtures";
 
 const DAY = 86_400_000;
@@ -59,5 +60,70 @@ describe("focusRowsHeight", () => {
   it("adds room for the hidden-branches note only when rows are hidden", () => {
     const f = threeBranches();
     expect(focusRowsHeight(f.graph, f.model, laneOf(f, "f"))).toBe(FOCUS_ROW_PX + DIM_ROW_PX + FOCUS_NOTE_PX);
+  });
+});
+
+function focusScene(name: string, pxPerDay = 1) {
+  const f = threeBranches();
+  const start = Date.parse("2026-01-01T00:00:00Z");
+  const lane = laneOf(f, name);
+  const scene = buildScene({
+    graph: f.graph,
+    model: f.model,
+    xOfMs: (ms) => 100 + ((ms - start) / DAY) * pxPerDay,
+    pxPerDay,
+    top: 40,
+    left: 0,
+    right: 100000,
+    focusLane: lane,
+  });
+  return { f, scene, lane };
+}
+
+describe("buildScene with a focus", () => {
+  it("builds only the focused row and its anchor rows, and counts the rest", () => {
+    const { f, scene, lane } = focusScene("f");
+    expect(scene.rows.map((r) => r.laneIndex).sort()).toEqual([lane, laneOf(f, "main")].sort());
+    expect(scene.hiddenRows).toBe(1);
+    expect(scene.focusLane).toBe(lane);
+  });
+
+  it("draws the focused row tall and the anchor row thin and dim", () => {
+    const { scene, lane } = focusScene("f");
+    const focused = scene.rows.find((r) => r.laneIndex === lane)!;
+    const anchor = scene.rows.find((r) => r.laneIndex !== lane)!;
+    expect(focused).toMatchObject({ height: FOCUS_ROW_PX, dim: false });
+    expect(anchor).toMatchObject({ height: DIM_ROW_PX, dim: true });
+    expect(anchor.names).toHaveLength(1);
+  });
+
+  it("shows the focused branch's ticks at any zoom, with labels, and no others", () => {
+    const { scene, lane } = focusScene("f", 1); // 1 px/day: far below the normal tick threshold
+    expect(scene.tickOpacity).toBe(1);
+    expect(scene.ticks.length).toBeGreaterThan(0);
+    expect(scene.ticks.every((t) => t.laneIndex === lane)).toBe(true);
+    expect(scene.ticks[0].label).toMatch(/^f1/);
+  });
+
+  it("keeps the fork and merge connectors that join the built rows", () => {
+    const { scene, lane } = focusScene("f");
+    const kinds = scene.connectors.filter((c) => c.laneIndex === lane).map((c) => c.kind).sort();
+    expect(kinds).toEqual(["fork", "merge"]);
+    expect(scene.connectors.every((c) => c.laneIndex === lane)).toBe(true);
+  });
+
+  it("without a focus nothing is hidden and no row is dim", () => {
+    const f = threeBranches();
+    const scene = buildScene({ graph: f.graph, model: f.model, xOfMs: (ms) => ms / DAY, pxPerDay: 10, top: 0, left: 0, right: 100000 });
+    expect(scene.hiddenRows).toBe(0);
+    expect(scene.rows.every((r) => !r.dim)).toBe(true);
+    expect(scene.focusLane).toBeUndefined();
+  });
+
+  it("ignores a focus lane that is not a track", () => {
+    const f = threeBranches();
+    const scene = buildScene({ graph: f.graph, model: f.model, xOfMs: (ms) => ms / DAY, pxPerDay: 10, top: 0, left: 0, right: 100000, focusLane: 999 });
+    expect(scene.rows).toHaveLength(3);
+    expect(scene.focusLane).toBeUndefined();
   });
 });

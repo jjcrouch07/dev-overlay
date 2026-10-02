@@ -1,6 +1,7 @@
 import type { CommitGraph, TrackModel } from "../types";
 import { trackNames, type TrackName } from "./build-tracks";
-import { formatCommitDate, shortHash } from "../format";
+import { formatCommitDate, shortHash, truncate } from "../format";
+import { focusLanes, FOCUS_ROW_PX, DIM_ROW_PX } from "./track-focus";
 import {
   CORNER_RADIUS_PX,
   STRAND_GAP_PX,
@@ -19,6 +20,7 @@ export const ROW_PX = 50;
 export const ROW_TWO_NAMES_PX = 64;
 export const MIN_ROW_SCALE = 0.8;
 const TICK_CULL_MARGIN_PX = 30;
+const FOCUS_LABEL_GAP_PX = 150; // two labels on the same side of the focused row never sit closer than this
 
 export interface SceneInput {
   graph: CommitGraph;
@@ -34,6 +36,8 @@ export interface SceneInput {
   /** 1 = natural row heights; the renderer passes less to squeeze many rows into a short pane. */
   rowScale?: number;
   reducedMotion?: boolean;
+  /** Draw one track big: only it and the rows its fork and merge sit on are built. */
+  focusLane?: number;
 }
 
 export interface SceneStrand {
@@ -54,6 +58,8 @@ export interface SceneRow {
   height: number;
   y: number;
   stub: boolean;
+  /** A thin context row while another track is focused. */
+  dim: boolean;
   names: TrackName[];
   strands: SceneStrand[];
   zones: PinchZone[];
@@ -90,6 +96,9 @@ export interface SceneTick {
   down: boolean;
   /** A branch attaches here: drawn thicker and taller. */
   attach: boolean;
+  /** Focus only: short hash and the start of the message. */
+  label?: string;
+  labelUp?: boolean;
 }
 
 export interface SceneNewestLine {
@@ -104,6 +113,9 @@ export interface Scene {
   ticks: SceneTick[];
   tickOpacity: number;
   newestLine?: SceneNewestLine;
+  /** Rows left out because a focus is showing only one track and its anchors. */
+  hiddenRows: number;
+  focusLane?: number;
   left: number;
   right: number;
   top: number;
@@ -127,7 +139,11 @@ export function buildScene(input: SceneInput): Scene {
   const { graph, model, xOfMs, pxPerDay, top, left, right, rowScale = 1 } = input;
   const commitByHash = new Map(graph.commits.map((c) => [c.hash, c]));
   const trackByLane = new Map(model.tracks.map((t) => [t.laneIndex, t]));
-  const xOfHash = (hash: string | null | undefined): number | undefined => {
+  const focusLane = input.focusLane !== undefined && trackByLane.has(input.focusLane) ? input.focusLane : undefined;
+  const order = focusLane === undefined ? model.rowOrder : focusLanes(graph, model, focusLane);
+  const heightOf = (laneIndex: number, nameCount: number): number =>
+    focusLane === undefined ? rowHeightFor(nameCount) * rowScale : laneIndex === focusLane ? FOCUS_ROW_PX : DIM_ROW_PX;
+  const xOfHash =(hash: string | null | undefined): number | undefined => {
     const commit = hash ? commitByHash.get(hash) : undefined;
     return commit ? xOfMs(Date.parse(commit.authorDate)) : undefined;
   };
@@ -150,10 +166,10 @@ export function buildScene(input: SceneInput): Scene {
   // Row centres up front: a fork connector's corner depends on how far the parent row is.
   const rowCentre = new Map<number, number>();
   let probe = top;
-  for (const laneIndex of model.rowOrder) {
+  for (const laneIndex of order) {
     const track = trackByLane.get(laneIndex);
     if (!track) continue;
-    const h = rowHeightFor(trackNames(track, model.hasGithub).length) * rowScale;
+    const h = heightOf(laneIndex, trackNames(track, model.hasGithub).length);
     rowCentre.set(laneIndex, probe + h / 2);
     probe += h;
   }
@@ -166,11 +182,13 @@ export function buildScene(input: SceneInput): Scene {
 
   const rows: SceneRow[] = [];
   let cursor = top;
-  for (const laneIndex of model.rowOrder) {
+  for (const laneIndex of order) {
     const track = trackByLane.get(laneIndex);
     if (!track) continue;
-    const names = trackNames(track, model.hasGithub);
-    const height = rowHeightFor(names.length) * rowScale;
+    const allNames = trackNames(track, model.hasGithub);
+    const dim = focusLane !== undefined && laneIndex !== focusLane;
+    const names = dim ? allNames.slice(0, 1) : allNames;
+    const height = heightOf(laneIndex, allNames.length);
     const y = cursor + height / 2;
     cursor += height;
 
@@ -241,7 +259,7 @@ export function buildScene(input: SceneInput): Scene {
         };
       }
     }
-    rows.push({ laneIndex, top: cursor - height, height, y, stub: track.stub, names, strands, zones, ...(staleStub ? { staleStub } : {}) });
+    rows.push({ laneIndex, top: cursor - height, height, y, stub: track.stub, dim, names, strands, zones, ...(staleStub ? { staleStub } : {}) });
   }
 
   // Where on a row a connector meets it: the pinched centre inside a pinch, otherwise the one strand that is there.
@@ -307,17 +325,19 @@ export function buildScene(input: SceneInput): Scene {
   }
 
   // Ticks: none at all below the fade threshold, so a repo with tens of thousands of commits does no per-commit work.
-  const tickOpacity = tickOpacityFor(pxPerDay, input.reducedMotion ?? false);
+  const tickOpacity = focusLane !== undefined ? 1 : tickOpacityFor(pxPerDay, input.reducedMotion ?? false);
   const ticks: SceneTick[] = [];
   if (tickOpacity > 0) {
     for (const row of rows) {
+      if (focusLane !== undefined && row.laneIndex !== focusLane) continue;
       const track = trackByLane.get(row.laneIndex)!;
       const slot = row.strands[0]?.colorSlot ?? 0;
-      for (const hash of track.ticks) {
+      const lastLabelX = { up: -Infinity, down: -Infinity };
+      track.ticks.forEach((hash, i) => {
         const x = xOfHash(hash);
-        if (x === undefined || x < left - TICK_CULL_MARGIN_PX || x > right + TICK_CULL_MARGIN_PX) continue;
+        if (x === undefined || x < left - TICK_CULL_MARGIN_PX || x > right + TICK_CULL_MARGIN_PX) return;
         const side = commitByHash.get(hash)?.side;
-        ticks.push({
+        const tick: SceneTick = {
           hash,
           laneIndex: row.laneIndex,
           colorSlot: slot,
@@ -326,8 +346,19 @@ export function buildScene(input: SceneInput): Scene {
           up: model.hasGithub ? side !== "local" : false,
           down: model.hasGithub ? side !== "github" : true,
           attach: attachHashes.has(hash),
-        });
-      }
+        };
+        if (focusLane !== undefined) {
+          // Room to read: a short hash and the start of the message, alternating above and below the row.
+          const labelUp = i % 2 === 0;
+          const edge = labelUp ? "up" : "down";
+          if (x - lastLabelX[edge] >= FOCUS_LABEL_GAP_PX) {
+            lastLabelX[edge] = x;
+            tick.label = `${shortHash(hash)} ${truncate(commitByHash.get(hash)?.message ?? "", 16)}`.trim();
+            tick.labelUp = labelUp;
+          }
+        }
+        ticks.push(tick);
+      });
     }
   }
 
@@ -348,7 +379,19 @@ export function buildScene(input: SceneInput): Scene {
     }
   }
 
-  return { rows, connectors, ticks, tickOpacity, ...(newestLine ? { newestLine } : {}), left, right, top, bottom: cursor };
+  return {
+    rows,
+    connectors,
+    ticks,
+    tickOpacity,
+    hiddenRows: model.rowOrder.length - order.length,
+    ...(focusLane !== undefined ? { focusLane } : {}),
+    ...(newestLine ? { newestLine } : {}),
+    left,
+    right,
+    top,
+    bottom: cursor,
+  };
 }
 
 /** What a pointer at screen x on a row is over, in plain words (used by the zoomed-out hover). */
