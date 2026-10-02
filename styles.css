@@ -573,6 +573,8 @@
   opacity: 0.55;
 }
 .cd-graph-svg path.cd-connector.cd-connector-focus { opacity: 1; stroke-width: 2.4; }
+/* Same rule as strands: dashes mean the branch name is on your machine. */
+.cd-graph-svg path.cd-connector-machine { stroke-dasharray: 5 4; }
 .cd-graph-svg path.cd-connector-hit { stroke: transparent; stroke-width: 12; fill: none; pointer-events: stroke; }
 .cd-graph-svg rect.cd-track-hit { fill: transparent; pointer-events: all; }
 

@@ -70,8 +70,8 @@ describe("drawTrackScene connectors", () => {
   it("draws the fork and merge connectors tagged with their lane, solid (no dash attribute)", () => {
     const svg = draw(fixture().scene);
     const fork = svg.querySelector("path.cd-connector-fork")!;
-    // c2 is day 1 at 60 px/day: x = 100 + 60 = 160; the trunk row's centre is y 65; the branch's top strand is y 111.
-    expect(fork.getAttribute("d")).toBe("M 160 65 V 99 Q 160 111 172 111");
+    // c2 is day 1 at 60 px/day: x = 100 + 60 = 160; the trunk row's centre is y 65; the branch's top strand is y 113.
+    expect(fork.getAttribute("d")).toBe("M 160 65 V 101 Q 160 113 172 113");
     expect(fork.hasAttribute("data-lane")).toBe(true);
     expect(svg.querySelector("path.cd-connector-merge")).not.toBeNull();
     expect(fork.hasAttribute("stroke-dasharray")).toBe(false);
@@ -83,6 +83,31 @@ describe("drawTrackScene connectors", () => {
     const hit = svg.querySelector("path.cd-connector-hit")!;
     hit.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
     expect(show).toHaveBeenCalledWith(expect.anything(), "f is in main");
+  });
+});
+
+describe("connector styling", () => {
+  it("a branch on both sides draws a solid half and a shifted dashed half", () => {
+    const svg = draw(fixture().scene);
+    const forks = [...svg.querySelectorAll("path.cd-connector-fork")];
+    expect(forks).toHaveLength(2);
+    expect(forks[0].classList.contains("cd-connector-github")).toBe(true);
+    expect(forks[1].classList.contains("cd-connector-machine")).toBe(true);
+    expect(forks[1].getAttribute("transform")).toMatch(/^translate\(/);
+    expect(forks[1].getAttribute("d")).toBe(forks[0].getAttribute("d"));
+  });
+
+  it("a machine-only branch draws one dashed connector", () => {
+    const svg = draw(fixture({ remote: false }).scene);
+    const forks = [...svg.querySelectorAll("path.cd-connector-fork")];
+    expect(forks).toHaveLength(1);
+    expect(forks[0].classList.contains("cd-connector-machine")).toBe(true);
+    expect(forks[0].hasAttribute("transform")).toBe(false);
+  });
+
+  it("only the first half of a merge carries the hover path", () => {
+    const svg = draw(fixture().scene, env({ connectorText: (_lane, kind) => (kind === "merge" ? "merged" : undefined) }));
+    expect(svg.querySelectorAll("path.cd-connector-hit")).toHaveLength(1);
   });
 });
 
@@ -101,15 +126,15 @@ describe("drawTrackScene ticks", () => {
 
   it("starts each half of a tick on its own strand and reaches 14px beyond it (18px for an attach tick)", () => {
     const svg = draw(fixture().scene);
-    // the trunk row's centre is y 65: the GitHub strand is at 61, the machine strand at 69
+    // the trunk row's centre is y 65: the GitHub strand is at 63, the machine strand at 67
     const half = (hash: string, which: "up" | "down") => {
       const line = svg.querySelector(`g.cd-tick[data-hash="${hash}"] .cd-tick-${which}`)!;
       return [Number(line.getAttribute("y1")), Number(line.getAttribute("y2"))];
     };
-    expect(half("c1", "up")).toEqual([61, 47]);
-    expect(half("c1", "down")).toEqual([69, 83]);
-    expect(half("c2", "up")).toEqual([61, 43]);
-    expect(half("c2", "down")).toEqual([69, 87]);
+    expect(half("c1", "up")).toEqual([63, 49]);
+    expect(half("c1", "down")).toEqual([67, 81]);
+    expect(half("c2", "up")).toEqual([63, 45]);
+    expect(half("c2", "down")).toEqual([67, 85]);
   });
 
   it("shows the commit text on hover and fades commits by someone else", () => {

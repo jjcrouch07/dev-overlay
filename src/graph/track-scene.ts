@@ -3,6 +3,7 @@ import { trackNames, type TrackName } from "./build-tracks";
 import { formatCommitDate, shortHash } from "../format";
 import {
   CORNER_RADIUS_PX,
+  STRAND_GAP_PX,
   STRAND_OFFSET_PX,
   STUB_LENGTH_PX,
   forkPath,
@@ -60,11 +61,23 @@ export interface SceneRow {
   staleStub?: { name: string; colorSlot: number; hash: string; x0: number; x1: number; y: number };
 }
 
+export type ConnectorSides = "github" | "machine" | "both";
+
 export interface SceneConnector {
   kind: "fork" | "merge" | "stale";
   laneIndex: number;
   colorSlot: number;
   d: string;
+  /** Which strands this connector speaks for: solid = GitHub, dashed = your machine, both = two parallel halves. */
+  sides: ConnectorSides;
+  /** `both` only: where the dashed copy of `d` sits relative to it. */
+  machineShift?: { dx: number; dy: number };
+}
+
+function sidesOf(strands: SceneStrand[]): ConnectorSides {
+  const github = strands.some((s) => s.side === "github");
+  const machine = strands.some((s) => s.side === "machine");
+  return github && machine ? "both" : machine ? "machine" : "github";
 }
 
 export interface SceneTick {
@@ -243,19 +256,40 @@ export function buildScene(input: SceneInput): Scene {
   for (const row of rows) {
     const track = trackByLane.get(row.laneIndex)!;
     const slot = row.strands[0]?.colorSlot ?? 0;
-    const landingY = row.strands[0]?.y ?? row.y;
 
     const forkRow = rowByLane.get(laneOfHash(track.forkHash) ?? -1);
     const forkX = xOfHash(track.forkHash);
     if (forkRow && forkX !== undefined && forkRow.laneIndex !== row.laneIndex && row.strands.length > 0) {
-      connectors.push({ kind: "fork", laneIndex: row.laneIndex, colorSlot: slot, d: forkPath(forkX, yAt(forkRow, forkX), landingY, CORNER_RADIUS_PX) });
+      const sides = sidesOf(row.strands);
+      const landingY = (row.strands.find((s) => s.side === "github") ?? row.strands[0]).y;
+      const parentY = yAt(forkRow, forkX);
+      connectors.push({
+        kind: "fork",
+        laneIndex: row.laneIndex,
+        colorSlot: slot,
+        d: forkPath(forkX, parentY, landingY, CORNER_RADIUS_PX),
+        sides,
+        ...(sides === "both" ? { machineShift: { dx: landingY > parentY ? -STRAND_GAP_PX : STRAND_GAP_PX, dy: STRAND_GAP_PX } } : {}),
+      });
     }
 
     const mergeRow = rowByLane.get(laneOfHash(track.mergeHash) ?? -1);
     const mergeX = xOfHash(track.mergeHash);
     if (mergeRow && mergeX !== undefined && mergeRow.laneIndex !== row.laneIndex && row.strands.length > 0) {
+      // The connector speaks for the strands that actually run to its end.
       const longest = row.strands.reduce((a, b) => (b.x1 > a.x1 ? b : a));
-      connectors.push({ kind: "merge", laneIndex: row.laneIndex, colorSlot: slot, d: mergePath(longest.x1, longest.y, mergeX, yAt(mergeRow, mergeX), CORNER_RADIUS_PX) });
+      const reaching = row.strands.filter((s) => s.x1 >= longest.x1 - 0.5);
+      const sides = sidesOf(reaching);
+      const start = reaching.find((s) => s.side === "github") ?? reaching[0];
+      const targetY = yAt(mergeRow, mergeX);
+      connectors.push({
+        kind: "merge",
+        laneIndex: row.laneIndex,
+        colorSlot: slot,
+        d: mergePath(start.x1, start.y, mergeX, targetY, CORNER_RADIUS_PX),
+        sides,
+        ...(sides === "both" ? { machineShift: { dx: targetY >= start.y ? -STRAND_GAP_PX : STRAND_GAP_PX, dy: STRAND_GAP_PX } } : {}),
+      });
     }
 
     if (row.staleStub) {
@@ -266,6 +300,7 @@ export function buildScene(input: SceneInput): Scene {
           laneIndex: row.laneIndex,
           colorSlot: row.staleStub.colorSlot,
           d: forkPath(row.staleStub.x0, yAt(parentRow, row.staleStub.x0), row.staleStub.y, CORNER_RADIUS_PX),
+          sides: "machine",
         });
       }
     }

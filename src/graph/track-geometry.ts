@@ -1,6 +1,7 @@
 // Pure geometry for the sync-tracks graph: nothing here touches the DOM.
 
-export const STRAND_OFFSET_PX = 4; // the GitHub strand sits this far above the row centre, the machine strand this far below
+export const STRAND_OFFSET_PX = 2; // the GitHub strand sits this far above the row centre, the machine strand this far below
+export const STRAND_GAP_PX = 2 * STRAND_OFFSET_PX; // distance between a track's two strands
 export const PINCH_HALF_PX = 9;
 export const PINCH_HOLE_PX = 3;
 export const STUB_LENGTH_PX = 14;
