@@ -21,6 +21,10 @@ export interface RailEnv {
   /** A row is a button only when the branch has a merge to go to. */
   canGoTo(laneIndex: number): boolean;
   goTo(laneIndex: number): void;
+  /** Blow one branch up to fill the graph. Without it the rail has no focus buttons. */
+  focus?: (laneIndex: number) => void;
+  /** The lane being shown big, or null/undefined when none is. */
+  focusedLane?: number | null;
 }
 
 /** Wide enough for the longest name or note on any track; 0 when there is nothing to list. */
@@ -100,6 +104,32 @@ export function drawTrackRail(svg: SVGSVGElement, scene: Scene, env: RailEnv): v
       }
       cursor += entryHeights[i];
     });
+    if (env.focus && env.focusedLane == null && !row.stub) {
+      const focus = env.focus;
+      const cx = env.width - 15;
+      const button = svgEl(
+        "g",
+        { role: "button", tabindex: "0", "data-lane": row.laneIndex, "aria-label": `Focus ${row.names.map((n) => n.name).join(" and ")}` },
+        "cd-rail-focus"
+      );
+      button.appendChild(svgEl("rect", { x: cx - 9, y: row.y - 9, width: 18, height: 18, rx: 3 }, "cd-rail-focus-bg"));
+      button.appendChild(svgEl("circle", { cx, cy: row.y, r: 3.5 }, "cd-rail-focus-icon"));
+      button.appendChild(
+        svgEl("path", { d: `M${cx - 7} ${row.y} h2.5 M${cx + 4.5} ${row.y} h2.5 M${cx} ${row.y - 7} v2.5 M${cx} ${row.y + 4.5} v2.5` }, "cd-rail-focus-icon")
+      );
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        focus(row.laneIndex);
+      });
+      button.addEventListener("keydown", (event) => {
+        const key = (event as KeyboardEvent).key;
+        if (key !== "Enter" && key !== " ") return;
+        event.preventDefault();
+        event.stopPropagation();
+        focus(row.laneIndex);
+      });
+      g.appendChild(button);
+    }
     rail.appendChild(g);
   }
   svg.appendChild(rail);

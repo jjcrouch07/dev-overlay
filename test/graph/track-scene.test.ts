@@ -86,8 +86,12 @@ describe("buildScene strands", () => {
     // fork c2 at x 110, corner ends at 122; f1 at x 140
     expect([github.x0, github.x1]).toEqual([122, 140]);
     expect(github.d).toBe("M 122 113 L 140 113");
-    // the dashed strand starts at the GitHub strand's height and opens away from it over 9px
-    expect(machine.d).toBe("M 122 113 C 126.5 113 126.5 117 131 117 L 140 117");
+    // the dashed strand starts where the dashed half of the connector ends: its own height, 4px
+    // further left (the connector's dashed copy is shifted by -4, +4), so the two join
+    expect(machine.d).toBe("M 118 117 L 140 117");
+    const fork = scene.connectors.find((c) => c.kind === "fork")!;
+    expect(fork.machineShift).toEqual({ dx: -4, dy: 4 });
+    expect(machine.x0).toBe(122 + fork.machineShift!.dx);
   });
 
   it("starts the trunk at its first commit and ends each side at that side's tip", () => {
@@ -349,6 +353,21 @@ describe("connector sides", () => {
     const merge = connectorsOf(mergedFixture()).find((c) => c.kind === "merge")!;
     expect(merge.sides).toBe("both");
     expect(merge.machineShift).toEqual({ dx: 4, dy: 4 }); // lands on the trunk above: outer corner on the right
+  });
+
+  it("a merge dated before its strand's end runs backwards and nests the other way", () => {
+    // m3 (Jan 4) is dated before f2's tip (Jan 5): the merge connector runs left, then up.
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-02T12:00:00Z"),
+      commit("f2", ["f1"], "2026-01-05T00:00:00Z"),
+      commit("m3", ["c2", "f2"], "2026-01-04T00:00:00Z"),
+    ];
+    const tips = [{ name: "main", tipHash: "m3" }, { name: "f", tipHash: "f2" }];
+    const merge = connectorsOf(modelFor(commits, tips, tips)).find((c) => c.kind === "merge")!;
+    expect(merge.sides).toBe("both");
+    expect(merge.machineShift).toEqual({ dx: -4, dy: 4 });
   });
 
   it("a branch only on your machine gets a machine connector with no shift", () => {

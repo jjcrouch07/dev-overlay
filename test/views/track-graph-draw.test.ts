@@ -215,3 +215,42 @@ describe("wireHairline", () => {
     expect(add.mock.calls.filter(([type]) => type === "mousemove")).toHaveLength(1);
   });
 });
+
+describe("focus drawing", () => {
+  function focused() {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("g1", ["c1"], "2026-01-01T12:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-02T12:00:00Z", "add the form"),
+      commit("c3", ["c2"], "2026-01-03T00:00:00Z"),
+      commit("m4", ["c3", "f1"], "2026-01-04T00:00:00Z"),
+    ];
+    const tips = [{ name: "main", tipHash: "m4" }, { name: "f", tipHash: "f1" }, { name: "g", tipHash: "g1" }];
+    const { graph, model } = modelFor(commits, tips, tips);
+    const lane = model.tracks.find((t) => t.strands.some((s) => s.name === "f"))!.laneIndex;
+    const start = Date.parse("2026-01-01T00:00:00Z");
+    return buildScene({ graph, model, xOfMs: (ms) => 100 + ((ms - start) / DAY) * 40, pxPerDay: 40, top: 40, left: 0, right: 2000, focusLane: lane });
+  }
+
+  it("dims the strands of the context row only", () => {
+    const svg = draw(focused());
+    expect(svg.querySelectorAll("path.cd-strand-dim").length).toBeGreaterThan(0);
+    expect(svg.querySelectorAll("path.cd-strand:not(.cd-strand-dim)").length).toBeGreaterThan(0);
+  });
+
+  it("writes a label next to a focused tick", () => {
+    const svg = draw(focused());
+    const labels = [...svg.querySelectorAll("text.cd-tick-label")].map((t) => t.textContent);
+    expect(labels.some((t) => t!.startsWith("f1") && t!.includes("add the form"))).toBe(true);
+  });
+
+  it("says how many branches are hidden", () => {
+    const svg = draw(focused());
+    expect(svg.querySelector("text.cd-focus-note")!.textContent).toBe("+ 1 more branch");
+  });
+
+  it("writes no note when nothing is hidden", () => {
+    expect(draw(fixture().scene).querySelector("text.cd-focus-note")).toBeNull();
+  });
+});

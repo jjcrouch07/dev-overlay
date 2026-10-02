@@ -114,7 +114,16 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
     const status = env.status(tick.hash);
     if (status?.ci) g.appendChild(textAt("cd-node-ci", tick.x, downFrom + h + 12, status.ci));
     if (status?.pr !== undefined) g.appendChild(textAt("cd-node-pr", tick.x, upFrom - h - 4,`#${status.pr}`));
+    if (tick.label) {
+      g.appendChild(textAt("cd-tick-label", tick.x, tick.labelUp ? upFrom - h - 18 : downFrom + h + 26, tick.label));
+    }
     svg.appendChild(g);
+  }
+
+  if (scene.hiddenRows > 0) {
+    const note = textAt("cd-focus-note", scene.left + 8, scene.bottom + 14, `+ ${scene.hiddenRows} more branch${scene.hiddenRows === 1 ? "" : "es"}`);
+    note.setAttribute("text-anchor", "start");
+    svg.appendChild(note);
   }
 
   if (scene.newestLine) {
@@ -145,7 +154,7 @@ function drawStrands(svg: SVGSVGElement, defs: SVGDefsElement, row: SceneRow, se
     const path = svgEl(
       "path",
       { d: strand.d, fill: "none", "data-lane": row.laneIndex, "data-name": strand.name },
-      `cd-strand cd-strand-${strand.side} cd-lane-${strand.colorSlot}${row.stub ? " cd-strand-stub" : ""}`
+      `cd-strand cd-strand-${strand.side} cd-lane-${strand.colorSlot}${row.stub ? " cd-strand-stub" : ""}${row.dim ? " cd-strand-dim" : ""}`
     );
     if (strand.solidRanges) {
       const id = `cd-solid-${serial}-${row.laneIndex}`;
