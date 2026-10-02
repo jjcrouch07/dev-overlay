@@ -1,0 +1,161 @@
+import type { BranchTip, CommitGraph, GraphCommit, GraphLane, Track, TrackModel, TrackStrand } from "../types";
+
+export interface BuildTracksInput {
+  graph: CommitGraph;
+  localTips: BranchTip[];
+  remoteTips: BranchTip[];
+  trunkName: string;
+}
+
+const NEVER = "￿"; // sorts after every date: a branch that never landed comes last
+
+// Where a branch's merge connector lands: the merge into the branch it joined on its way to the
+// trunk when that merge is drawn, otherwise the commit where it entered the trunk.
+function mergePointHash(lane: GraphLane, drawn: Map<string, GraphCommit>): string | null {
+  const hash = lane.mergedInto && drawn.has(lane.mergedInto.hash) ? lane.mergedInto.hash : lane.mergeCommitHash;
+  return hash && drawn.has(hash) ? hash : null;
+}
+
+const byDate = (a: GraphCommit, b: GraphCommit): number => a.authorDate.localeCompare(b.authorDate) || a.x - b.x;
+
+export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTracksInput): TrackModel {
+  const hasGithub = remoteTips.some((tip) => tip.name === trunkName);
+  const commitByHash = new Map(graph.commits.map((c) => [c.hash, c]));
+  const ownByLane = new Map<number, GraphCommit[]>();
+  for (const commit of graph.commits) {
+    const list = ownByLane.get(commit.lane);
+    if (list) list.push(commit);
+    else ownByLane.set(commit.lane, [commit]);
+  }
+  const localByName = new Map(localTips.map((tip) => [tip.name, tip]));
+  const remoteByName = new Map(remoteTips.map((tip) => [tip.name, tip]));
+  const laneByName = new Map(graph.lanes.map((lane) => [lane.branchName, lane]));
+  const laneMeta = new Map(graph.lanes.map((lane) => [lane.index, lane]));
+  const slotOf = (name: string): number => laneByName.get(name)?.colorSlot ?? 0;
+
+  const tracks: Track[] = [];
+  for (const lane of graph.lanes) {
+    const own = ownByLane.get(lane.index) ?? [];
+    const stub = own.length === 0;
+    const githubTip = remoteByName.get(lane.branchName);
+    const machineTip = localByName.get(lane.branchName);
+    const strand = (side: TrackStrand["side"], tip: BranchTip): TrackStrand => ({
+      side,
+      name: tip.name,
+      colorSlot: slotOf(tip.name),
+      fromHash: lane.index === 0 ? null : stub ? tip.tipHash : lane.branchPointHash,
+      tipHash: tip.tipHash,
+    });
+    const strands: TrackStrand[] = [];
+    if (githubTip) strands.push(strand("github", githubTip));
+    if (machineTip) strands.push(strand("machine", machineTip));
+    if (strands.length === 0) continue;
+
+    const mergeHash = !stub && lane.index !== 0 && lane.merged ? mergePointHash(lane, commitByHash) : null;
+    if (mergeHash) {
+      // A merge that exists on one side only is carried by that side's strand running on to it.
+      const side = commitByHash.get(mergeHash)?.side;
+      const carrier =
+        side === "github"
+          ? strands.find((s) => s.side === "github")
+          : side === "local"
+            ? strands.find((s) => s.side === "machine")
+            : undefined;
+      if (carrier) carrier.runsOnTo = mergeHash;
+    }
+    tracks.push({
+      laneIndex: lane.index,
+      strands,
+      ticks: own.map((c) => c.hash),
+      stub,
+      forkHash: lane.index === 0 ? null : stub ? strands[0].tipHash : lane.branchPointHash,
+      mergeHash,
+    });
+  }
+
+  const rowOrder = orderRows(tracks, laneMeta, commitByHash, new Map());
+
+  const newest = (include: (c: GraphCommit) => boolean): string | undefined =>
+    graph.commits
+      .filter(include)
+      .reduce<GraphCommit | undefined>((best, c) => (!best || byDate(c, best) > 0 ? c : best), undefined)?.hash;
+  const newestLocalHash = newest((c) => c.side !== "github");
+  const githubNewestHash = hasGithub ? newest((c) => c.side !== "local") : undefined;
+
+  return {
+    tracks,
+    rowOrder,
+    hasGithub,
+    ...(newestLocalHash ? { newestLocalHash } : {}),
+    ...(githubNewestHash ? { githubNewestHash } : {}),
+  };
+}
+
+/**
+ * Top row first. The trunk is the root. A stub sits directly below the track its tip commit is on,
+ * and a branch that merged into another branch sits below that branch; everything else sits below
+ * the trunk. Siblings keep the existing reading order: when they landed, then last touched, then name.
+ */
+function orderRows(
+  tracks: Track[],
+  laneMeta: Map<number, GraphLane>,
+  commitByHash: Map<string, GraphCommit>,
+  laneRemap: Map<number, number>
+): number[] {
+  const trackByLane = new Map(tracks.map((t) => [t.laneIndex, t]));
+  const dateOf = (hash: string | null | undefined): string => (hash ? (commitByHash.get(hash)?.authorDate ?? "") : "");
+
+  const anchorOf = (track: Track): number => {
+    const lane = laneMeta.get(track.laneIndex)!;
+    const raw = track.stub
+      ? commitByHash.get(track.strands[0].tipHash)?.lane
+      : lane.mergedInto && commitByHash.has(lane.mergedInto.hash)
+        ? commitByHash.get(lane.mergedInto.hash)!.lane
+        : 0;
+    const resolved = raw === undefined ? 0 : (laneRemap.get(raw) ?? raw);
+    return resolved !== track.laneIndex && trackByLane.has(resolved) ? resolved : 0;
+  };
+
+  const anchors = new Map(tracks.filter((t) => t.laneIndex !== 0).map((t) => [t.laneIndex, anchorOf(t)]));
+  // Two branches that merged into each other would loop: send the one that closes the loop to the trunk.
+  for (const laneIndex of anchors.keys()) {
+    const seen = new Set([laneIndex]);
+    let cursor = anchors.get(laneIndex)!;
+    while (cursor !== 0) {
+      if (seen.has(cursor)) {
+        anchors.set(laneIndex, 0);
+        break;
+      }
+      seen.add(cursor);
+      cursor = anchors.get(cursor) ?? 0;
+    }
+  }
+
+  const rank = (t: Track) => {
+    const lane = laneMeta.get(t.laneIndex)!;
+    return {
+      landed: lane.mergeCommitHash ? dateOf(lane.mergeCommitHash) : NEVER,
+      tipped: t.strands.map((s) => dateOf(s.tipHash)).reduce((a, b) => (b > a ? b : a), ""),
+      name: t.strands[0].name,
+    };
+  };
+  const compare = (a: Track, b: Track): number => {
+    const ra = rank(a);
+    const rb = rank(b);
+    return ra.landed.localeCompare(rb.landed) || ra.tipped.localeCompare(rb.tipped) || ra.name.localeCompare(rb.name);
+  };
+
+  const children = new Map<number, Track[]>();
+  for (const track of tracks) {
+    if (track.laneIndex === 0) continue;
+    const anchor = anchors.get(track.laneIndex) ?? 0;
+    children.set(anchor, [...(children.get(anchor) ?? []), track]);
+  }
+  const rowOrder: number[] = [];
+  const visit = (laneIndex: number): void => {
+    rowOrder.push(laneIndex);
+    for (const child of [...(children.get(laneIndex) ?? [])].sort(compare)) visit(child.laneIndex);
+  };
+  if (trackByLane.has(0)) visit(0);
+  return rowOrder;
+}
