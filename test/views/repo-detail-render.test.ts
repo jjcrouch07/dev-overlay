@@ -607,11 +607,12 @@ describe("renderRepoDetail", () => {
         { repoName: "r", repoPath: "/repo", graph: twoLaneGraph, originHash: null, ahead: 0, fileTree: [], worktrees: secondaryWorktrees, selectedWorktreePath: "/repo" },
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c, onSelectWorktree: () => {} }
       );
-      const items = Array.from(container.querySelectorAll(".cd-legend-item"));
-      const mainItem = items.find((el) => el.querySelector(".cd-legend-label")?.textContent === "main")!;
-      const featureItem = items.find((el) => el.querySelector(".cd-legend-label")?.textContent === "feature/x")!;
-      expect(mainItem.querySelector(".cd-legend-worktree-glyph")).toBeNull();
-      expect(featureItem.querySelector(".cd-legend-worktree-glyph")).not.toBeNull();
+      const rowFor = (name: string) =>
+        Array.from(container.querySelectorAll(".cd-rail-row")).find((r) => r.getAttribute("data-branch") === name)!;
+      expect(rowFor("main").querySelector(".cd-rail-worktree")).toBeNull();
+      expect(rowFor("feature/x").querySelector(".cd-rail-worktree")).not.toBeNull();
+      rowFor("feature/x").dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+      expect((container.querySelector(".cd-tooltip") as HTMLElement).textContent).toContain("has an active worktree");
     });
 
     it("clicking a worktree row narrows the visible range to bring its tip commit into view and flashes it", () => {
@@ -1164,17 +1165,15 @@ describe("renderRepoDetail", () => {
         const graphBox = container.querySelector(".cd-graph") as HTMLElement;
         const graphCanvas = container.querySelector(".cd-graph-canvas") as HTMLElement;
         const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-        const legend = container.querySelector(".cd-lane-legend") as HTMLElement;
         const zoomBar = container.querySelector(".cd-zoom-bar") as HTMLElement;
         // The legend/zoom-bar rows are direct children of .cd-graph (the flex column — styles.css
         // gives overflow: auto to its own scrolling .cd-graph-canvas, not loaded in this DOM-only
         // test environment, so the structure itself is what's checked here), never nested inside
         // .cd-graph-canvas — only the svg itself lives there, so stretching ITS height can never
         // push these rows out of view the way sharing one box did.
-        expect(legend.parentElement).toBe(graphBox);
         expect(zoomBar.parentElement).toBe(graphBox);
         expect(svg.parentElement).toBe(graphCanvas);
-        expect(legend.parentElement).not.toBe(graphCanvas);
+        expect(zoomBar.parentElement).not.toBe(graphCanvas);
       } finally {
         container.remove();
       }
@@ -1820,11 +1819,10 @@ describe("renderRepoDetail", () => {
         { repoName: "r", repoPath: "/r", graph: twoLaneGraph, originHash: null, ahead: 0, fileTree: [] },
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
       );
-      const items = Array.from(container.querySelectorAll(".cd-legend-item"));
-      expect(items).toHaveLength(2);
-      expect(items[0].textContent).toBe("main");
-      expect(items[1].textContent).toBe("feature/foo");
-      expect(items[1].querySelector(".cd-legend-swatch")?.classList.contains("cd-lane-1")).toBe(true);
+      const rail = Array.from(container.querySelectorAll(".cd-rail-row"));
+      expect(rail).toHaveLength(2);
+      expect(rail.map((r) => r.querySelector(".cd-rail-name")?.textContent)).toEqual(["main", "feature/foo"]);
+      expect(rail[1].querySelector(".cd-rail-dot")?.classList.contains("cd-lane-1")).toBe(true);
     });
   });
 

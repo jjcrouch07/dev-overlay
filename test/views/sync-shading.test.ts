@@ -36,6 +36,12 @@ function render(branchSync: RepoDetailData["branchSync"], graph = twoLaneGraph):
   return container;
 }
 
+const hoverRowTip = (container: HTMLElement, name: string): string => {
+  const row = Array.from(container.querySelectorAll(".cd-rail-row")).find((r) => r.getAttribute("data-branch") === name)!;
+  row.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+  return (container.querySelector(".cd-tooltip") as HTMLElement).textContent ?? "";
+};
+
 const mainAhead = { name: "main", state: "ahead" as const, ahead: 1, behind: 0, originHash: "c1", baseHash: "c1" };
 
 describe("sync shading", () => {
@@ -94,13 +100,13 @@ describe("sync shading", () => {
     expect(diverged.querySelector(".cd-sync-label")?.textContent).toBe("↑3 YOURS · ↓2 GITHUB’S");
   });
 
-  it("adds a push / pull / merge chip beside the lane name in the legend", () => {
+  it("says push / pull / merge as one word at the right of each row", () => {
     const container = render([
       mainAhead,
       { name: "feat", state: "diverged", ahead: 2, behind: 1, originHash: "f1", baseHash: "c1" },
     ]);
-    const chips = Array.from(container.querySelectorAll(".cd-legend-sync")).map((c) => c.textContent);
-    expect(chips).toEqual(["↑1 push", "⇅ ↑2 ↓1 merge"]);
+    const chips = Array.from(container.querySelectorAll(".cd-rail-sync")).map((c) => c.textContent);
+    expect(chips).toEqual(["↑1 AHEAD", "⇅ DIVERGED"]);
   });
 
   it("does not shade a lane that has already merged back", () => {
@@ -147,7 +153,7 @@ describe("sync shading", () => {
     expect(container.querySelector(".cd-sync-label")?.textContent).toBe(
       "↓ 174 BEHIND ORIGIN · 16 NEW TO YOUR MACHINE"
     );
-    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↓174 pull (16 new)");
+    expect(hoverRowTip(container, "main")).toContain("174 to pull (16 new to your machine)");
   });
 
   it("prints the band's words on top of the commits so they stay readable", () => {
@@ -224,7 +230,7 @@ describe("sync shading", () => {
       { name: "main", state: "ahead", ahead: 3, aheadNew: 1, behind: 0, originHash: "c1", baseHash: "c1" },
     ]);
     expect(container.querySelector(".cd-sync-label")?.textContent).toBe("↑ 3 AHEAD OF ORIGIN · 1 NOT ON GITHUB");
-    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↑3 push (1 new)");
+    expect(hoverRowTip(container, "main")).toContain("3 to push (1 not on GitHub at all)");
   });
 
   it("keeps the plain wording when every commit in the count is new", () => {
@@ -232,7 +238,8 @@ describe("sync shading", () => {
       { name: "main", state: "behind", ahead: 0, behind: 2, behindNew: 2, originHash: "c2", baseHash: "c2" },
     ]);
     expect(container.querySelector(".cd-sync-label")?.textContent).toBe("↓ 2 ONLY ON GITHUB");
-    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("↓2 pull");
+    expect(hoverRowTip(container, "main")).toContain("2 to pull");
+    expect(hoverRowTip(container, "main")).not.toContain("new to your machine");
   });
 
   it("does not raise an alarm for a branch with no remote twin whose commits are all on GitHub", () => {
@@ -240,9 +247,6 @@ describe("sync shading", () => {
       { name: "feat", state: "noUpstream", ahead: 0, behind: 0, notOnGithub: 0, originHash: null, baseHash: null },
     ]);
     expect(container.querySelectorAll(".cd-sync-zone")).toHaveLength(0);
-    const chip = container.querySelector(".cd-legend-sync");
-    expect(chip?.textContent).toBe("on GitHub");
-    expect(chip?.getAttribute("title")).toContain("all its commits are on GitHub");
   });
 
   it("counts the commits that are really missing from GitHub on a branch with no remote twin", () => {
@@ -251,7 +255,6 @@ describe("sync shading", () => {
     ]);
     expect(container.querySelector(".cd-sync-zone.cd-sync-noUpstream")).not.toBeNull();
     expect(container.querySelector(".cd-sync-label")?.textContent).toBe("3 NOT ON GITHUB AT ALL");
-    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("publish (3)");
   });
 
   it("keeps the plain no-upstream wording when the count is unknown", () => {
@@ -259,7 +262,6 @@ describe("sync shading", () => {
       { name: "feat", state: "noUpstream", ahead: 0, behind: 0, originHash: null, baseHash: null },
     ]);
     expect(container.querySelector(".cd-sync-label")?.textContent).toBe("NOT ON GITHUB");
-    expect(container.querySelector(".cd-legend-sync")?.textContent).toBe("publish");
   });
 
   it("re-renders when sync state changes", () => {
