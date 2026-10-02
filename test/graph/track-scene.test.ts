@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { buildScene, naturalRowsHeight, describeTrackAt, ROW_PX, ROW_TWO_NAMES_PX } from "../../src/graph/track-scene";
 import { tracksFromGraph } from "../../src/graph/build-tracks";
+import { STRAND_OFFSET_PX } from "../../src/graph/track-geometry";
 import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
 import type { CommitGraph } from "../../src/types";
 
@@ -64,8 +65,8 @@ describe("buildScene strands", () => {
     const { scene } = sceneFor(mergedFixture());
     const f = scene.rows[1];
     expect(f.strands.map((s) => [s.side, s.y])).toEqual([
-      ["github", 111],
-      ["machine", 119],
+      ["github", 113],
+      ["machine", 117],
     ]);
     // c2 (the fork) is at x 110 and f1 at 115. The fork connector's 12px corner lands at 122, where the
     // line begins; this branch is shorter than its own corner, so the line is just that point.
@@ -84,9 +85,9 @@ describe("buildScene strands", () => {
     const [github, machine] = scene.rows[1].strands;
     // fork c2 at x 110, corner ends at 122; f1 at x 140
     expect([github.x0, github.x1]).toEqual([122, 140]);
-    expect(github.d).toBe("M 122 111 L 140 111");
+    expect(github.d).toBe("M 122 113 L 140 113");
     // the dashed strand starts at the GitHub strand's height and opens away from it over 9px
-    expect(machine.d).toBe("M 122 111 C 126.5 111 126.5 119 131 119 L 140 119");
+    expect(machine.d).toBe("M 122 113 C 126.5 113 126.5 117 131 117 L 140 117");
   });
 
   it("starts the trunk at its first commit and ends each side at that side's tip", () => {
@@ -165,14 +166,14 @@ describe("buildScene connectors", () => {
   it("drops from the parent at the exact x of the fork commit into the child row", () => {
     const { scene } = sceneFor(mergedFixture());
     const fork = scene.connectors.find((c) => c.kind === "fork")!;
-    expect(fork.d).toBe("M 110 65 V 99 Q 110 111 122 111");
+    expect(fork.d).toBe("M 110 65 V 101 Q 110 113 122 113");
   });
 
   it("runs along the child and rises at the exact x of the merge commit", () => {
     const { scene } = sceneFor(mergedFixture());
     const merge = scene.connectors.find((c) => c.kind === "merge")!;
     // the branch's line ends at 122 (where its fork corner lands); the corner at the merge shrinks to the 8px of room
-    expect(merge.d).toBe("M 122 111 H 122 Q 130 111 130 103 V 65");
+    expect(merge.d).toBe("M 122 113 H 122 Q 130 113 130 105 V 65");
   });
 
   it("a stub gets a fork connector and no merge connector", () => {
@@ -335,5 +336,17 @@ describe("describeTrackAt", () => {
     expect(describeTrackAt(trunk, 120, true)).toBe("on GitHub and your machine");
     expect(describeTrackAt(trunk, 5000, true)).toBe("this branch has no line here");
     expect(describeTrackAt(trunk, 120, false)).toBe("on your machine");
+  });
+});
+
+describe("strand gap", () => {
+  it("keeps the GitHub and machine strands 4px apart, centred on the row", () => {
+    const { scene } = sceneFor(mergedFixture());
+    const row = scene.rows[0];
+    const github = row.strands.find((s) => s.side === "github")!;
+    const machine = row.strands.find((s) => s.side === "machine")!;
+    expect(STRAND_OFFSET_PX).toBe(2);
+    expect(machine.y - github.y).toBe(4);
+    expect((machine.y + github.y) / 2).toBe(row.y);
   });
 });
