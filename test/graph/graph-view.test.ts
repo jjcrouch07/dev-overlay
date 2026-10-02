@@ -215,3 +215,24 @@ describe("hasRemoteTrunk", () => {
     expect(hasRemoteTrunk([], "main")).toBe(false);
   });
 });
+
+describe("buildGraphForView attaches the track model", () => {
+  const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
+
+  it("carries a model with a strand per name in the compare view", () => {
+    const graph = buildGraphForView({ ...base, view: "compare" });
+    expect(graph.tracks).toBeDefined();
+    const names = graph.tracks!.tracks.flatMap((t) => t.strands.map((s) => `${s.side}:${s.name}`));
+    expect(names).toContain("github:main");
+    expect(names).toContain("machine:main");
+    expect(names).toContain("machine:feat");
+    expect(names).toContain("github:gh-branch");
+    expect(graph.tracks!.hasGithub).toBe(true);
+  });
+
+  it("has no GitHub strands when GitHub has no copy of the trunk", () => {
+    const graph = buildGraphForView({ ...base, remoteTips: [], view: "compare" });
+    expect(graph.tracks!.hasGithub).toBe(false);
+    expect(graph.tracks!.tracks.every((t) => t.strands.every((s) => s.side === "machine"))).toBe(true);
+  });
+});

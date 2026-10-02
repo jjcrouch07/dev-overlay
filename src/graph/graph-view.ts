@@ -1,4 +1,5 @@
 import { buildCommitGraph } from "./build-graph";
+import { buildTracks } from "./build-tracks";
 import type { BranchTag, BranchTip, CommitGraph, CommitInfo, CommitSide } from "../types";
 
 /** Which copy of the history to draw: your branches, GitHub's, or both at once. */
@@ -175,11 +176,12 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
           undefined
         )
     : undefined;
-  return {
+  const withLanes: CommitGraph = {
     ...graph,
     lanes,
     trunkLabel,
     branchTags: tags.filter((tag) => drawn.has(tag.hash)),
     ...(newestLocal ? { newestLocalHash: newestLocal.tipHash } : {}),
   };
+  return { ...withLanes, tracks: buildTracks({ graph: withLanes, localTips, remoteTips, trunkName }) };
 }

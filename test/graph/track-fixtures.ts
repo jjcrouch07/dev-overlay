@@ -39,7 +39,7 @@ export function modelFor(
     localReach: ancestors(commits, localTips),
     remoteReach: ancestors(commits, remoteTips),
   });
-  return { graph, model: buildTracks({ graph, localTips, remoteTips, trunkName }) };
+  return { graph, model: graph.tracks! };
 }
 
 /**
