@@ -339,6 +339,72 @@ describe("describeTrackAt", () => {
   });
 });
 
+describe("connector sides", () => {
+  const connectorsOf = (f: ReturnType<typeof modelFor>) => sceneFor(f).scene.connectors;
+
+  it("a branch on both sides gets a both connector with a shifted machine copy", () => {
+    const fork = connectorsOf(mergedFixture()).find((c) => c.kind === "fork")!;
+    expect(fork.sides).toBe("both");
+    expect(fork.machineShift).toEqual({ dx: -4, dy: 4 }); // child row is below the trunk: nested, outer corner on the left
+    const merge = connectorsOf(mergedFixture()).find((c) => c.kind === "merge")!;
+    expect(merge.sides).toBe("both");
+    expect(merge.machineShift).toEqual({ dx: 4, dy: 4 }); // lands on the trunk above: outer corner on the right
+  });
+
+  it("a branch only on your machine gets a machine connector with no shift", () => {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-02T12:00:00Z"),
+    ];
+    const main = [{ name: "main", tipHash: "c2" }];
+    const fixture = modelFor(commits, [...main, { name: "f", tipHash: "f1" }], main);
+    const fork = connectorsOf(fixture).find((c) => c.kind === "fork")!;
+    expect(fork.sides).toBe("machine");
+    expect(fork.machineShift).toBeUndefined();
+  });
+
+  it("a branch only on GitHub gets a github connector", () => {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-02T12:00:00Z"),
+    ];
+    const main = [{ name: "main", tipHash: "c2" }];
+    const fixture = modelFor(commits, main, [...main, { name: "f", tipHash: "f1" }]);
+    const fork = connectorsOf(fixture).find((c) => c.kind === "fork")!;
+    expect(fork.sides).toBe("github");
+  });
+
+  it("with no GitHub at all every connector is machine", () => {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-02T12:00:00Z"),
+      commit("m3", ["c2", "f1"], "2026-01-03T00:00:00Z"),
+    ];
+    const tips = [{ name: "main", tipHash: "m3" }, { name: "f", tipHash: "f1" }];
+    const connectors = connectorsOf(modelFor(commits, tips, []));
+    expect(connectors.length).toBeGreaterThan(0);
+    expect(connectors.every((c) => c.sides === "machine")).toBe(true);
+  });
+
+  it("a merge is machine-only when only the machine strand reaches its end", () => {
+    // f is on both sides up to f1; f2 and the merge into main exist only on your machine.
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-02T12:00:00Z"),
+      commit("f2", ["f1"], "2026-01-03T00:00:00Z"),
+      commit("m3", ["c2", "f2"], "2026-01-04T00:00:00Z"),
+    ];
+    const fixture = modelFor(commits, [{ name: "main", tipHash: "m3" }, { name: "f", tipHash: "f2" }], [{ name: "main", tipHash: "c2" }, { name: "f", tipHash: "f1" }]);
+    const merge = connectorsOf(fixture).find((c) => c.kind === "merge");
+    expect(merge).toBeDefined();
+    expect(merge!.sides).toBe("machine");
+  });
+});
+
 describe("strand gap", () => {
   it("keeps the GitHub and machine strands 4px apart, centred on the row", () => {
     const { scene } = sceneFor(mergedFixture());
