@@ -134,6 +134,23 @@ export function buildScene(input: SceneInput): Scene {
     }
   }
 
+  // Row centres up front: a fork connector's corner depends on how far the parent row is.
+  const rowCentre = new Map<number, number>();
+  let probe = top;
+  for (const laneIndex of model.rowOrder) {
+    const track = trackByLane.get(laneIndex);
+    if (!track) continue;
+    const h = rowHeightFor(trackNames(track, model.hasGithub).length) * rowScale;
+    rowCentre.set(laneIndex, probe + h / 2);
+    probe += h;
+  }
+  // The corner a connector makes where it lands on a row at `landingY`, coming down from the commit at `hash`.
+  const cornerInto = (hash: string | null | undefined, ownLane: number, landingY: number): number => {
+    const parentLane = laneOfHash(hash);
+    const parentY = parentLane === undefined || parentLane === ownLane ? undefined : rowCentre.get(parentLane);
+    return parentY === undefined ? 0 : Math.min(CORNER_RADIUS_PX, Math.abs(landingY - parentY));
+  };
+
   const rows: SceneRow[] = [];
   let cursor = top;
   for (const laneIndex of model.rowOrder) {
@@ -145,21 +162,27 @@ export function buildScene(input: SceneInput): Scene {
     cursor += height;
 
     const strands: SceneStrand[] = [];
+    // The fork connector lands on the first strand (GitHub's when there is one).
+    const landingY = y + (track.strands[0]?.side === "machine" ? STRAND_OFFSET_PX : -STRAND_OFFSET_PX);
+    const corner = cornerInto(track.forkHash, laneIndex, landingY);
+    let startsAtCorner = false;
     for (const s of track.strands) {
       const tipX = xOfHash(s.tipHash);
       if (!track.stub && tipX === undefined) continue; // a tip that is not in the log: draw nothing for it
       const forkX = !track.stub && s.fromHash ? xOfHash(s.fromHash) : undefined;
       const firstTickX = xOfHash(track.ticks[0]);
-      // A branch's line spans from where its commits start to where it forks from: a rebased
-      // branch keeps its old author dates, so its commits can be dated before the commit it now
-      // sits on, and the line must still run under them and meet the fork connector.
-      const x0 = track.stub
-        ? tipX
-        : s.fromHash
-          ? forkX === undefined
-            ? firstTickX
-            : Math.min(forkX, firstTickX ?? forkX)
-          : firstTickX;
+      // A branch's line begins where the fork connector's corner lands, so the two don't overlap. A
+      // rebased branch keeps its old author dates, so its commits can be dated before the commit it
+      // now sits on: then the line runs from its first commit and still reaches the fork.
+      const rebased = forkX !== undefined && firstTickX !== undefined && firstTickX < forkX;
+      let x0: number | undefined;
+      if (track.stub) x0 = tipX === undefined ? undefined : tipX + corner;
+      else if (!s.fromHash) x0 = firstTickX;
+      else if (forkX === undefined || rebased) x0 = forkX === undefined ? firstTickX : Math.min(forkX, firstTickX ?? forkX);
+      else {
+        x0 = forkX + corner;
+        startsAtCorner = corner > 0;
+      }
       if (x0 === undefined) continue;
       const runX = s.runsOnTo ? xOfHash(s.runsOnTo) : undefined;
       const rawEnd = track.stub ? x0 + STUB_LENGTH_PX : Math.max(tipX ?? x0, runX ?? x0, forkX ?? x0);
@@ -181,12 +204,19 @@ export function buildScene(input: SceneInput): Scene {
       github && machine
         ? pinchZones(attachXs.get(laneIndex) ?? [], [Math.max(github.x0, machine.x0), Math.min(github.x1, machine.x1)])
         : [];
-    for (const s of strands) s.d = strandPath(s.x0, s.x1, s.y, y, zones);
+    for (const s of strands) {
+      // Where a branch has both strands and the connector's corner lands, the dashed strand begins at
+      // the GitHub strand's height and opens away from it, so both come out of the corner's end.
+      const opensFromCorner = startsAtCorner && github && machine && s === machine && github.x0 === machine.x0;
+      s.d = strandPath(s.x0, s.x1, s.y, y, zones, opensFromCorner ? github.y : undefined);
+    }
     if (github && zones.length > 0) github.solidRanges = solidClipRanges(github.x0, github.x1, zones.flatMap((z) => z.centers));
 
     let staleStub: SceneRow["staleStub"];
     if (track.staleLocal) {
-      const x0 = xOfHash(track.staleLocal.tipHash);
+      const staleY = y + STRAND_OFFSET_PX;
+      const tipX = xOfHash(track.staleLocal.tipHash);
+      const x0 = tipX === undefined ? undefined : tipX + cornerInto(track.staleLocal.tipHash, laneIndex, staleY);
       if (x0 !== undefined) {
         staleStub = {
           name: track.staleLocal.name,

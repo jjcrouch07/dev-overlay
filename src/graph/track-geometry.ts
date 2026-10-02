@@ -6,8 +6,8 @@ export const PINCH_HOLE_PX = 3;
 export const STUB_LENGTH_PX = 14;
 export const CORNER_RADIUS_PX = 12;
 // How far a tick reaches beyond its own strand (up from the GitHub strand, down from the machine one).
-export const TICK_HALF_PX = 18;
-export const ATTACH_TICK_HALF_PX = 22;
+export const TICK_HALF_PX = 14;
+export const ATTACH_TICK_HALF_PX = 18;
 export const TICK_FADE_START_PX_PER_DAY = 30;
 export const TICK_FADE_FULL_PX_PER_DAY = 60;
 
@@ -52,9 +52,17 @@ export function pinchZones(attachXs: number[], span: [number, number]): PinchZon
   });
 }
 
-/** One strand as an SVG path: level at `y`, closing to `rowY` through each pinch zone. */
-export function strandPath(x0: number, x1: number, y: number, rowY: number, zones: PinchZone[]): string {
-  const parts = [`M ${f(x0)} ${f(y)}`];
+/**
+ * One strand as an SVG path: level at `y`, closing to `rowY` through each pinch zone. With `fromY`,
+ * the strand begins at that height (where a connector lands) and opens away from it to `y` over the
+ * pinch width, so two strands that share a landing point come out of one point.
+ */
+export function strandPath(x0: number, x1: number, y: number, rowY: number, zones: PinchZone[], fromY?: number): string {
+  const w = fromY !== undefined && fromY !== y ? Math.min(PINCH_HALF_PX, x1 - x0) : 0;
+  const parts =
+    w >= 1
+      ? [`M ${f(x0)} ${f(fromY!)}`, `C ${f(x0 + w / 2)} ${f(fromY!)} ${f(x0 + w / 2)} ${f(y)} ${f(x0 + w)} ${f(y)}`]
+      : [`M ${f(x0)} ${f(y)}`];
   for (const z of zones) {
     const t0 = z.first - z.start;
     const t1 = z.end - z.last;
