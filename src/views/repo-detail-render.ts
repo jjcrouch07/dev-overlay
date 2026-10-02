@@ -1087,12 +1087,43 @@ export function renderRepoDetail(
       const SYNC_BAND_GAP_PX = 2;
       const bandHeight = Math.max(LANE_HEIGHT * verticalScale - SYNC_BAND_GAP_PX * 2, 1);
       for (const zone of syncZones) {
-        if (isFullyOnGithub(zone)) continue;
+        const quiet = isFullyOnGithub(zone);
         const anchor = zone.anchorHash ? laidOutByHash.get(zone.anchorHash) : undefined;
         if (!anchor) continue;
         const zoneX = Math.max(screenXFromLayoutX(anchor.x) + NODE_RADIUS + 4, minX);
-        if (zoneX >= maxX) continue;
+        // A branch that has merged back stops at its own last commit; the rest run to the present.
+        const endAt = zone.endHash ? laidOutByHash.get(zone.endHash) : undefined;
+        const zoneRight = endAt ? Math.min(screenXFromLayoutX(endAt.x) + NODE_RADIUS + 4, maxX) : maxX;
+        if (zoneX >= zoneRight) continue;
         const bandTop = screenYFromLaneY(laneY(zone.laneIndex)) - bandHeight / 2;
+
+        // Quiet and merged-back lanes get a faint background strip and nothing else: no boundary
+        // line, no words on the band (they are in its tooltip), so a graph full of branches stays
+        // calm. A name that is not on GitHub but whose every commit is stays hatched, not orange.
+        // Nothing to pull from a branch whose newest commits you already hold gets the neutral
+        // "already yours" shade instead of orange.
+        if (quiet || zone.endHash !== undefined) {
+          const heldAll = zone.state === "behind" && zone.behindNew === 0;
+          const faint = document.createElementNS(SVG_NS, "rect");
+          faint.setAttribute(
+            "class",
+            quiet
+              ? "cd-sync-quiet-band"
+              : heldAll
+                ? "cd-sync-held cd-sync-faint"
+                : `cd-sync-zone cd-sync-${zone.state} cd-sync-faint`
+          );
+          faint.setAttribute("x", String(zoneX));
+          faint.setAttribute("y", String(bandTop));
+          faint.setAttribute("width", String(zoneRight - zoneX));
+          faint.setAttribute("height", String(bandHeight));
+          attachTooltip(
+            faint,
+            quiet ? "no branch by this name on github, but every commit is there" : syncZoneLabel(zone).toLowerCase()
+          );
+          svg.appendChild(faint);
+          continue;
+        }
 
         // Commits GitHub has that this machine already has under another branch: a darker,
         // neutral stretch from the merge-base up to where the new commits begin.

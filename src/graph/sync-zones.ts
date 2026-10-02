@@ -23,6 +23,11 @@ export interface SyncZone {
    * between the two is commits GitHub has that this machine already has under another branch.
    */
   baseAnchorHash?: string;
+  /**
+   * Only for a branch that has merged back into the trunk: its own last commit, where the shading
+   * stops. The trunk and branches still going run on to the present, so they have none.
+   */
+  endHash?: string;
 }
 
 /** The lane commit just before its earliest GitHub-only commit, or null if none is drawn. */
@@ -34,16 +39,37 @@ function beforeFirstGithubOnly(graph: CommitGraph, laneIndex: number): string | 
 
 /**
  * Which lanes get a sync tint, and where it starts. Only out-of-sync lanes qualify, so color
- * means "needs attention". A branch that has already merged back into trunk is skipped (its
- * tip is no longer "now"), but the trunk itself is never skipped even though it is marked merged.
+ * means "needs attention". A branch that has merged back into trunk is shaded too, but only up to
+ * its own last commit (its tip is no longer "now"). A branch that only GitHub has gets a "behind"
+ * tint worked out from the graph's own commits, since there is no local branch to compare.
  */
 export function computeSyncZones(graph: CommitGraph, branchSync: BranchSync[]): SyncZone[] {
   const syncByName = new Map(branchSync.map((s) => [s.name, s]));
   const zones: SyncZone[] = [];
 
   for (const lane of graph.lanes) {
-    if (lane.merged && lane.index !== 0) continue;
+    const ownCommits = graph.commits.filter((c) => c.lane === lane.index).sort((a, b) => a.x - b.x);
+    const endsWhenMerged = lane.merged && lane.index !== 0;
+    if (endsWhenMerged && ownCommits.length === 0) continue;
+    const endHash = endsWhenMerged ? ownCommits[ownCommits.length - 1].hash : undefined;
+
     const sync = syncByName.get(lane.branchName);
+    if (!sync && lane.index !== 0 && lane.onGithub === true && lane.onMachine === false && ownCommits.length > 0) {
+      // Only GitHub has this branch. What this machine holds of it under another branch is
+      // "already yours"; what no local branch has is new. Without sides, all of it counts as new.
+      const sidesKnown = ownCommits.every((c) => c.side !== undefined);
+      zones.push({
+        laneIndex: lane.index,
+        branchName: lane.branchName,
+        state: "behind",
+        ahead: 0,
+        behind: ownCommits.length,
+        ...(sidesKnown ? { behindNew: ownCommits.filter((c) => c.side === "github").length } : {}),
+        anchorHash: lane.branchPointHash,
+        ...(endHash ? { endHash } : {}),
+      });
+      continue;
+    }
     if (!sync || sync.state === "sync") continue;
 
     let anchorHash = sync.baseHash;
@@ -78,6 +104,7 @@ export function computeSyncZones(graph: CommitGraph, branchSync: BranchSync[]): 
       notOnGithub: sync.notOnGithub,
       anchorHash,
       ...(baseAnchorHash ? { baseAnchorHash } : {}),
+      ...(endHash ? { endHash } : {}),
     });
   }
   return zones;
