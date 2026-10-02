@@ -1,7 +1,8 @@
 import { layoutTimeline, type LaidOutCommit } from "../graph/layout-graph";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { computeBranchAttention } from "../graph/branch-attention";
-import { tracksFromGraph } from "../graph/build-tracks";
+import { trackNames, tracksFromGraph } from "../graph/build-tracks";
+import { focusRange, focusRowsHeight } from "../graph/track-focus";
 import { stepFocus, type NavFocus, type NavKey } from "../graph/track-nav";
 import { buildScene, naturalRowsHeight, describeTrackAt, MIN_ROW_SCALE, type Scene } from "../graph/track-scene";
 import { TICK_FADE_FULL_PX_PER_DAY, TICK_FADE_START_PX_PER_DAY } from "../graph/track-geometry";
@@ -335,6 +336,12 @@ export function renderRepoDetail(
   graphCanvas.setAttribute("role", "application");
   graphCanvas.setAttribute("aria-label", "Commit graph. Arrow keys move between commits and branches, plus and minus zoom.");
   let keyboardFocus: NavFocus | null = null;
+  // One branch shown big. View state only, like pan/zoom: a data refresh rebuilds the page and drops it.
+  let focusedLane: number | null = null;
+  let savedRange: { startMs: number; endMs: number } | null = null;
+  const focusBar = document.createElement("div");
+  focusBar.className = "cd-focus-bar";
+  focusBar.hidden = true;
   graphCanvas.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "+" || event.key === "=") {
       event.preventDefault();
@@ -346,14 +353,28 @@ export function renderRepoDetail(
       zoomByFactor(1 + ZOOM_STEP_FACTOR);
       return;
     }
+    if (event.key === "Escape") {
+      if (focusedLane === null) return;
+      event.preventDefault();
+      leaveFocus();
+      return;
+    }
+    if ((event.key === "f" || event.key === "F") && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (focusedLane !== null || !keyboardFocus) return;
+      event.preventDefault();
+      enterFocus(keyboardFocus.laneIndex);
+      return;
+    }
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
-    const next = stepFocus(model, data.graph, keyboardFocus, event.key as NavKey);
+    if (focusedLane !== null && (event.key === "ArrowUp" || event.key === "ArrowDown")) return;
+    const from = keyboardFocus ?? (focusedLane !== null ? { laneIndex: focusedLane, hash: null } : null);
+    const next = stepFocus(model, data.graph, from, event.key as NavKey);
     if (!next) return;
     keyboardFocus = next;
     const ms = next.hash ? Date.parse(graphCommitsByHash.get(next.hash)?.authorDate ?? "") : NaN;
     const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
-    const ticksShown = rangeMinutes > 0 && (currentEffectiveWidth() / rangeMinutes) * 1440 >= TICK_FADE_START_PX_PER_DAY;
+    const ticksShown = focusedLane !== null || (rangeMinutes > 0 && (currentEffectiveWidth() / rangeMinutes) * 1440 >= TICK_FADE_START_PX_PER_DAY);
     if (next.hash && !ticksShown) {
       // Zoomed out no commit is drawn, so there would be nothing to focus: zoom to the commit.
       jumpToCommitHash(next.hash);
@@ -364,6 +385,7 @@ export function renderRepoDetail(
       renderGraphContent();
     }
   });
+  graphContainer.appendChild(focusBar);
   graphContainer.appendChild(graphCanvas);
 
   // Under the graph, in plain words: what the lines mean zoomed out, what the ticks mean zoomed in.
@@ -459,6 +481,57 @@ export function renderRepoDetail(
     visibleStartMs = s;
     visibleEndMs = e;
     renderGraphContent();
+  }
+
+  function updateFocusBar(): void {
+    focusBar.replaceChildren();
+    const track = focusedLane === null ? undefined : trackByLane.get(focusedLane);
+    focusBar.hidden = !track;
+    if (!track) return;
+    const names = trackNames(track, model.hasGithub).map((n) => n.name).join(" / ");
+    const range = focusRange(data.graph, model, track.laneIndex);
+    const sides = new Set(track.strands.map((s) => s.side));
+    const where = !model.hasGithub
+      ? "on your machine"
+      : sides.has("github") && sides.has("machine")
+        ? "on GitHub and your machine"
+        : sides.has("github")
+          ? "only on GitHub"
+          : "only on your machine";
+    const when = range ? `${formatCommitDate(new Date(range.startMs).toISOString())} to ${formatCommitDate(new Date(range.endMs).toISOString())}` : "";
+    const title = document.createElement("span");
+    title.className = "cd-focus-title";
+    title.textContent = `Focus: ${names}`;
+    const detail = document.createElement("span");
+    detail.className = "cd-focus-detail";
+    detail.textContent = [`${track.ticks.length} commit${track.ticks.length === 1 ? "" : "s"}`, when, where].filter(Boolean).join(" · ");
+    const close = document.createElement("button");
+    close.className = "cd-focus-close";
+    close.type = "button";
+    close.textContent = "Leave focus (Esc)";
+    close.addEventListener("click", leaveFocus);
+    focusBar.append(title, detail, close);
+  }
+
+  function enterFocus(laneIndex: number): void {
+    const range = focusRange(data.graph, model, laneIndex);
+    if (!range) return; // a branch with no dated commit has nothing to blow up
+    if (focusedLane === null) savedRange = { startMs: visibleStartMs, endMs: visibleEndMs };
+    focusedLane = laneIndex;
+    keyboardFocus = null;
+    updateFocusBar();
+    setVisibleRange(range.startMs, range.endMs);
+  }
+
+  function leaveFocus(): void {
+    if (focusedLane === null) return;
+    focusedLane = null;
+    keyboardFocus = null;
+    updateFocusBar();
+    const back = savedRange;
+    savedRange = null;
+    if (back) setVisibleRange(back.startMs, back.endMs);
+    else renderGraphContent();
   }
 
   function zoomByFactor(factor: number): void {
@@ -703,7 +776,9 @@ export function renderRepoDetail(
       availableHeight > 0 && naturalRows > 0
         ? Math.min(1, Math.max(MIN_ROW_SCALE, (availableHeight - fixedChrome) / naturalRows))
         : 1;
-    const totalHeight = Math.max(TOP_MARGIN_PX + naturalRows * rowScale + BOTTOM_PAD_PX + RULER_HEIGHT, availableHeight);
+    const focusing = focusedLane !== null && trackByLane.has(focusedLane);
+    const rowsHeight = focusing ? focusRowsHeight(data.graph, model, focusedLane!) : naturalRows * rowScale;
+    const totalHeight = Math.max(TOP_MARGIN_PX + rowsHeight + BOTTOM_PAD_PX + RULER_HEIGHT, availableHeight);
     const minX = 0;
     const minY = 0;
     const maxX = containerWidth;
@@ -821,10 +896,11 @@ export function renderRepoDetail(
       right: maxX,
       rowScale,
       reducedMotion: reducedMotion(),
+      ...(focusing ? { focusLane: focusedLane! } : {}),
     });
     drawTrackScene(svg, currentScene, drawEnv);
     wireHairline(svg);
-    legend.setZoomedIn(pxPerDay >= TICK_FADE_START_PX_PER_DAY);
+    legend.setZoomedIn(focusing || pxPerDay >= TICK_FADE_START_PX_PER_DAY);
 
     // The nav arrows show when the window holds no commit at all but the filter still has some elsewhere.
     const anyInWindow = layout.commits.some((c) => {
@@ -843,6 +919,8 @@ export function renderRepoDetail(
       worktreeBranches,
       showTooltip,
       hideTooltip,
+      focusedLane,
+      focus: enterFocus,
       rowText(laneIndex) {
         const lane = laneByIndex.get(laneIndex);
         if (!lane) return "";
