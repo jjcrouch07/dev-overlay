@@ -112,8 +112,6 @@ export interface BranchTag {
 }
 
 export interface CommitGraph {
-  /** Which main "merged" means in this view: "your main", "GitHub's main" or both. */
-  trunkLabel?: string;
   lanes: GraphLane[];
   commits: GraphCommit[];
   /**
@@ -121,8 +119,6 @@ export interface CommitGraph {
    * (e.g. it was fast-forwarded into the trunk and now sits on a trunk commit).
    */
   branchTags?: BranchTag[];
-  /** The latest commit among this machine's own branch tips (never GitHub's). Not set in the GitHub view. */
-  newestLocalHash?: string;
   /** The sync-tracks drawing model, derived from this graph and the two tip lists. */
   tracks?: TrackModel;
 }

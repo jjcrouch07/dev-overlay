@@ -39,31 +39,18 @@ function sideOf(graph: ReturnType<typeof buildGraphForView>, hash: string) {
 describe("buildGraphForView", () => {
   const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
 
-  it("my machine shows only what local branches reach, with no side tags", () => {
-    const graph = buildGraphForView({ ...base, view: "mine" });
-    expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "l1", "l2"]);
-    expect(graph.lanes.map((l) => l.branchName)).toEqual(["main", "feat"]);
-    expect(sideOf(graph, "l1")).toBeUndefined();
-  });
-
-  it("GitHub shows only what origin's branches reach", () => {
-    const graph = buildGraphForView({ ...base, view: "gh" });
-    expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "g1", "g2"]);
-    expect(graph.lanes.map((l) => l.branchName)).toEqual(["main", "gh-branch"]);
-  });
-
-  it("compare puts both sides' commits on the same lane, in date order", () => {
-    const graph = buildGraphForView({ ...base, view: "compare" });
+  it("puts both sides' commits on the same lane, in date order", () => {
+    const graph = buildGraphForView(base);
     expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "l1", "g1", "l2", "g2"]);
   });
 
-  it("compare includes branches that exist on only one side", () => {
-    const graph = buildGraphForView({ ...base, view: "compare" });
+  it("includes branches that exist on only one side", () => {
+    const graph = buildGraphForView(base);
     expect(graph.lanes.map((l) => l.branchName).sort()).toEqual(["feat", "gh-branch", "main"]);
   });
 
-  it("compare tags each commit as shared, local or github", () => {
-    const graph = buildGraphForView({ ...base, view: "compare" });
+  it("tags each commit as shared, local or github", () => {
+    const graph = buildGraphForView(base);
     expect(sideOf(graph, "c2")).toBe("shared");
     expect(sideOf(graph, "l1")).toBe("local");
     expect(sideOf(graph, "g1")).toBe("github");
@@ -71,45 +58,24 @@ describe("buildGraphForView", () => {
     expect(sideOf(graph, "r1")).toBe("github");
   });
 
-  it("falls back to my machine when origin has no copy of the trunk", () => {
-    const graph = buildGraphForView({ ...base, remoteTips: [], view: "gh" });
+  it("draws only your branches, with no side tags, when origin has no copy of the trunk", () => {
+    const graph = buildGraphForView({ ...base, remoteTips: [] });
     expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "l1", "l2"]);
-    const compare = buildGraphForView({ ...base, remoteTips: [], view: "compare" });
-    expect(laneHashes(compare, 0)).toEqual(["c1", "c2", "l1", "l2"]);
+    expect(graph.lanes.map((l) => l.branchName)).toEqual(["main", "feat"]);
+    expect(sideOf(graph, "l1")).toBeUndefined();
+  });
+
+  it("leaves the sides untagged when the reach sets are not given", () => {
+    const graph = buildGraphForView({ commits, localTips, remoteTips, trunkName: "main" });
+    expect(sideOf(graph, "l1")).toBeUndefined();
   });
 });
 
 describe("branch tags", () => {
   const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
 
-  it("my machine tags each local branch at its tip", () => {
-    const graph = buildGraphForView({ ...base, view: "mine" });
-    expect(graph.branchTags).toEqual([
-      { name: "main", hash: "l2" },
-      { name: "feat", hash: "f1" },
-    ]);
-  });
-
-  it("GitHub tags each of origin's branches at its tip, under its plain name", () => {
-    const graph = buildGraphForView({ ...base, view: "gh" });
-    expect(graph.branchTags).toEqual([
-      { name: "main", hash: "g2", remote: true },
-      { name: "gh-branch", hash: "r1", remote: true },
-    ]);
-  });
-
-  it("my machine marks a branch GitHub also has at the same commit", () => {
-    const graph = buildGraphForView({
-      ...base,
-      localTips: [{ name: "main", tipHash: "c2" }],
-      remoteTips: [{ name: "main", tipHash: "c2" }],
-      view: "mine",
-    });
-    expect(graph.branchTags).toEqual([{ name: "main", hash: "c2", both: true }]);
-  });
-
-  it("compare tags both pointers where they differ, marking origin's as remote", () => {
-    const graph = buildGraphForView({ ...base, view: "compare" });
+  it("tags both pointers where they differ, marking origin's as remote", () => {
+    const graph = buildGraphForView(base);
     expect(graph.branchTags).toEqual(
       expect.arrayContaining([
         { name: "main", hash: "l2" },
@@ -121,14 +87,21 @@ describe("branch tags", () => {
     expect(graph.branchTags).toHaveLength(4);
   });
 
-  it("compare uses one tag when local and origin point at the same commit", () => {
+  it("uses one tag when local and origin point at the same commit", () => {
     const graph = buildGraphForView({
       ...base,
       localTips: [{ name: "main", tipHash: "c2" }],
       remoteTips: [{ name: "main", tipHash: "c2" }],
-      view: "compare",
     });
     expect(graph.branchTags).toEqual([{ name: "main", hash: "c2", both: true }]);
+  });
+
+  it("tags each local branch at its tip when there is no GitHub copy to compare", () => {
+    const graph = buildGraphForView({ ...base, remoteTips: [] });
+    expect(graph.branchTags).toEqual([
+      { name: "main", hash: "l2" },
+      { name: "feat", hash: "f1" },
+    ]);
   });
 });
 
@@ -137,18 +110,16 @@ describe("branch color slots", () => {
   const slotOf = (g: ReturnType<typeof buildGraphForView>, name: string) =>
     g.lanes.find((l) => l.branchName === name)?.colorSlot;
 
-  it("gives a branch the same color slot in every view", () => {
-    const mine = buildGraphForView({ ...base, view: "mine" });
-    const gh = buildGraphForView({ ...base, view: "gh" });
-    const compare = buildGraphForView({ ...base, view: "compare" });
-    expect(slotOf(mine, "feat")).toBeDefined();
-    expect(slotOf(gh, "gh-branch")).toBeDefined();
-    expect(slotOf(mine, "feat")).toBe(slotOf(compare, "feat"));
-    expect(slotOf(gh, "gh-branch")).toBe(slotOf(compare, "gh-branch"));
+  it("gives a branch the same color slot whether or not GitHub is being compared", () => {
+    const withGithub = buildGraphForView(base);
+    const machineOnly = buildGraphForView({ ...base, remoteTips: [] });
+    expect(slotOf(withGithub, "feat")).toBeDefined();
+    expect(slotOf(withGithub, "gh-branch")).toBeDefined();
+    expect(slotOf(machineOnly, "feat")).toBe(slotOf(withGithub, "feat"));
   });
 
   it("keeps different branches on different colors, never using the trunk's slot 0", () => {
-    const compare = buildGraphForView({ ...base, view: "compare" });
+    const compare = buildGraphForView(base);
     const slots = compare.lanes.filter((l) => l.index !== 0).map((l) => l.colorSlot);
     expect(new Set(slots).size).toBe(slots.length);
     expect(slots.every((s) => s !== undefined && s >= 1 && s <= 7)).toBe(true);
@@ -164,7 +135,6 @@ describe("branch color slots", () => {
       localTips: [{ name: "main", tipHash: "c1" }, ...names.map((n) => ({ name: n, tipHash: `t${n}` }))],
       remoteTips: [{ name: "main", tipHash: "c1" }],
       trunkName: "main",
-      view: "mine",
     });
     const slots = many.lanes.filter((l) => l.index !== 0).map((l) => l.colorSlot);
     expect(slots).toHaveLength(7);
@@ -172,7 +142,7 @@ describe("branch color slots", () => {
   });
 
   it("leaves the trunk on slot 0", () => {
-    const compare = buildGraphForView({ ...base, view: "compare" });
+    const compare = buildGraphForView(base);
     expect(slotOf(compare, "main")).toBe(0);
   });
 });
@@ -182,17 +152,15 @@ describe("where each lane's branch lives", () => {
   const laneNamed = (g: ReturnType<typeof buildGraphForView>, name: string) =>
     g.lanes.find((l) => l.branchName === name)!;
 
-  it("says whether the branch is on this machine and on GitHub, in every view", () => {
-    for (const view of ["mine", "gh", "compare"] as const) {
-      const g = buildGraphForView({ ...base, view });
-      expect(laneNamed(g, "main")).toMatchObject({ onMachine: true, onGithub: true });
-      if (view !== "gh") expect(laneNamed(g, "feat")).toMatchObject({ onMachine: true, onGithub: false });
-      if (view !== "mine") expect(laneNamed(g, "gh-branch")).toMatchObject({ onMachine: false, onGithub: true });
-    }
+  it("says whether the branch is on this machine and on GitHub", () => {
+    const g = buildGraphForView(base);
+    expect(laneNamed(g, "main")).toMatchObject({ onMachine: true, onGithub: true });
+    expect(laneNamed(g, "feat")).toMatchObject({ onMachine: true, onGithub: false });
+    expect(laneNamed(g, "gh-branch")).toMatchObject({ onMachine: false, onGithub: true });
   });
 
   it("flags a branch whose local and GitHub pointers are on different commits", () => {
-    const g = buildGraphForView({ ...base, view: "compare" });
+    const g = buildGraphForView(base);
     expect(laneNamed(g, "main").pointersDiffer).toBe(true);
     expect(laneNamed(g, "feat").pointersDiffer).toBeFalsy();
   });
@@ -202,7 +170,6 @@ describe("where each lane's branch lives", () => {
       ...base,
       localTips: [{ name: "main", tipHash: "c2" }],
       remoteTips: [{ name: "main", tipHash: "c2" }],
-      view: "compare",
     });
     expect(laneNamed(g, "main").pointersDiffer).toBeFalsy();
   });
@@ -219,8 +186,8 @@ describe("hasRemoteTrunk", () => {
 describe("buildGraphForView attaches the track model", () => {
   const base = { commits, localTips, remoteTips, trunkName: "main", localReach, remoteReach };
 
-  it("carries a model with a strand per name in the compare view", () => {
-    const graph = buildGraphForView({ ...base, view: "compare" });
+  it("carries a model with a strand per name", () => {
+    const graph = buildGraphForView(base);
     expect(graph.tracks).toBeDefined();
     const names = graph.tracks!.tracks.flatMap((t) => t.strands.map((s) => `${s.side}:${s.name}`));
     expect(names).toContain("github:main");
@@ -231,7 +198,7 @@ describe("buildGraphForView attaches the track model", () => {
   });
 
   it("has no GitHub strands when GitHub has no copy of the trunk", () => {
-    const graph = buildGraphForView({ ...base, remoteTips: [], view: "compare" });
+    const graph = buildGraphForView({ ...base, remoteTips: [] });
     expect(graph.tracks!.hasGithub).toBe(false);
     expect(graph.tracks!.tracks.every((t) => t.strands.every((s) => s.side === "machine"))).toBe(true);
   });

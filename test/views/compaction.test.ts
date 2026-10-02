@@ -50,8 +50,9 @@ function renderIn(container: HTMLElement): void {
 }
 const setCanvasHeight = (c: HTMLElement, h: number) =>
   Object.defineProperty(c.querySelector(".cd-graph-canvas"), "clientHeight", { value: h, configurable: true });
+// Each track has one full-width hover area; its top edge is the row's top.
 const laneYs = (c: HTMLElement) =>
-  Array.from(c.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy"))).sort((a, b) => a - b);
+  Array.from(c.querySelectorAll("rect.cd-track-hit")).map((r) => Number(r.getAttribute("y"))).sort((a, b) => a - b);
 
 describe("fitting the branches into the space that is there", () => {
   it("re-fits when the graph's area changes size, instead of only measuring once", () => {
@@ -62,10 +63,10 @@ describe("fitting the branches into the space that is there", () => {
     expect(observers).toHaveLength(1);
     expect(observers[0].observed).toContain(c.querySelector(".cd-graph-canvas"));
 
-    setCanvasHeight(c, naturalHeight - 150); // the pane turned out smaller than first measured
+    setCanvasHeight(c, naturalHeight - 50); // the pane turned out smaller than first measured
     observers[0].callback();
 
-    expect(Number((c.querySelector(".cd-graph-svg") as Element).getAttribute("height"))).toBeCloseTo(naturalHeight - 150, 5);
+    expect(Number((c.querySelector(".cd-graph-svg") as Element).getAttribute("height"))).toBeCloseTo(naturalHeight - 50, 5);
   });
 
   it("stops watching the old graph area when the view is drawn again", () => {
@@ -93,7 +94,7 @@ describe("fitting the branches into the space that is there", () => {
     const ys = laneYs(c);
     expect(new Set(ys).size).toBe(8);
     const gaps = ys.slice(1).map((y, i) => y - ys[i]);
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(40);
+    expect(Math.min(...gaps)).toBeCloseTo(40, 5); // 80% of the natural 50px row, and no less
   });
 
   it("does not squeeze rows that already fit", () => {
@@ -102,6 +103,6 @@ describe("fitting the branches into the space that is there", () => {
     setCanvasHeight(c, 5000);
     (c.querySelector(".cd-zoom-reset") as HTMLElement).click();
     const ys = laneYs(c);
-    expect(Math.min(...ys.slice(1).map((y, i) => y - ys[i]))).toBeCloseTo(70, 5); // the natural spacing
+    expect(Math.min(...ys.slice(1).map((y, i) => y - ys[i]))).toBeCloseTo(50, 5); // the natural row height
   });
 });

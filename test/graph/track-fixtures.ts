@@ -35,7 +35,6 @@ export function modelFor(
     localTips,
     remoteTips,
     trunkName,
-    view: "compare",
     localReach: ancestors(commits, localTips),
     remoteReach: ancestors(commits, remoteTips),
   });

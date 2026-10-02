@@ -28,79 +28,23 @@ function render(branchSync?: RepoDetailData["branchSync"], g: CommitGraph = grap
   renderRepoDetail(c, { ...base, graph: g, branchSync }, deps);
   return c;
 }
-const rowFor = (c: HTMLElement, name: string) =>
-  Array.from(c.querySelectorAll(".cd-rail-row")).find((r) => r.getAttribute("data-branch") === name) as SVGElement;
 const unpublishedSync = [
   { name: "open-work", state: "noUpstream" as const, ahead: 0, behind: 0, notOnGithub: 3, originHash: null, baseHash: null },
 ];
 
-describe("rail row status for a branch not merged into main", () => {
-  it("prints it in words on the branch's own row", () => {
-    const row = rowFor(render(), "open-work");
-    expect(row.querySelector(".cd-rail-flag-unmerged")?.textContent).toBe("NOT MERGED INTO MAIN");
+describe("what a branch's rail row says about merging", () => {
+  const rowTip = (c: HTMLElement, name: string): string => {
+    const row = Array.from(c.querySelectorAll(".cd-rail-row")).find((r) => r.getAttribute("data-branch") === name)!;
+    row.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    return (c.querySelector(".cd-tooltip") as HTMLElement).textContent ?? "";
+  };
+
+  it("says plainly that an unmerged branch has not merged into main", () => {
+    expect(rowTip(render(), "open-work")).toContain("not merged into main");
   });
 
-  it("prints nothing on a merged branch or on main", () => {
-    const c = render();
-    expect(rowFor(c, "shipped").querySelector(".cd-rail-flag")).toBeNull();
-    expect(rowFor(c, "main").querySelector(".cd-rail-flag")).toBeNull();
-  });
-
-  it("marks the row with an amber edge bar", () => {
-    const row = rowFor(render(), "open-work");
-    expect(row.querySelector(".cd-rail-stripe-unmerged")).not.toBeNull();
-    expect(row.classList.contains("cd-rail-row-attention")).toBe(true);
-  });
-});
-
-describe("rail row status for work that is not on GitHub", () => {
-  it("prints how many commits are missing from GitHub", () => {
-    const row = rowFor(render(unpublishedSync), "open-work");
-    expect(row.querySelector(".cd-rail-flag-unpublished")?.textContent).toBe("3 COMMITS NOT ON GITHUB");
-  });
-
-  it("shows both statuses when a branch is both unmerged and unpublished", () => {
-    const row = rowFor(render(unpublishedSync), "open-work");
-    const texts = Array.from(row.querySelectorAll(".cd-rail-flag")).map((f) => f.textContent);
-    expect(texts).toEqual(["NOT MERGED INTO MAIN", "3 COMMITS NOT ON GITHUB"]);
-  });
-
-  it("uses the red bar when work is missing from GitHub, even if also unmerged", () => {
-    const row = rowFor(render(unpublishedSync), "open-work");
-    expect(row.querySelector(".cd-rail-stripe-unpublished")).not.toBeNull();
-    expect(row.querySelector(".cd-rail-stripe-unmerged")).toBeNull();
-  });
-
-  it("prints nothing when a branch's commits are all on GitHub already", () => {
-    const quiet = [{ ...unpublishedSync[0], notOnGithub: 0 }];
-    const row = rowFor(render(quiet), "open-work");
-    expect(row.querySelector(".cd-rail-flag-unpublished")).toBeNull();
-  });
-
-  it("keeps the rail wide enough for the longest status line", () => {
-    const c = render(unpublishedSync);
-    const bg = c.querySelector(".cd-rail-bg") as SVGRectElement;
-    const longest = Math.max(...Array.from(c.querySelectorAll(".cd-rail-flag")).map((f) => f.textContent!.length));
-    expect(Number(bg.getAttribute("width"))).toBeGreaterThan(22 + longest * 6.2);
-  });
-});
-
-describe("which main 'not merged' means, in each view", () => {
-  const withLabel = (trunkLabel: string) => render(undefined, { ...graph, trunkLabel });
-  const pill = (c: HTMLElement) => rowFor(c, "open-work").querySelector(".cd-rail-flag-unmerged")?.textContent;
-
-  it("says YOUR main in the My machine view", () => {
-    expect(pill(withLabel("your main"))).toBe("NOT MERGED INTO YOUR MAIN");
-  });
-  it("says GITHUB'S main in the GitHub view", () => {
-    expect(pill(withLabel("GitHub's main"))).toBe("NOT MERGED INTO GITHUB'S MAIN");
-  });
-  it("says plain MAIN in Compare, where it means neither main has it", () => {
-    expect(pill(withLabel("main (yours or GitHub's)"))).toBe("NOT MERGED INTO MAIN");
-  });
-  it("names the main in the banner too", () => {
-    const line = withLabel("your main").querySelector(".cd-attention-unmerged") as HTMLElement;
-    expect(line.textContent).toContain("Not merged into your main");
+  it("says nothing about merging on the trunk", () => {
+    expect(rowTip(render(), "main")).not.toContain("merged");
   });
 });
 

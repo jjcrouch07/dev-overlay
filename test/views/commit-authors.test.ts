@@ -5,23 +5,13 @@ import type { CommitGraph, RepoDetailData } from "../../src/views/repo-detail-re
 
 const lane0 = { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null };
 
-// Three commits far apart (separate dots), by two authors.
+// Three commits days apart, by two authors.
 const spread: CommitGraph = {
   lanes: [lane0],
   commits: [
     { hash: "a", message: "first", authorDate: "2026-01-01T00:00:00Z", authorName: "Josh May", lane: 0, x: 0, isMerge: false },
     { hash: "b", message: "second", authorDate: "2026-01-10T00:00:00Z", authorName: "jjcrouch07", lane: 0, x: 1, isMerge: false },
     { hash: "c", message: "third", authorDate: "2026-01-20T00:00:00Z", authorName: "Josh May", lane: 0, x: 2, isMerge: false },
-  ],
-};
-
-// Two commits a minute apart (one capsule), then a far one.
-const clustered: CommitGraph = {
-  lanes: [lane0],
-  commits: [
-    { hash: "p", message: "pair one", authorDate: "2026-01-01T00:00:00Z", authorName: "Josh May", lane: 0, x: 0, isMerge: false },
-    { hash: "q", message: "pair two", authorDate: "2026-01-01T00:01:00Z", authorName: "jjcrouch07", lane: 0, x: 1, isMerge: false },
-    { hash: "r", message: "alone", authorDate: "2026-01-02T00:00:00Z", authorName: "Josh May", lane: 0, x: 2, isMerge: false },
   ],
 };
 
@@ -38,41 +28,26 @@ function render(graph: CommitGraph): HTMLElement {
   return container;
 }
 
-const node = (c: HTMLElement, hash: string) => c.querySelector(`.cd-node[data-hash='${hash}']`) as SVGElement;
+const tick = (c: HTMLElement, hash: string) => c.querySelector(`g.cd-tick[data-hash='${hash}']`) as SVGElement;
 const hover = (el: Element) => el.dispatchEvent(new MouseEvent("mouseenter", { clientX: 10, clientY: 10 }));
+const tooltip = (c: HTMLElement) => (c.querySelector(".cd-tooltip") as HTMLElement).textContent ?? "";
 
 describe("commit authors", () => {
   it("names the author in a commit's hover text", () => {
     const c = render(spread);
-    hover(node(c, "b"));
-    expect((c.querySelector(".cd-tooltip") as HTMLElement).textContent).toBe("second · jjcrouch07");
+    hover(tick(c, "b").querySelector(".cd-tick-hit")!);
+    expect(tooltip(c)).toContain("second · jjcrouch07");
   });
 
-  it("leaves the hover text alone when the author is unknown", () => {
+  it("leaves the author out of the hover text when it is unknown", () => {
     const noAuthor: CommitGraph = {
       ...spread,
       commits: spread.commits.map(({ authorName: _a, ...rest }) => rest),
     };
     const c = render(noAuthor);
-    hover(node(c, "b"));
-    expect((c.querySelector(".cd-tooltip") as HTMLElement).textContent).toBe("second");
-  });
-
-  it("summarises who is inside a cluster bubble on hover", () => {
-    const c = render(clustered);
-    hover(c.querySelector(".cd-capsule") as Element);
-    expect((c.querySelector(".cd-tooltip") as HTMLElement).textContent).toBe(
-      "2 commits on main · Josh May 1, jjcrouch07 1"
-    );
-  });
-
-  it("shows the author on each row of the cluster popup", () => {
-    const c = render(clustered);
-    (c.querySelector(".cd-capsule") as Element).dispatchEvent(new MouseEvent("click", { clientX: 5, clientY: 5 }));
-    const authors = Array.from(c.querySelectorAll(".cd-cluster-popup-row .cd-cluster-popup-author")).map(
-      (e) => e.textContent
-    );
-    expect(authors).toEqual(["Josh May", "jjcrouch07"]);
+    hover(tick(c, "b").querySelector(".cd-tick-hit")!);
+    expect(tooltip(c)).toContain("second");
+    expect(tooltip(c)).not.toContain("jjcrouch07");
   });
 });
 
@@ -93,19 +68,13 @@ describe("author filter", () => {
   it("fades everyone else's commits when an author is picked, and restores them on a second click", () => {
     const c = render(spread);
     (chips(c)[1] as HTMLElement).click(); // jjcrouch07
-    expect(node(c, "a").classList.contains("cd-dimmed")).toBe(true);
-    expect(node(c, "b").classList.contains("cd-dimmed")).toBe(false);
-    expect(node(c, "c").classList.contains("cd-dimmed")).toBe(true);
+    expect(tick(c, "a").classList.contains("cd-dimmed")).toBe(true);
+    expect(tick(c, "b").classList.contains("cd-dimmed")).toBe(false);
+    expect(tick(c, "c").classList.contains("cd-dimmed")).toBe(true);
     expect(chips(c)[1].getAttribute("aria-pressed")).toBe("true");
 
     (chips(c)[1] as HTMLElement).click();
     expect(c.querySelectorAll(".cd-dimmed")).toHaveLength(0);
     expect(chips(c)[1].getAttribute("aria-pressed")).toBe("false");
-  });
-
-  it("only fades a cluster bubble when every commit inside is by someone else", () => {
-    const c = render(clustered);
-    (chips(c)[0] as HTMLElement).click(); // Josh May is in the bubble, so it stays lit
-    expect(c.querySelector(".cd-capsule")?.classList.contains("cd-dimmed")).toBe(false);
   });
 });

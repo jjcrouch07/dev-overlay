@@ -95,7 +95,6 @@ describe("where each merge on the route lives", () => {
       localTips: [{ name: "main", tipHash: "M" }, { name: "A", tipHash: "a1" }, { name: "B", tipHash: "mAB" }],
       remoteTips: [{ name: "main", tipHash: "M" }],
       trunkName: "main",
-      view: "compare",
     });
     expect(laneNamed(g, "A").route!.steps[0]).toMatchObject({ hash: "mAB", onMachine: true, onGithub: true });
   });
@@ -106,7 +105,6 @@ describe("where each merge on the route lives", () => {
       localTips: [{ name: "main", tipHash: "M" }, { name: "A", tipHash: "a1" }, { name: "B", tipHash: "mAB" }],
       remoteTips: [{ name: "main", tipHash: "c2" }],
       trunkName: "main",
-      view: "compare",
     });
     expect(laneNamed(g, "A").route!.steps[0]).toMatchObject({ onMachine: true, onGithub: false });
   });
@@ -117,7 +115,6 @@ describe("where each merge on the route lives", () => {
       localTips: [{ name: "main", tipHash: "c2" }],
       remoteTips: [{ name: "main", tipHash: "M" }, { name: "A", tipHash: "a1" }, { name: "B", tipHash: "mAB" }],
       trunkName: "main",
-      view: "compare",
     });
     expect(laneNamed(g, "A").route!.steps[0]).toMatchObject({ onMachine: false, onGithub: true });
   });
@@ -153,7 +150,7 @@ describe("which main the entry commit is in", () => {
   const laneNamed = (g: ReturnType<typeof buildGraphForView>, name: string) => g.lanes.find((l) => l.branchName === name)!;
 
   it("says the merge is only on GitHub's main when your main hasn't got it", () => {
-    const g = buildGraphForView({ ...base, view: "compare" });
+    const g = buildGraphForView(base);
     expect(laneNamed(g, "B").route!.entry).toMatchObject({ onYourMain: false, onGithubMain: true });
   });
 
@@ -161,19 +158,7 @@ describe("which main the entry commit is in", () => {
     const g = buildGraphForView({
       ...base,
       localTips: [{ name: "main", tipHash: "M" }, { name: "B", tipHash: "mAB" }],
-      view: "compare",
     });
     expect(laneNamed(g, "B").route!.entry).toMatchObject({ onYourMain: true, onGithubMain: true });
-  });
-
-  it("does not treat the branch as merged in the My machine view when only GitHub's main has it", () => {
-    const g = buildGraphForView({ ...base, view: "mine" });
-    expect(laneNamed(g, "B").merged).toBe(false);
-  });
-
-  it("names which main each view is talking about", () => {
-    expect(buildGraphForView({ ...base, view: "mine" }).trunkLabel).toBe("your main");
-    expect(buildGraphForView({ ...base, view: "gh" }).trunkLabel).toBe("GitHub's main");
-    expect(buildGraphForView({ ...base, view: "compare" }).trunkLabel).toBe("main (yours or GitHub's)");
   });
 });

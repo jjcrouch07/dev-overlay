@@ -15,7 +15,7 @@ import {
   getGithubRemote,
   getHeadCommit,
 } from "../scanner/git-log";
-import { buildGraphForView, hasRemoteTrunk, type GraphView } from "../graph/graph-view";
+import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
 import { buildFileTree } from "../scanner/file-tree";
 import { readFileForViewer } from "../scanner/file-content";
 import { listWorktrees } from "../scanner/repo-scanner";
@@ -52,8 +52,7 @@ export class RepoDetailView extends ItemView {
   private isFetchingGithub = false;
   private isFetchingOrigin = false;
   private isClosed = false;
-  private graphView: GraphView = "mine";
-  // Set when a view switch is clicked while a refresh is already running, so the click is
+  // Set when a refresh is requested (forced) while one is already running, so the request is
   // honoured once that refresh finishes instead of being dropped by the overlap guard.
   private refreshAgain = false;
   private lastOriginFetchAt = 0;
@@ -184,27 +183,16 @@ export class RepoDetailView extends ItemView {
       }
 
       const trunkName = pickTrunkBranch(branchTips);
-      // Which copy of the history to draw. The switch only exists when GitHub has a copy of the
-      // trunk; without one, "GitHub" and "Compare" would just be "My machine" under another name.
       const remoteTips = await getRemoteBranchTips(this.repoPath);
-      const canSwitchGraphView = hasRemoteTrunk(remoteTips, trunkName);
-      const graphView: GraphView = canSwitchGraphView ? this.graphView : "mine";
-      const [localReach, remoteReach] =
-        graphView === "compare"
-          ? await Promise.all([
-              getReachableHashes(this.repoPath, branchTips.map((t) => t.tipHash)),
-              getReachableHashes(this.repoPath, remoteTips.map((t) => t.tipHash)),
-            ])
-          : [undefined, undefined];
-      const graph = buildGraphForView({
-        commits,
-        localTips: branchTips,
-        remoteTips,
-        trunkName,
-        view: graphView,
-        localReach,
-        remoteReach,
-      });
+      // With a GitHub copy of the trunk both sides are drawn together, so each commit knows which
+      // sides it is on; without one there is nothing to compare with.
+      const [localReach, remoteReach] = hasRemoteTrunk(remoteTips, trunkName)
+        ? await Promise.all([
+            getReachableHashes(this.repoPath, branchTips.map((t) => t.tipHash)),
+            getReachableHashes(this.repoPath, remoteTips.map((t) => t.tipHash)),
+          ])
+        : [undefined, undefined];
+      const graph = buildGraphForView({ commits, localTips: branchTips, remoteTips, trunkName, localReach, remoteReach });
       const trunkTip = branchTips.find((b) => b.name === trunkName);
       // Resolved unconditionally (not gated on the checked-out branch's
       // upstream status): getOriginTipHash already returns null when there
@@ -220,8 +208,6 @@ export class RepoDetailView extends ItemView {
         repoName: this.repoName,
         repoPath: this.repoPath,
         graph,
-        graphView,
-        canSwitchGraphView,
         originHash,
         ahead,
         branchSync,
@@ -328,10 +314,6 @@ export class RepoDetailView extends ItemView {
         this.selectedWorktreePath = path;
         this.pendingScrollToHash = this.lastLocalData?.worktrees?.find((wt) => wt.path === path)?.lastCommitHash;
         void this.refresh();
-      },
-      onSelectGraphView: (view: GraphView) => {
-        this.graphView = view;
-        void this.refresh(true);
       },
     };
   }
