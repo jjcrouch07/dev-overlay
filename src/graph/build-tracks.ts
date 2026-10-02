@@ -33,12 +33,40 @@ export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTr
   const laneMeta = new Map(graph.lanes.map((lane) => [lane.index, lane]));
   const slotOf = (name: string): number => laneByName.get(name)?.colorSlot ?? 0;
 
+  // Rule 3: a local-only name L whose tip equals the tip of a different-named GitHub branch G,
+  // where G's own local copy is absent or elsewhere, is G's bottom strand. They share one track.
+  // The track is the lane that owns the commits (either lane may, depending on walk order).
+  const pairByLane = new Map<number, { github: string; machine: string }>();
+  const laneRemap = new Map<number, number>(); // the lane an alias pair gave up -> the lane that carries it
+  const consumed = new Set<number>();
+  const taken = new Set<string>();
+  for (const local of [...localTips].sort((a, b) => a.name.localeCompare(b.name))) {
+    if (remoteByName.has(local.name)) continue;
+    const twin = remoteTips
+      .filter((remote) => remote.tipHash === local.tipHash && remote.name !== local.name && !taken.has(remote.name))
+      .filter((remote) => localByName.get(remote.name)?.tipHash !== remote.tipHash)
+      .sort((a, b) => a.name.localeCompare(b.name))[0];
+    const localLane = laneByName.get(local.name);
+    const githubLane = twin ? laneByName.get(twin.name) : undefined;
+    if (!twin || !localLane || !githubLane) continue;
+    taken.add(twin.name);
+    const githubOwns = (ownByLane.get(githubLane.index)?.length ?? 0) > 0;
+    const localOwns = (ownByLane.get(localLane.index)?.length ?? 0) > 0;
+    const primary = githubOwns || !localOwns ? githubLane : localLane;
+    const other = primary === githubLane ? localLane : githubLane;
+    consumed.add(other.index);
+    laneRemap.set(other.index, primary.index);
+    pairByLane.set(primary.index, { github: twin.name, machine: local.name });
+  }
+
   const tracks: Track[] = [];
   for (const lane of graph.lanes) {
+    if (consumed.has(lane.index)) continue;
     const own = ownByLane.get(lane.index) ?? [];
     const stub = own.length === 0;
-    const githubTip = remoteByName.get(lane.branchName);
-    const machineTip = localByName.get(lane.branchName);
+    const pair = pairByLane.get(lane.index);
+    const githubTip = remoteByName.get(pair?.github ?? lane.branchName);
+    const machineTip = localByName.get(pair?.machine ?? lane.branchName);
     const strand = (side: TrackStrand["side"], tip: BranchTip): TrackStrand => ({
       side,
       name: tip.name,
@@ -63,6 +91,7 @@ export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTr
             : undefined;
       if (carrier) carrier.runsOnTo = mergeHash;
     }
+    const staleCopy = pair ? localByName.get(pair.github) : undefined;
     tracks.push({
       laneIndex: lane.index,
       strands,
@@ -70,10 +99,13 @@ export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTr
       stub,
       forkHash: lane.index === 0 ? null : stub ? strands[0].tipHash : lane.branchPointHash,
       mergeHash,
+      ...(pair && staleCopy && githubTip && staleCopy.tipHash !== githubTip.tipHash
+        ? { staleLocal: { name: staleCopy.name, tipHash: staleCopy.tipHash } }
+        : {}),
     });
   }
 
-  const rowOrder = orderRows(tracks, laneMeta, commitByHash, new Map());
+  const rowOrder = orderRows(tracks, laneMeta, commitByHash, laneRemap);
 
   const newest = (include: (c: GraphCommit) => boolean): string | undefined =>
     graph.commits
@@ -158,4 +190,57 @@ function orderRows(
   };
   if (trackByLane.has(0)) visit(0);
   return rowOrder;
+}
+
+export interface TrackName {
+  name: string;
+  colorSlot: number;
+  /** Set when the name exists on one side only (and GitHub has a copy of the trunk to compare with). */
+  note?: "name only on your machine" | "name only on GitHub";
+}
+
+/**
+ * The names a track speaks for, in strand order, for the rail. A name on both sides (including a
+ * stale copy of a GitHub name on your machine) has no note.
+ */
+export function trackNames(track: Track, hasGithub: boolean): TrackName[] {
+  const order: string[] = [];
+  const info = new Map<string, { colorSlot: number; github: boolean; machine: boolean }>();
+  const add = (name: string, colorSlot: number, side: TrackStrand["side"]): void => {
+    let entry = info.get(name);
+    if (!entry) {
+      entry = { colorSlot, github: false, machine: false };
+      info.set(name, entry);
+      order.push(name);
+    }
+    entry[side] = true;
+  };
+  for (const s of track.strands) add(s.name, s.colorSlot, s.side);
+  if (track.staleLocal) {
+    const stale = track.staleLocal;
+    add(stale.name, track.strands.find((s) => s.name === stale.name)?.colorSlot ?? 0, "machine");
+  }
+  return order.map((name) => {
+    const e = info.get(name)!;
+    const note: TrackName["note"] =
+      !hasGithub || (e.github && e.machine) ? undefined : e.machine ? "name only on your machine" : "name only on GitHub";
+    return { name, colorSlot: e.colorSlot, ...(note ? { note } : {}) };
+  });
+}
+
+/**
+ * A model for a graph that was built without tip lists (a hand-made graph in a test, say): every
+ * lane is on your machine unless it says it is on GitHub, ending at its newest commit.
+ */
+export function tracksFromGraph(graph: CommitGraph): TrackModel {
+  const localTips: BranchTip[] = [];
+  const remoteTips: BranchTip[] = [];
+  for (const lane of graph.lanes) {
+    const own = graph.commits.filter((c) => c.lane === lane.index);
+    const tipHash = own.length > 0 ? own[own.length - 1].hash : lane.branchPointHash;
+    if (!tipHash) continue;
+    if (lane.onGithub) remoteTips.push({ name: lane.branchName, tipHash });
+    if (lane.onMachine ?? !lane.onGithub) localTips.push({ name: lane.branchName, tipHash });
+  }
+  return buildTracks({ graph, localTips, remoteTips, trunkName: graph.lanes[0]?.branchName ?? "main" });
 }
