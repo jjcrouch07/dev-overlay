@@ -67,7 +67,26 @@ describe("buildScene strands", () => {
       ["github", 111],
       ["machine", 119],
     ]);
-    expect(f.strands[0]).toMatchObject({ x0: 110, x1: 115 }); // c2 is day 1, f1 is day 1.5
+    // c2 (the fork) is at x 110 and f1 at 115. The fork connector's 12px corner lands at 122, where the
+    // line begins; this branch is shorter than its own corner, so the line is just that point.
+    expect(f.strands[0]).toMatchObject({ x0: 122, x1: 122 });
+  });
+
+  it("starts a branch's line where the fork connector's corner lands, and makes both strands come out of that one point", () => {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-05T00:00:00Z"),
+      commit("c3", ["c2"], "2026-01-06T00:00:00Z"),
+    ];
+    const tips = [...both("main", "c3"), ...both("f", "f1")];
+    const { scene } = sceneFor(modelFor(commits, tips, tips));
+    const [github, machine] = scene.rows[1].strands;
+    // fork c2 at x 110, corner ends at 122; f1 at x 140
+    expect([github.x0, github.x1]).toEqual([122, 140]);
+    expect(github.d).toBe("M 122 111 L 140 111");
+    // the dashed strand starts at the GitHub strand's height and opens away from it over 9px
+    expect(machine.d).toBe("M 122 111 C 126.5 111 126.5 119 131 119 L 140 119");
   });
 
   it("starts the trunk at its first commit and ends each side at that side's tip", () => {
@@ -88,7 +107,8 @@ describe("buildScene strands", () => {
     expect(jv.strands).toHaveLength(1);
     expect(jv.strands[0].x1 - jv.strands[0].x0).toBe(14);
     const start = Math.min(...graph.commits.map((c) => Date.parse(c.authorDate)));
-    expect(jv.strands[0].x0).toBeCloseTo(100 + ((Date.parse("2026-08-21T12:00:00Z") - start) / DAY) * 10);
+    // the stub starts after the connector's 12px corner, so all 14px of it show
+    expect(jv.strands[0].x0).toBeCloseTo(100 + ((Date.parse("2026-08-21T12:00:00Z") - start) / DAY) * 10 + 12);
   });
 
   it("pinches where a branch forks off and both strands exist, clipping the solid strand around the centre", () => {
@@ -151,7 +171,8 @@ describe("buildScene connectors", () => {
   it("runs along the child and rises at the exact x of the merge commit", () => {
     const { scene } = sceneFor(mergedFixture());
     const merge = scene.connectors.find((c) => c.kind === "merge")!;
-    expect(merge.d).toBe("M 115 111 H 118 Q 130 111 130 99 V 65");
+    // the branch's line ends at 122 (where its fork corner lands); the corner at the merge shrinks to the 8px of room
+    expect(merge.d).toBe("M 122 111 H 122 Q 130 111 130 103 V 65");
   });
 
   it("a stub gets a fork connector and no merge connector", () => {
