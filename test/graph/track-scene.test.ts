@@ -1,0 +1,285 @@
+import { describe, it, expect } from "vitest";
+import { buildScene, naturalRowsHeight, describeTrackAt, ROW_PX, ROW_TWO_NAMES_PX } from "../../src/graph/track-scene";
+import { tracksFromGraph } from "../../src/graph/build-tracks";
+import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import type { CommitGraph } from "../../src/types";
+
+const DAY = 86_400_000;
+
+// x = 100 + days since the first commit * pxPerDay, so a commit's x is easy to read in a test.
+function sceneFor(
+  fixture: ReturnType<typeof modelFor>,
+  opts: { pxPerDay?: number; right?: number; rowScale?: number } = {}
+) {
+  const { graph, model } = fixture;
+  const start = Math.min(...graph.commits.map((c) => Date.parse(c.authorDate)));
+  const pxPerDay = opts.pxPerDay ?? 10;
+  const xOfMs = (ms: number) => 100 + ((ms - start) / DAY) * pxPerDay;
+  const scene = buildScene({ graph, model, xOfMs, pxPerDay, top: 40, left: 0, right: opts.right ?? 100000, rowScale: opts.rowScale });
+  return { graph, model, scene, xOfMs };
+}
+
+// main c1 c2 c3 m4; branch f from c2 merged by m4. Both sides everywhere. Days 0,1,2,3 and f1 at 1.5.
+const both = (name: string, tip: string) => [{ name, tipHash: tip }];
+const mergedFixture = () => {
+  const commits = [
+    commit("c1", [], "2026-01-01T00:00:00Z"),
+    commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+    commit("f1", ["c2"], "2026-01-02T12:00:00Z"),
+    commit("c3", ["c2"], "2026-01-03T00:00:00Z"),
+    commit("m4", ["c3", "f1"], "2026-01-04T00:00:00Z"),
+  ];
+  const tips = [...both("main", "m4"), ...both("f", "f1")];
+  return modelFor(commits, tips, tips);
+};
+
+describe("buildScene rows", () => {
+  it("stacks rows from the top margin in model order: trunk first, 50px each", () => {
+    const { scene } = sceneFor(mergedFixture());
+    expect(scene.rows).toHaveLength(2);
+    expect(scene.rows[0]).toMatchObject({ top: 40, height: ROW_PX, y: 65 });
+    expect(scene.rows[1]).toMatchObject({ top: 90, height: ROW_PX, y: 115 });
+    expect(scene.bottom).toBe(140);
+  });
+
+  it("gives a track that carries two names a taller row", () => {
+    const f = talonShaped();
+    const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
+    const pair = scene.rows.find((r) => r.names.length === 2)!;
+    expect(pair.height).toBe(ROW_TWO_NAMES_PX);
+  });
+
+  it("scales row heights when asked to squeeze", () => {
+    const { scene } = sceneFor(mergedFixture(), { rowScale: 0.8 });
+    expect(scene.rows[0].height).toBeCloseTo(40);
+  });
+
+  it("naturalRowsHeight sums the unscaled heights", () => {
+    expect(naturalRowsHeight(mergedFixture().model)).toBe(100);
+  });
+});
+
+describe("buildScene strands", () => {
+  it("puts the GitHub strand above the row centre and the machine strand below, and starts a branch at its fork", () => {
+    const { scene } = sceneFor(mergedFixture());
+    const f = scene.rows[1];
+    expect(f.strands.map((s) => [s.side, s.y])).toEqual([
+      ["github", 111],
+      ["machine", 119],
+    ]);
+    expect(f.strands[0]).toMatchObject({ x0: 110, x1: 115 }); // c2 is day 1, f1 is day 1.5
+  });
+
+  it("starts the trunk at its first commit and ends each side at that side's tip", () => {
+    const f = talonShaped();
+    const { scene, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips), { pxPerDay: 1 });
+    const trunk = scene.rows[0];
+    const start = Date.parse(graph.commits.find((c) => c.hash === "m1")!.authorDate);
+    const xOf = (h: string) => 100 + ((Date.parse(graph.commits.find((c) => c.hash === h)!.authorDate) - start) / DAY) * 1;
+    expect(trunk.strands.find((s) => s.side === "github")).toMatchObject({ x0: xOf("m1"), x1: xOf("top") });
+    expect(trunk.strands.find((s) => s.side === "machine")).toMatchObject({ x0: xOf("m1"), x1: xOf("m2") });
+  });
+
+  it("draws a stub 14px long at the commit it points to", () => {
+    const f = talonShaped();
+    const { scene, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
+    const jv = scene.rows.find((r) => r.names[0].name === "feature/jv-roster-promotion")!;
+    expect(jv.stub).toBe(true);
+    expect(jv.strands).toHaveLength(1);
+    expect(jv.strands[0].x1 - jv.strands[0].x0).toBe(14);
+    const start = Math.min(...graph.commits.map((c) => Date.parse(c.authorDate)));
+    expect(jv.strands[0].x0).toBeCloseTo(100 + ((Date.parse("2026-08-21T12:00:00Z") - start) / DAY) * 10);
+  });
+
+  it("pinches where a branch forks off and both strands exist, clipping the solid strand around the centre", () => {
+    const { scene } = sceneFor(mergedFixture());
+    const trunk = scene.rows[0];
+    expect(trunk.zones).toHaveLength(1);
+    expect(trunk.zones[0].centers).toEqual([110]);
+    const github = trunk.strands[0];
+    expect(github.solidRanges).toEqual([
+      [100, 107],
+      [113, 130],
+    ]);
+    expect(trunk.strands[1].d).toContain("C"); // the dashed strand tapers through the pinch
+    expect(scene.rows[1].zones).toEqual([]);
+    expect(scene.rows[1].strands[0].d).not.toContain("C");
+  });
+
+  it("does not pinch where only one strand exists at the attach point", () => {
+    const f = talonShaped();
+    const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
+    // main's machine strand stops at m2; every branch attaches after that
+    expect(scene.rows[0].zones).toEqual([]);
+  });
+
+  it("drops a strand whose tip is not in the log instead of throwing", () => {
+    const fixture = mergedFixture();
+    fixture.model.tracks[1].strands[0].tipHash = "not-in-the-log";
+    const { scene } = sceneFor(fixture);
+    expect(scene.rows[1].strands.map((s) => s.side)).toEqual(["machine"]);
+  });
+
+  it("never lets a strand run backwards when its tip is dated before its fork", () => {
+    const commits = [
+      commit("c1", [], "2026-01-05T00:00:00Z"),
+      commit("f1", ["c1"], "2026-01-01T00:00:00Z"), // dated before its parent (clock skew)
+    ];
+    const tips = [...both("main", "c1"), ...both("f", "f1")];
+    const { scene } = sceneFor(modelFor(commits, tips, tips));
+    for (const s of scene.rows[1].strands) expect(s.x1).toBeGreaterThanOrEqual(s.x0);
+    expect(JSON.stringify(scene)).not.toContain("NaN");
+  });
+
+  it("marks your stale copy of a GitHub name with a short dashed stub on the pair's track", () => {
+    const f = talonShaped();
+    const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
+    const pair = scene.rows.find((r) => r.names.length === 2)!;
+    expect(pair.staleStub).toMatchObject({ name: "feature/physical-expiry-tracking", hash: "m3" });
+    expect(pair.staleStub!.x1 - pair.staleStub!.x0).toBe(14);
+    expect(scene.connectors.some((c) => c.kind === "stale")).toBe(true);
+  });
+});
+
+describe("buildScene connectors", () => {
+  it("drops from the parent at the exact x of the fork commit into the child row", () => {
+    const { scene } = sceneFor(mergedFixture());
+    const fork = scene.connectors.find((c) => c.kind === "fork")!;
+    expect(fork.d).toBe("M 110 65 V 99 Q 110 111 122 111");
+  });
+
+  it("runs along the child and rises at the exact x of the merge commit", () => {
+    const { scene } = sceneFor(mergedFixture());
+    const merge = scene.connectors.find((c) => c.kind === "merge")!;
+    expect(merge.d).toBe("M 115 111 H 118 Q 130 111 130 99 V 65");
+  });
+
+  it("a stub gets a fork connector and no merge connector", () => {
+    const f = talonShaped();
+    const fixture = modelFor(f.commits, f.localTips, f.remoteTips);
+    const { scene } = sceneFor(fixture);
+    const jvLane = trackNamed(fixture.model, "feature/jv-roster-promotion")!.laneIndex;
+    expect(scene.connectors.filter((c) => c.laneIndex === jvLane).map((c) => c.kind)).toEqual(["fork"]);
+  });
+});
+
+describe("buildScene ticks", () => {
+  it("draws no ticks below 30 px/day", () => {
+    const { scene } = sceneFor(mergedFixture(), { pxPerDay: 10 });
+    expect(scene.ticks).toEqual([]);
+    expect(scene.tickOpacity).toBe(0);
+  });
+
+  it("draws a tick per commit at full strength from 60 px/day, up and down for a commit on both sides", () => {
+    const { scene } = sceneFor(mergedFixture(), { pxPerDay: 60 });
+    expect(scene.tickOpacity).toBe(1);
+    expect(scene.ticks).toHaveLength(5);
+    expect(scene.ticks.every((t) => t.up && t.down)).toBe(true);
+  });
+
+  it("makes the commits a branch attaches to thicker (attach)", () => {
+    const { scene } = sceneFor(mergedFixture(), { pxPerDay: 60 });
+    expect(scene.ticks.filter((t) => t.attach).map((t) => t.hash).sort()).toEqual(["c2", "m4"]);
+  });
+
+  it("reaches up only for a commit only GitHub has, down only for one only you have", () => {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("l1", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("g1", ["c1"], "2026-01-03T00:00:00Z"),
+    ];
+    const { scene } = sceneFor(
+      modelFor(commits, [{ name: "main", tipHash: "c1" }, { name: "wip", tipHash: "l1" }], [{ name: "main", tipHash: "g1" }]),
+      { pxPerDay: 60 }
+    );
+    const tick = (h: string) => scene.ticks.find((t) => t.hash === h)!;
+    expect([tick("g1").up, tick("g1").down]).toEqual([true, false]);
+    expect([tick("l1").up, tick("l1").down]).toEqual([false, true]);
+    expect([tick("c1").up, tick("c1").down]).toEqual([true, true]);
+  });
+
+  it("only draws ticks near the visible window", () => {
+    const { scene } = sceneFor(mergedFixture(), { pxPerDay: 60, right: 170 });
+    // c1, c2, f1 are at x = 100, 160, 190; c3 and m4 at 220, 280: beyond right + 30 = 200
+    expect(scene.ticks.map((t) => t.hash).sort()).toEqual(["c1", "c2", "f1"]);
+  });
+
+  it("draws no up ticks at all without a GitHub copy of the trunk", () => {
+    const commits = [commit("c1", [], "2026-01-01T00:00:00Z"), commit("c2", ["c1"], "2026-01-02T00:00:00Z")];
+    const { scene } = sceneFor(modelFor(commits, [{ name: "main", tipHash: "c2" }], []), { pxPerDay: 60 });
+    expect(scene.ticks.every((t) => !t.up && t.down)).toBe(true);
+  });
+});
+
+describe("buildScene newest line", () => {
+  it("sits at your newest commit and says how many commits GitHub has past it", () => {
+    const f = talonShaped();
+    const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
+    expect(scene.newestLine!.label).toMatch(/^your newest commit · /);
+    expect(scene.newestLine!.hover).toContain("2 newer commits"); // j and top
+  });
+
+  it("says you are level when GitHub has nothing newer", () => {
+    const { scene } = sceneFor(mergedFixture());
+    expect(scene.newestLine!.hover).toContain("level with GitHub");
+  });
+
+  it("is absent without a GitHub copy of the trunk", () => {
+    const commits = [commit("c1", [], "2026-01-01T00:00:00Z")];
+    const { scene } = sceneFor(modelFor(commits, [{ name: "main", tipHash: "c1" }], []));
+    expect(scene.newestLine).toBeUndefined();
+  });
+});
+
+describe("review focus", () => {
+  it("draws a single commit with no NaN anywhere (zero time span)", () => {
+    const commits = [commit("c1", [], "2026-01-01T00:00:00Z")];
+    const { scene } = sceneFor(modelFor(commits, [{ name: "main", tipHash: "c1" }], [{ name: "main", tipHash: "c1" }]), {
+      pxPerDay: 60,
+    });
+    expect(scene.rows).toHaveLength(1);
+    expect(scene.ticks).toHaveLength(1);
+    expect(JSON.stringify(scene)).not.toContain("NaN");
+  });
+
+  it("holds no ticks for tens of thousands of commits when zoomed out", () => {
+    const n = 20000;
+    const graph: CommitGraph = {
+      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+      commits: Array.from({ length: n }, (_, i) => ({
+        hash: `h${i}`,
+        message: "m",
+        authorDate: new Date(Date.UTC(2020, 0, 1) + i * 3_600_000).toISOString(),
+        lane: 0,
+        x: i,
+        isMerge: false,
+      })),
+    };
+    const model = tracksFromGraph(graph);
+    const scene = buildScene({ graph, model, xOfMs: (ms) => ms / DAY, pxPerDay: 1, top: 0, left: 0, right: 1000 });
+    expect(scene.ticks).toEqual([]);
+    expect(scene.rows[0].strands).toHaveLength(1);
+  });
+
+  it("draws a merge dated before the branch's last commit without running backwards", () => {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-05T00:00:00Z"),
+      commit("m3", ["c2", "f1"], "2026-01-03T00:00:00Z"), // dated before f1
+    ];
+    const tips = [...both("main", "m3"), ...both("f", "f1")];
+    const { scene } = sceneFor(modelFor(commits, tips, tips));
+    expect(JSON.stringify(scene.connectors)).not.toContain("NaN");
+  });
+});
+
+describe("describeTrackAt", () => {
+  it("says which sides have the branch at a point", () => {
+    const { scene } = sceneFor(mergedFixture());
+    const trunk = scene.rows[0];
+    expect(describeTrackAt(trunk, 120, true)).toBe("on GitHub and your machine");
+    expect(describeTrackAt(trunk, 5000, true)).toBe("this branch has no line here");
+    expect(describeTrackAt(trunk, 120, false)).toBe("on your machine");
+  });
+});
