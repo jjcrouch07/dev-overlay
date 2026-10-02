@@ -85,6 +85,25 @@ describe("rail row status for work that is not on GitHub", () => {
   });
 });
 
+describe("which main 'not merged' means, in each view", () => {
+  const withLabel = (trunkLabel: string) => render(undefined, { ...graph, trunkLabel });
+  const pill = (c: HTMLElement) => rowFor(c, "open-work").querySelector(".cd-rail-flag-unmerged")?.textContent;
+
+  it("says YOUR main in the My machine view", () => {
+    expect(pill(withLabel("your main"))).toBe("NOT MERGED INTO YOUR MAIN");
+  });
+  it("says GITHUB'S main in the GitHub view", () => {
+    expect(pill(withLabel("GitHub's main"))).toBe("NOT MERGED INTO GITHUB'S MAIN");
+  });
+  it("says plain MAIN in Compare, where it means neither main has it", () => {
+    expect(pill(withLabel("main (yours or GitHub's)"))).toBe("NOT MERGED INTO MAIN");
+  });
+  it("names the main in the banner too", () => {
+    const line = withLabel("your main").querySelector(".cd-attention-unmerged") as HTMLElement;
+    expect(line.textContent).toContain("Not merged into your main");
+  });
+});
+
 describe("attention banner above the graph", () => {
   const banner = (c: HTMLElement) => c.querySelector(".cd-attention-bar") as HTMLElement | null;
 

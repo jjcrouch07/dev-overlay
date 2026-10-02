@@ -1,4 +1,4 @@
-import type { CommitInfo, BranchTip, CommitGraph, GraphLane, GraphCommit } from "../types";
+import type { CommitInfo, BranchTip, CommitGraph, GraphLane, GraphCommit, MergeRoute, RouteCommit } from "../types";
 
 /**
  * Old lane index -> new lane index. Rows alternate above/below the trunk (odd = above, even =
@@ -93,6 +93,45 @@ export function buildCommitGraph(
 
   const tipHashesOf = (tip: BranchTip) => [tip.tipHash, ...(tip.extraTipHashes ?? [])];
 
+  const routeCommit = (hash: string): RouteCommit => {
+    const commit = byHash.get(hash);
+    return {
+      hash,
+      message: commit?.message ?? "",
+      ...(commit?.authorName ? { authorName: commit.authorName } : {}),
+      authorDate: commit?.authorDate ?? "",
+    };
+  };
+
+  // The actual chain of containment from a branch tip up to the trunk commit it first entered at:
+  // the shortest path through the commit graph, listing the merge commits along it (tip side
+  // first). Every commit on it really does contain the one before, so the chain is true even where
+  // other routes exist.
+  function routeIntoTrunk(tip: string, entry: string): MergeRoute {
+    const steps: string[] = [];
+    if (tip !== entry) {
+      const next = new Map<string, string>(); // commit -> the commit above it on the path
+      const seen = new Set([entry]);
+      const queue = [entry];
+      while (queue.length > 0) {
+        const hash = queue.shift()!;
+        if (hash === tip) break;
+        for (const parent of byHash.get(hash)?.parents ?? []) {
+          if (seen.has(parent)) continue;
+          seen.add(parent);
+          next.set(parent, hash);
+          queue.push(parent);
+        }
+      }
+      let cursor = next.get(tip);
+      while (cursor !== undefined && cursor !== entry) {
+        if ((byHash.get(cursor)?.parents.length ?? 0) > 1) steps.push(cursor);
+        cursor = next.get(cursor);
+      }
+    }
+    return { entry: routeCommit(entry), steps: steps.map(routeCommit) };
+  }
+
   const trunkTip = branchTips.find((b) => b.name === trunkName);
   if (!trunkTip) {
     throw new Error(`trunk branch "${trunkName}" not found among branch tips`);
@@ -146,23 +185,20 @@ export function buildCommitGraph(
     laneCommits.set(laneIndex, spine);
 
     const branchTipHashes = tipHashesOf(branch);
-    // Where each copy of the branch (its local tip and its GitHub tip, when they differ) joined the
-    // trunk: the trunk commit that has it as a direct parent, or else the oldest trunk commit that
-    // reaches it through another branch. A tip that IS a trunk commit is the trunk itself, not a
-    // merge.
-    const mergeOfTip = (tip: string): string | undefined => {
-      const direct = trunkSpine.find((hash) => byHash.get(hash)?.parents.includes(tip));
-      if (direct) return direct;
-      const containing = trunkContaining.get(tip);
-      return containing !== undefined && containing !== tip ? containing : undefined;
-    };
-    // The branch has merged only when ALL its copies have, and it merged where its newest work did:
-    // a local copy merged weeks ago doesn't make a GitHub copy that kept going "merged there".
-    const tipMerges = branchTipHashes.map(mergeOfTip);
-    const mergeCommit = tipMerges.every((m) => m !== undefined)
-      ? (tipMerges as string[]).reduce((latest, m) =>
-          (byHash.get(m)?.authorDate ?? "") > (byHash.get(latest)?.authorDate ?? "") ? m : latest
+    // A branch is merged when its newest work is reachable from the trunk, whichever way it got
+    // there. trunkContaining already holds, for every commit reachable from the trunk, the OLDEST
+    // trunk-line commit that reaches it (a tip that is itself on the trunk's line maps to itself).
+    // A branch with two copies (local and GitHub, when they differ) is merged only when BOTH are,
+    // and "where" is where its newest copy got in: a copy merged weeks ago doesn't make a GitHub
+    // copy that kept going "merged there".
+    const entries = branchTipHashes.map((tip) => trunkContaining.get(tip));
+    const mergeCommit = entries.every((entry) => entry !== undefined)
+      ? (entries as string[]).reduce((latest, entry) =>
+          (byHash.get(entry)?.authorDate ?? "") > (byHash.get(latest)?.authorDate ?? "") ? entry : latest
         )
+      : undefined;
+    const route = mergeCommit
+      ? routeIntoTrunk(branchTipHashes[entries.indexOf(mergeCommit)], mergeCommit)
       : undefined;
     landedAt.set(laneIndex, mergeCommit ?? null);
     tippedAt.set(
@@ -178,6 +214,7 @@ export function buildCommitGraph(
       merged: Boolean(mergeCommit),
       branchPointHash,
       mergeCommitHash: mergeCommit ?? null,
+      ...(route ? { route } : {}),
     });
   });
 

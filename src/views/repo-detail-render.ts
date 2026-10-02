@@ -16,7 +16,7 @@ import type { BranchSync } from "../scanner/git-log";
 import type { GraphView } from "../graph/graph-view";
 import { renderGraphFilter } from "./graph-filter";
 import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../format";
-import type { CommitGraph, CommitSide, FileTreeNode, GraphCommit, GraphLane, WorktreeInfo } from "../types";
+import type { CommitGraph, CommitSide, FileTreeNode, GraphCommit, GraphLane, MergeRoute, RouteCommit, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 
 type CiStatus = GithubStatusMap[string]["ciStatus"];
@@ -139,6 +139,38 @@ function syncZoneLabel(zone: SyncZone): string {
 // gets a quiet chip and no shaded band.
 function isFullyOnGithub(zone: SyncZone): boolean {
   return zone.state === "noUpstream" && zone.notOnGithub === 0;
+}
+
+// A commit on the way into main, exactly as git records it: its message, who made it and when.
+function routeCommitText(commit: RouteCommit): string {
+  const when = formatCommitDate(commit.authorDate);
+  return `"${commit.message}" (${commit.authorName ? `${commit.authorName}, ${when}` : when})`;
+}
+
+/**
+ * How a branch got into main, in plain words: the commit on main's own line it first entered at
+ * (with its author and date and which main has it), and every merge it passed through to get there.
+ * All of it comes straight from the commit history.
+ */
+function describeMergeRoute(branchName: string, mainLabel: string, route: MergeRoute): string {
+  const entry = route.entry;
+  const where =
+    entry.onYourMain && entry.onGithubMain
+      ? ", which is on your machine and on GitHub"
+      : entry.onGithubMain
+        ? ", which is only on GitHub (you haven't pulled it)"
+        : entry.onYourMain
+          ? ", which is only on your machine (not pushed)"
+          : "";
+  const via = route.steps.length > 0 ? ` Route: ${route.steps.map(routeCommitText).join(" → ")} → entered.` : "";
+  return `${branchName} is in ${mainLabel}. It entered at ${routeCommitText(entry)}${where}.${via}`;
+}
+
+// Which main "not merged" means depends on the view: your main, GitHub's, or (in Compare) neither.
+function unmergedPillText(trunkLabel: string | undefined): string {
+  if (trunkLabel === "your main") return "NOT MERGED INTO YOUR MAIN";
+  if (trunkLabel === "GitHub's main") return "NOT MERGED INTO GITHUB'S MAIN";
+  return "NOT MERGED INTO MAIN";
 }
 
 // The one word at the right of a rail row: is this branch in sync with GitHub?
@@ -418,7 +450,7 @@ export function renderRepoDetail(
       );
     }
     if (unmergedLanes.length > 0) {
-      addLine("cd-attention-unmerged", "Not merged into main", unmergedLanes.map((l) => l.branchName));
+      addLine("cd-attention-unmerged", `Not merged into ${data.graph.trunkLabel ?? "main"}`, unmergedLanes.map((l) => l.branchName));
     }
     graphContainer.appendChild(bar);
   }
@@ -570,7 +602,7 @@ export function renderRepoDetail(
     0,
     ...data.graph.lanes.flatMap((l) => {
       const a = attention.get(l.index);
-      return [a?.unmerged ? "NOT MERGED INTO MAIN".length : 0, a?.unpublished?.text.length ?? 0];
+      return [a?.unmerged ? unmergedPillText(data.graph.trunkLabel).length : 0, a?.unpublished?.text.length ?? 0];
     })
   );
   const railWidth =
@@ -1664,9 +1696,10 @@ export function renderRepoDetail(
       const date = formatCommitDate(commit.authorDate);
       group.forEach((lane, i) => {
         mergeDateByLane.set(lane.index, date);
-        const text =
-          `${lane.branchName} merged into main here · ${date}` +
-          (commit.side === "github" ? " · only on GitHub, pull to get it" : "");
+        const mainLabel = data.graph.trunkLabel ?? "main";
+        const text = lane.route
+          ? describeMergeRoute(lane.branchName, mainLabel, lane.route)
+          : `${lane.branchName} is in ${mainLabel}. It entered at ${date}.`;
         if (!point) {
           // Scrolled out of view (or filtered out): remember which edge it lies past.
           const laid = layoutCommitsByHash.get(hash);
@@ -1735,10 +1768,10 @@ export function renderRepoDetail(
             ? ""
             : lane.merged
               ? mergeDate
-                ? `merged into main ${mergeDate}`
-                : "merged into main"
+                ? `in ${data.graph.trunkLabel ?? "main"}, entered ${mergeDate}`
+                : `in ${data.graph.trunkLabel ?? "main"}`
               : attention.get(lane.index)?.unmerged
-                ? "not merged into main"
+                ? `not merged into ${data.graph.trunkLabel ?? "main"}`
                 : "";
         const chip = laneSyncChip(lane, syncByName.get(lane.branchName));
         attachTooltip(
@@ -1835,7 +1868,7 @@ export function renderRepoDetail(
         // outlined branch colors. Red = work missing from GitHub; amber = waiting to merge.
         const laneAttention = attention.get(lane.index);
         const statuses: { cls: string; text: string }[] = [];
-        if (laneAttention?.unmerged) statuses.push({ cls: "unmerged", text: "NOT MERGED INTO MAIN" });
+        if (laneAttention?.unmerged) statuses.push({ cls: "unmerged", text: unmergedPillText(data.graph.trunkLabel) });
         if (laneAttention?.unpublished) statuses.push({ cls: "unpublished", text: laneAttention.unpublished.text });
         if (statuses.length > 0) {
           row.classList.add("cd-rail-row-attention");
