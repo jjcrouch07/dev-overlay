@@ -10,6 +10,7 @@ import type { BranchSync } from "../scanner/git-log";
 import { renderGraphFilter } from "./graph-filter";
 import { drawTrackScene, wireHairline, type TrackDrawEnv } from "./track-graph-draw";
 import { drawTrackRail, railWidthFor } from "./track-rail";
+import { nextMagnify, railTransform, scaleSceneRows, scrollForAnchor, svgUserScale } from "./magnify";
 import { renderTrackLegend } from "./track-legend";
 import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, shortHash } from "../format";
@@ -342,7 +343,17 @@ export function renderRepoDetail(
   const focusBar = document.createElement("div");
   focusBar.className = "cd-focus-bar";
   focusBar.hidden = true;
+  // Cmd + scroll magnifies the drawing like an image (the time range is untouched). View state only.
+  let magnify = 1;
+  const magnifyBar = document.createElement("div");
+  magnifyBar.className = "cd-magnify-bar";
+  magnifyBar.hidden = true;
   graphCanvas.addEventListener("keydown", (event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "0") {
+      event.preventDefault();
+      setMagnify(1);
+      return;
+    }
     if (event.key === "+" || event.key === "=") {
       event.preventDefault();
       zoomByFactor(1 - ZOOM_STEP_FACTOR);
@@ -386,6 +397,7 @@ export function renderRepoDetail(
     }
   });
   graphContainer.appendChild(focusBar);
+  graphContainer.appendChild(magnifyBar);
   graphContainer.appendChild(graphCanvas);
 
   // Under the graph, in plain words: what the lines mean zoomed out, what the ticks mean zoomed in.
@@ -513,6 +525,51 @@ export function renderRepoDetail(
     focusBar.append(title, detail, close);
   }
 
+  function updateMagnifyBar(): void {
+    magnifyBar.replaceChildren();
+    magnifyBar.hidden = magnify <= 1;
+    graphCanvas.classList.toggle("cd-magnified", magnify > 1);
+    if (magnify <= 1) return;
+    const label = document.createElement("span");
+    label.className = "cd-magnify-label";
+    label.textContent = `Magnified ${Math.round(magnify * 100)}%`;
+    const reset = document.createElement("button");
+    reset.className = "cd-magnify-reset";
+    reset.type = "button";
+    reset.textContent = "Reset (⌘0)";
+    reset.addEventListener("click", () => setMagnify(1));
+    magnifyBar.append(label, reset);
+  }
+
+  // Changes the magnification and keeps the point under the pointer (or the middle of the view) where it was.
+  function setMagnify(next: number, clientX?: number, clientY?: number): void {
+    if (next === magnify) return;
+    const old = magnify;
+    const rect = graphCanvas.getBoundingClientRect();
+    const px = clientX !== undefined ? clientX - rect.left : rect.width / 2;
+    const py = clientY !== undefined ? clientY - rect.top : rect.height / 2;
+    const left = scrollForAnchor(graphCanvas.scrollLeft, px, old, next);
+    const top = scrollForAnchor(graphCanvas.scrollTop, py, old, next);
+    magnify = next;
+    updateMagnifyBar();
+    renderGraphContent();
+    graphCanvas.scrollLeft = left;
+    graphCanvas.scrollTop = top;
+    pinRail();
+  }
+
+  // The rail is drawn inside the magnified svg, so it is shifted by the scroll and shrunk back to 1x
+  // to stay on the left edge at normal size.
+  function pinRail(): void {
+    const rail = svg.querySelector("g.cd-rail");
+    if (!rail) return;
+    if (magnify > 1) rail.setAttribute("transform", railTransform(graphCanvas.scrollLeft, magnify));
+    else rail.removeAttribute("transform");
+  }
+  graphCanvas.addEventListener("scroll", () => {
+    if (magnify > 1) pinRail();
+  });
+
   function enterFocus(laneIndex: number): void {
     const whole = focusRange(data.graph, model, laneIndex);
     // The date filter bounds what can be shown: a branch entirely outside it has nothing to blow up.
@@ -564,6 +621,10 @@ export function renderRepoDetail(
     "wheel",
     (event: WheelEvent) => {
       event.preventDefault();
+      if (event.metaKey && !event.ctrlKey) {
+        setMagnify(nextMagnify(magnify, event.deltaY), event.clientX, event.clientY);
+        return;
+      }
       if (event.ctrlKey) {
         const anchorMs = dateAtClientX(event.clientX);
         const currentWidth = visibleEndMs - visibleStartMs;
@@ -572,6 +633,12 @@ export function renderRepoDetail(
         const anchorFraction = currentWidth > 0 ? (anchorMs - visibleStartMs) / currentWidth : 0.5;
         const newStart = anchorMs - anchorFraction * newWidth;
         setVisibleRange(newStart, newStart + newWidth);
+        return;
+      }
+      if (magnify > 1) {
+        // Magnified, plain scroll moves around the drawing; dragging still pans time.
+        graphCanvas.scrollLeft += event.deltaX;
+        graphCanvas.scrollTop += event.deltaY;
         return;
       }
       const deltaPx = event.deltaX !== 0 ? event.deltaX : event.deltaY;
@@ -588,7 +655,7 @@ export function renderRepoDetail(
   // render's, would leak a growing set of closures holding stale (detached) DOM and layout alive
   // for the life of the pane.
   function onDragMove(event: MouseEvent): void {
-    const deltaPx = event.clientX - dragStartClientX;
+    const deltaPx = (event.clientX - dragStartClientX) / svgUserScale(svg); // screen px -> drawing units
     const deltaMs = (deltaPx / currentEffectiveWidth()) * (dragStartVisibleEnd - dragStartVisibleStart);
     setVisibleRange(dragStartVisibleStart - deltaMs, dragStartVisibleEnd - deltaMs);
   }
@@ -661,7 +728,7 @@ export function renderRepoDetail(
         const c = graphCommitsByHash.get(track.strands[0].tipHash);
         return `${names} points at ${shortHash(track.strands[0].tipHash)}${c ? ` (${formatCommitDate(c.authorDate)})` : ""}. It has no commits of its own.`;
       }
-      const x = event.clientX - svg.getBoundingClientRect().left;
+      const x = (event.clientX - svg.getBoundingClientRect().left) / svgUserScale(svg);
       const date = new Date(visibleStartMs + ((x - graphLeftPx) / currentEffectiveWidth()) * (visibleEndMs - visibleStartMs));
       return [
         Number.isFinite(date.getTime()) ? formatCommitDate(date.toISOString()) : "",
@@ -785,8 +852,9 @@ export function renderRepoDetail(
     const minY = 0;
     const maxX = containerWidth;
     svg.setAttribute("viewBox", `${minX} ${minY} ${maxX - minX} ${totalHeight}`);
-    svg.setAttribute("width", String(containerWidth));
-    svg.setAttribute("height", String(totalHeight));
+    // Magnified: the same drawing at a larger size; the viewBox keeps the drawing's own units.
+    svg.setAttribute("width", String(containerWidth * magnify));
+    svg.setAttribute("height", String(totalHeight * magnify));
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
@@ -914,10 +982,11 @@ export function renderRepoDetail(
 
     // The rail is drawn last so it also hides anything panned underneath it.
     const mergeTarget = (laneIndex: number): string | null => trackByLane.get(laneIndex)?.mergeHash ?? null;
-    drawTrackRail(svg, currentScene, {
+    // Magnified, the rail's rows are spread out to meet the rows they name, but its text stays 1x (see pinRail).
+    drawTrackRail(svg, magnify > 1 ? scaleSceneRows(currentScene, magnify) : currentScene, {
       width: railWidth,
-      top: minY,
-      bottom: rulerTop,
+      top: minY * magnify,
+      bottom: rulerTop * magnify,
       worktreeBranches,
       showTooltip,
       hideTooltip,
@@ -948,6 +1017,8 @@ export function renderRepoDetail(
         if (hash) panToCommitHash(hash);
       },
     });
+
+    pinRail();
 
     // The keyboard-focused commit gets an outline, and its words for screen readers.
     if (keyboardFocus) {
