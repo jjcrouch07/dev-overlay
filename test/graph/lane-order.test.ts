@@ -1,8 +1,14 @@
 // test/graph/lane-order.test.ts
 import { describe, it, expect } from "vitest";
 import { buildCommitGraph } from "../../src/graph/build-graph";
-import { laneY } from "../../src/graph/layout-graph";
 import type { CommitInfo, BranchTip } from "../../src/types";
+
+// The display index alternates above/below the trunk (odd above, even below), further out as it grows.
+function laneY(laneIndex: number): number {
+  const group = Math.ceil(laneIndex / 2);
+  const direction = laneIndex === 0 ? 0 : laneIndex % 2 === 1 ? -1 : 1;
+  return 110 + direction * group * 70;
+}
 
 function c(hash: string, parents: string[], date: string): CommitInfo {
   return { hash, parents, refs: [], message: hash, authorDate: date };

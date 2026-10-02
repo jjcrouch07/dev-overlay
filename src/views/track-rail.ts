@@ -1,0 +1,106 @@
+import { trackNames } from "../graph/build-tracks";
+import type { Scene } from "../graph/track-scene";
+import type { TrackModel } from "../types";
+import { truncate } from "../format";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+export const RAIL_NAME_MAX_CHARS = 30;
+const RAIL_CHAR_PX = 7;
+const RAIL_NOTE_CHAR_PX = 5.6;
+
+export interface RailEnv {
+  width: number;
+  top: number;
+  bottom: number;
+  worktreeBranches: Set<string>;
+  showTooltip(event: MouseEvent, text: string): void;
+  hideTooltip(): void;
+  rowText(laneIndex: number): string;
+  /** Light up (or put back) the connectors of one track. */
+  focusLane(laneIndex: number, on: boolean): void;
+  /** A row is a button only when the branch has a merge to go to. */
+  canGoTo(laneIndex: number): boolean;
+  goTo(laneIndex: number): void;
+}
+
+/** Wide enough for the longest name or note on any track; 0 when there is nothing to list. */
+export function railWidthFor(model: TrackModel): number {
+  const names = model.tracks.flatMap((t) => trackNames(t, model.hasGithub));
+  if (names.length === 0) return 0;
+  const widest = Math.max(
+    ...names.map((n) => Math.max(Math.min(n.name.length, RAIL_NAME_MAX_CHARS) * RAIL_CHAR_PX, (n.note?.length ?? 0) * RAIL_NOTE_CHAR_PX))
+  );
+  return Math.ceil(22 + widest + 28);
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, className?: string): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+  if (className) el.setAttribute("class", className);
+  return el;
+}
+
+const NAME_LINE_PX = 15;
+const NOTE_LINE_PX = 11;
+
+/**
+ * The fixed left column: one entry per track, level with it, names in their colours and, under a
+ * name that exists on one side only, where it exists. Drawn last so it hides anything panned under it.
+ */
+export function drawTrackRail(svg: SVGSVGElement, scene: Scene, env: RailEnv): void {
+  if (env.width <= 0) return;
+  const rail = svgEl("g", {}, "cd-rail");
+  rail.appendChild(svgEl("rect", { x: 0, y: env.top, width: env.width, height: Math.max(env.bottom - env.top, 0) }, "cd-rail-bg"));
+
+  for (const row of scene.rows) {
+    const g = svgEl("g", { "data-branch": row.names[0]?.name ?? "", "data-lane": row.laneIndex }, "cd-rail-row");
+    const text = env.rowText(row.laneIndex);
+    g.addEventListener("mouseenter", (event) => {
+      env.focusLane(row.laneIndex, true);
+      if (text) env.showTooltip(event as MouseEvent, text);
+    });
+    g.addEventListener("mousemove", (event) => {
+      if (text) env.showTooltip(event as MouseEvent, text);
+    });
+    g.addEventListener("mouseleave", () => {
+      env.focusLane(row.laneIndex, false);
+      env.hideTooltip();
+    });
+    if (env.canGoTo(row.laneIndex)) {
+      g.setAttribute("role", "button");
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("aria-label", `${row.names.map((n) => n.name).join(" and ")}: go to where it merged`);
+      g.addEventListener("click", () => env.goTo(row.laneIndex));
+      g.addEventListener("keydown", (event) => {
+        if ((event as KeyboardEvent).key === "Enter" || (event as KeyboardEvent).key === " ") {
+          event.preventDefault();
+          env.goTo(row.laneIndex);
+        }
+      });
+    }
+    // A transparent strip so the whole row answers to the pointer, not just its glyphs.
+    g.appendChild(svgEl("rect", { x: 0, y: row.top, width: env.width, height: row.height }, "cd-rail-hit"));
+
+    const entryHeights = row.names.map((n) => (n.note ? NAME_LINE_PX + NOTE_LINE_PX : NAME_LINE_PX));
+    let cursor = row.y - entryHeights.reduce((a, b) => a + b, 0) / 2;
+    row.names.forEach((entry, i) => {
+      const baseline = cursor + 11;
+      g.appendChild(svgEl("circle", { cx: 10, cy: baseline - 4, r: 4 }, `cd-rail-dot cd-lane-${entry.colorSlot}`));
+      const name = svgEl("text", { x: 22, y: baseline }, `cd-rail-name cd-lane-${entry.colorSlot}`);
+      name.textContent = truncate(entry.name, RAIL_NAME_MAX_CHARS);
+      g.appendChild(name);
+      if (env.worktreeBranches.has(entry.name)) {
+        const fx = 22 + Math.min(entry.name.length, RAIL_NAME_MAX_CHARS) * RAIL_CHAR_PX + 6;
+        g.appendChild(svgEl("path", { d: `M${fx} ${baseline - 9} h4 l1.5 1.5 h5.5 v6.5 h-11 z` }, "cd-rail-worktree"));
+      }
+      if (entry.note) {
+        const note = svgEl("text", { x: 22, y: baseline + NOTE_LINE_PX }, "cd-rail-note");
+        note.textContent = entry.note;
+        g.appendChild(note);
+      }
+      cursor += entryHeights[i];
+    });
+    rail.appendChild(g);
+  }
+  svg.appendChild(rail);
+}

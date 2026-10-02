@@ -1,6 +1,7 @@
 // test/views/merge-into-branch.test.ts
 import { describe, it, expect } from "vitest";
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
+import { tracksFromGraph } from "../../src/graph/build-tracks";
 import { formatCommitDate } from "../../src/format";
 import type { CommitGraph, RepoDetailData } from "../../src/views/repo-detail-render";
 
@@ -10,7 +11,6 @@ const stepX1 = { hash: "x1", message: "Merge inner into combined", authorName: "
 
 // main: c1, m1 (Josh merged "combined" into main, GitHub only). "combined": x1, where Jane merged "inner" into it.
 const graph: CommitGraph = {
-  trunkLabel: "main (yours or GitHub's)",
   lanes: [
     { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null, ...both },
     {
@@ -43,28 +43,33 @@ function render(g: CommitGraph = graph): HTMLElement {
   renderRepoDetail(container, { ...data, graph: g }, deps);
   return container;
 }
-const markerFor = (c: HTMLElement, branch: string) =>
-  Array.from(c.querySelectorAll(".cd-merge-marker")).find((m) => m.getAttribute("data-branch") === branch) as SVGGElement;
+// A merge connector's wide hover area carries the route sentence.
+const mergeConnector = (c: HTMLElement, lane: number) => c.querySelector(`path.cd-connector-hit[data-lane='${lane}']`) as Element;
+const mergeHash = (g: CommitGraph, branch: string) => {
+  const model = tracksFromGraph(g);
+  const lane = g.lanes.find((l) => l.branchName === branch)!;
+  return model.tracks.find((t) => t.laneIndex === lane.index)!.mergeHash;
+};
 const tip = (c: HTMLElement, el: Element): string => {
   el.dispatchEvent(new MouseEvent("mouseenter", { clientX: 10, clientY: 10 }));
   return (c.querySelector(".cd-tooltip") as HTMLElement).textContent ?? "";
 };
 
 describe("a branch that merged into another branch on its way to main", () => {
-  it("is marked on the merge into that branch, not on the main commit", () => {
-    const c = render();
-    expect(markerFor(c, "inner").getAttribute("data-hash")).toBe("x1");
+  it("lands its merge connector on the merge into that branch, not on the main commit", () => {
+    expect(mergeHash(graph, "inner")).toBe("x1");
+    expect(render().querySelector("path.cd-connector-merge[data-lane='1']")).not.toBeNull();
   });
 
-  it("leaves the branch that reached main directly marked on the main commit", () => {
-    expect(markerFor(render(), "combined").getAttribute("data-hash")).toBe("m1");
+  it("leaves the branch that reached main directly landing on the main commit", () => {
+    expect(mergeHash(graph, "combined")).toBe("m1");
   });
 
   it("says which branch it joined, who did it, and that you have it, then how that branch reached main", () => {
     const c = render();
-    expect(tip(c, markerFor(c, "inner"))).toBe(
-      `inner is in main (yours or GitHub's). It was merged into combined at "Merge inner into combined" (Jane, ${formatCommitDate("2026-01-08T00:00:00Z")}), which is on your machine and on GitHub. ` +
-        `combined then entered main (yours or GitHub's) at "merge combined" (Josh May, ${formatCommitDate("2026-01-10T00:00:00Z")}), which is only on GitHub (you haven't pulled it).`
+    expect(tip(c, mergeConnector(c, 1))).toBe(
+      `inner is in main. It was merged into combined at "Merge inner into combined" (Jane, ${formatCommitDate("2026-01-08T00:00:00Z")}), which is on your machine and on GitHub. ` +
+        `combined then entered main at "merge combined" (Josh May, ${formatCommitDate("2026-01-10T00:00:00Z")}), which is only on GitHub (you haven't pulled it).`
     );
   });
 
@@ -76,26 +81,24 @@ describe("a branch that merged into another branch on its way to main", () => {
       ),
     };
     const c = render(local);
-    expect(tip(c, markerFor(c, "inner"))).toContain("which is only on your machine (not pushed)");
+    expect(tip(c, mergeConnector(c, 1))).toContain("which is only on your machine (not pushed)");
   });
 
   it("still reads the same for a branch with no other branch in the way", () => {
     const c = render();
-    expect(tip(c, markerFor(c, "combined"))).toBe(
-      `combined is in main (yours or GitHub's). It entered at "merge combined" (Josh May, ${formatCommitDate("2026-01-10T00:00:00Z")}), which is only on GitHub (you haven't pulled it).`
+    expect(tip(c, mergeConnector(c, 2))).toBe(
+      `combined is in main. It entered at "merge combined" (Josh May, ${formatCommitDate("2026-01-10T00:00:00Z")}), which is only on GitHub (you haven't pulled it).`
     );
   });
 
   it("says in the branch's row that it is in main through the other branch, not that it entered main that day", () => {
     const c = render();
     const row = Array.from(c.querySelectorAll(".cd-rail-row")).find((r) => r.getAttribute("data-branch") === "inner")!;
-    expect(tip(c, row)).toContain(
-      `in main (yours or GitHub's) through combined, merged into it ${formatCommitDate("2026-01-08T00:00:00Z")}`
-    );
+    expect(tip(c, row)).toContain(`in main through combined, merged into it ${formatCommitDate("2026-01-08T00:00:00Z")}`);
   });
 
   it("falls back to the main commit when the merge into the other branch is not drawn", () => {
     const hidden: CommitGraph = { ...graph, commits: graph.commits.filter((x) => x.hash !== "x1") };
-    expect(markerFor(render(hidden), "inner").getAttribute("data-hash")).toBe("m1");
+    expect(mergeHash(hidden, "inner")).toBe("m1");
   });
 });

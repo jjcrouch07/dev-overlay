@@ -22,15 +22,15 @@ function render(now?: number): HTMLElement {
   renderRepoDetail(c, { ...base, now }, deps);
   return c;
 }
-const nodeX = (c: HTMLElement, hash: string) =>
-  Number(c.querySelector(`.cd-node[data-hash='${hash}']`)!.getAttribute("cx"));
+// The trunk's line runs from its first commit to its last: "M x0 y L x1 y".
+const lastCommitX = (c: HTMLElement) => Number(c.querySelector("path.cd-strand")!.getAttribute("d")!.split(" ")[4]);
 
 describe("the timeline ends today", () => {
   it("leaves a gap after the last commit when today is later", () => {
     const quiet = render(Date.parse("2026-03-01T00:00:00Z"));
     const noNow = render();
     // With today well after the last commit, the last commit is no longer at the right edge.
-    expect(nodeX(quiet, "b")).toBeLessThan(nodeX(noNow, "b"));
+    expect(lastCommitX(quiet)).toBeLessThan(lastCommitX(noNow));
   });
 
   it("shows today's date as the end of the date filter", () => {

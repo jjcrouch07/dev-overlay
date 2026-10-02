@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { layoutTimeline, laneY, PX_PER_MINUTE_BASE } from "../../src/graph/layout-graph";
+import { layoutTimeline, PX_PER_MINUTE_BASE } from "../../src/graph/layout-graph";
 import type { CommitGraph } from "../../src/types";
 
 function graphWith(commits: { hash: string; authorDate: string; lane: number }[]): CommitGraph {
@@ -74,19 +74,6 @@ describe("layoutTimeline", () => {
     ]);
     const layout = layoutTimeline(graph);
     expect(layout.commits.map((c) => c.hash)).toEqual(["early", "late"]);
-  });
-
-  it("uses today's laneY() math for y, unchanged from the prior layout", () => {
-    const graph = graphWith([
-      { hash: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0 },
-      { hash: "b", authorDate: "2026-01-01T00:00:00Z", lane: 1 },
-      { hash: "c", authorDate: "2026-01-01T00:00:00Z", lane: 2 },
-    ]);
-    const layout = layoutTimeline(graph);
-    const byHash = new Map(layout.commits.map((c) => [c.hash, c]));
-    expect(byHash.get("a")!.y).toBe(laneY(0));
-    expect(byHash.get("b")!.y).toBe(laneY(1));
-    expect(byHash.get("c")!.y).toBe(laneY(2));
   });
 
   it("an empty graph has zero epoch bounds and no commits, with no NaN", () => {

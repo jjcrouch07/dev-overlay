@@ -14,6 +14,13 @@ import { renderRepoDetail, repoDetailRenderKey } from "../../src/views/repo-deta
 import type { CommitGraph, FileTreeNode, RepoDetailData } from "../../src/views/repo-detail-render";
 import type { WorktreeInfo } from "../../src/types";
 
+// A commit's tick, and where it sits on screen (its hover area starts 6px left of the centre line).
+const tickEl = (c: HTMLElement, hash: string) => c.querySelector(`g.cd-tick[data-hash="${hash}"]`);
+const tickX = (c: HTMLElement, hash: string) => Number(tickEl(c, hash)!.querySelector(".cd-tick-hit")!.getAttribute("x")) + 6;
+const rowTops = (c: HTMLElement) => Array.from(c.querySelectorAll("rect.cd-track-hit")).map((r) => Number(r.getAttribute("y")));
+const rowBottoms = (c: HTMLElement) =>
+  Array.from(c.querySelectorAll("rect.cd-track-hit")).map((r) => Number(r.getAttribute("y")) + Number(r.getAttribute("height")));
+
 const graph: CommitGraph = {
   lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
   commits: [
@@ -44,7 +51,7 @@ const data: RepoDetailData = {
 };
 
 describe("renderRepoDetail", () => {
-  it("renders the header, one SVG node per commit, the origin tick, and the file tree", () => {
+  it("renders the header, the branch's line, and the file tree", () => {
     const container = document.createElement("div");
     renderRepoDetail(container, data, {
       onStartClaudeCode: () => {},
@@ -52,8 +59,8 @@ describe("renderRepoDetail", () => {
       highlight: (code) => code,
     });
     expect(container.querySelector(".cd-detail-header h1")?.textContent).toBe("sample-repo");
-    expect(container.querySelectorAll(".cd-node")).toHaveLength(2);
-    expect(container.querySelector(".cd-origin-tick")).not.toBeNull();
+    expect(container.querySelectorAll("path.cd-strand")).toHaveLength(1);
+    expect(container.querySelector(".cd-origin-tick")).toBeNull();
     expect(container.querySelectorAll(".cd-tree-row")).toHaveLength(2);
   });
 
@@ -80,7 +87,7 @@ describe("renderRepoDetail", () => {
     expect(container.querySelector(".cd-layout")!.parentElement).toBe(container); // not inside the wrapper
   });
 
-  it("shows a custom tooltip with the full commit message when hovering the node circle, and hides it on mouseleave", () => {
+  it("shows a custom tooltip with the full commit message when hovering the commit's tick, and hides it on mouseleave", () => {
     const longMessageGraph: CommitGraph = {
       lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
       commits: [
@@ -100,13 +107,13 @@ describe("renderRepoDetail", () => {
       { repoName: "r", repoPath: "/r", graph: longMessageGraph, originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
-    const circle = container.querySelector('.cd-node[data-hash="c1"]')!;
+    const circle = container.querySelector('g.cd-tick[data-hash="c1"] .cd-tick-hit')!;
     const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
     expect(tooltip.hidden).toBe(true);
 
     circle.dispatchEvent(new MouseEvent("mouseenter", { clientX: 100, clientY: 50 }));
     expect(tooltip.hidden).toBe(false);
-    expect(tooltip.textContent).toBe("this is a much longer commit message than the truncated label shows");
+    expect(tooltip.textContent).toContain("this is a much longer commit message than the truncated label shows");
 
     circle.dispatchEvent(new MouseEvent("mouseleave"));
     expect(tooltip.hidden).toBe(true);
@@ -122,7 +129,7 @@ describe("renderRepoDetail", () => {
     container.getBoundingClientRect = () =>
       ({ left: 200, top: 100, right: 0, bottom: 0, width: 0, height: 0, x: 200, y: 100, toJSON() {} }) as DOMRect;
 
-    const circle = container.querySelector(".cd-node")!;
+    const circle = container.querySelector(".cd-tick-hit")!;
     circle.dispatchEvent(new MouseEvent("mouseenter", { clientX: 250, clientY: 150 }));
     const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
     expect(tooltip.style.left).toBe("64px"); // 250 - 200 + 14
@@ -185,7 +192,7 @@ describe("renderRepoDetail", () => {
     expect(onStartClaudeCode).toHaveBeenCalledWith("/repo");
   });
 
-  it("sizes the SVG viewBox to fit every node, including lanes that lay out above or below the baseline", () => {
+  it("sizes the SVG viewBox to fit every row", () => {
     const multiLaneGraph: CommitGraph = {
       lanes: [
         { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
@@ -210,201 +217,11 @@ describe("renderRepoDetail", () => {
 
     const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
     const [minX, minY, width, height] = svg.getAttribute("viewBox")!.split(" ").map(Number);
-    const nodes = Array.from(container.querySelectorAll(".cd-node"));
-    for (const node of nodes) {
-      const cx = Number(node.getAttribute("cx"));
-      const cy = Number(node.getAttribute("cy"));
-      expect(cx).toBeGreaterThanOrEqual(minX);
-      expect(cx).toBeLessThanOrEqual(minX + width);
-      expect(cy).toBeGreaterThanOrEqual(minY);
-      expect(cy).toBeLessThanOrEqual(minY + height);
-    }
-  });
-
-  it("draws a branch-point edge from the shared commit to the first commit of a child lane", () => {
-    const branchGraph: CommitGraph = {
-      lanes: [
-        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
-        { index: 1, branchName: "feature", merged: false, branchPointHash: "c1", mergeCommitHash: null },
-      ],
-      commits: [
-        { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "f1", message: "feature work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: branchGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    const branchEdge = container.querySelector(".cd-branch-edge");
-    expect(branchEdge).not.toBeNull();
-    expect(branchEdge!.tagName.toLowerCase()).toBe("path"); // curved, not a straight line
-    expect(branchEdge!.classList.contains("cd-lane-1")).toBe(true); // matches lane 1's legend color, not always the accent color
-  });
-
-  it("draws a merge-back edge as a curved path too", () => {
-    const mergeGraph: CommitGraph = {
-      lanes: [
-        { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
-        { index: 1, branchName: "feature", merged: true, branchPointHash: "c1", mergeCommitHash: "c2" },
-      ],
-      commits: [
-        { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "f1", message: "feature work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
-        { hash: "c2", message: "merge", authorDate: "2026-01-03T00:00:00Z", lane: 0, x: 2, isMerge: true },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: mergeGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    const mergeEdge = container.querySelector(".cd-merge-edge");
-    expect(mergeEdge).not.toBeNull();
-    expect(mergeEdge!.tagName.toLowerCase()).toBe("path");
-    expect(mergeEdge!.classList.contains("cd-lane-1")).toBe(true); // matches lane 1's legend color, not always the accent color
-  });
-
-  it("labels each commit with a truncated message and an absolute date + short hash", () => {
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { ...data, now: new Date("2026-01-03T00:00:00Z").getTime() },
-      {
-        onStartClaudeCode: () => {},
-        loadFileContent: async () => ({ isBinary: false, content: "" }),
-        highlight: (c) => c,
-      }
-    );
-    const messages = Array.from(container.querySelectorAll(".cd-node-message"));
-    expect(messages).toHaveLength(2);
-    expect(messages[0].textContent).toBe("init");
-
-    const metas = Array.from(container.querySelectorAll(".cd-node-meta"));
-    expect(metas).toHaveLength(2);
-    expect(metas[1].textContent).toContain("c2"); // short hash of the second commit
-    // An absolute date, not relative time ("1d ago") — easier to scan when comparing commits
-    // across different zoom levels instead of mentally converting "3mo ago" against "now".
-    // Computed via the same local-time getters the implementation uses, so this isn't sensitive
-    // to the test runner's own timezone offset from the fixture's UTC midnight timestamp.
-    const c2Date = new Date("2026-01-02T00:00:00Z");
-    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const expectedDate = `${monthNames[c2Date.getMonth()]} ${c2Date.getDate()}, ${c2Date.getFullYear()}`;
-    expect(metas[1].textContent).toContain(expectedDate);
-    expect(metas[1].textContent).not.toContain("ago");
-  });
-
-  it("hides a commit's message/meta labels when it's too close to its neighbor for them to fit, but keeps the dot", () => {
-    // anchor(t=0) and far2(t=20min) set pxPerMinute to exactly 800/20 = 40 at full-history zoom.
-    // a/b/c sit 1 minute apart (40px gaps) — above the 20px dot-merge threshold, so they stay
-    // separate dots, but well under a label's width, so every other label must be dropped to
-    // avoid the kind of illegible overlapping text a full label row would produce here.
-    const graph: CommitGraph = {
-      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-      commits: [
-        { hash: "anchor", message: "anchor", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-        { hash: "a", message: "a", authorDate: "2026-01-01T00:09:00Z", lane: 0, x: 1, isMerge: false },
-        { hash: "b", message: "b", authorDate: "2026-01-01T00:10:00Z", lane: 0, x: 2, isMerge: false },
-        { hash: "c", message: "c", authorDate: "2026-01-01T00:11:00Z", lane: 0, x: 3, isMerge: false },
-        { hash: "far2", message: "far2", authorDate: "2026-01-01T00:20:00Z", lane: 0, x: 4, isMerge: false },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0); // confirms these are dots, not a bubble
-    expect(container.querySelectorAll(".cd-node")).toHaveLength(5); // every dot still renders
-    const bNode = container.querySelector('[data-hash="b"]')!;
-    expect(bNode).not.toBeNull(); // the dot itself is never hidden
-    const messages = Array.from(container.querySelectorAll(".cd-node-message"));
-    expect(messages.some((m) => m.textContent === "b")).toBe(false); // its label is dropped
-    expect(messages.some((m) => m.textContent === "a")).toBe(true); // its neighbors keep theirs
-  });
-
-  it("truncates a long commit message in the label, but the tooltip shows the full text", () => {
-    const longMessageGraph: CommitGraph = {
-      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-      commits: [
-        {
-          hash: "c1",
-          message: "this is a very long commit message that will not fit on the graph",
-          authorDate: "2026-01-01T00:00:00Z",
-          lane: 0,
-          x: 0,
-          isMerge: false,
-        },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: longMessageGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    const message = container.querySelector(".cd-node-message")!;
-    expect(message.textContent!.length).toBeLessThan(
-      "this is a very long commit message that will not fit on the graph".length
-    );
-
-    const circle = container.querySelector('.cd-node[data-hash="c1"]')!;
-    circle.dispatchEvent(new MouseEvent("mouseenter", { clientX: 0, clientY: 0 }));
-    const tooltip = container.querySelector(".cd-tooltip") as HTMLElement;
-    expect(tooltip.textContent).toBe("this is a very long commit message that will not fit on the graph");
-  });
-
-  it("wraps a long commit message onto two lines instead of just truncating one", () => {
-    const longMessageGraph: CommitGraph = {
-      lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-      commits: [
-        {
-          hash: "c1",
-          message: "this is a very long commit message that will not fit on one line",
-          authorDate: "2026-01-01T00:00:00Z",
-          lane: 0,
-          x: 0,
-          isMerge: false,
-        },
-      ],
-    };
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: longMessageGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    const message = container.querySelector(".cd-node-message")!;
-    const tspans = message.querySelectorAll("tspan");
-    expect(tspans).toHaveLength(2);
-    // Together the two lines show more of the message than the old single truncated line did.
-    expect(message.textContent!.length).toBeGreaterThan(20);
-    expect(tspans[1].getAttribute("dy")).not.toBeNull(); // second line offset down from the first
-
-    // A short message still renders as a single line, with no second (empty) tspan.
-    const container2 = document.createElement("div");
-    renderRepoDetail(container2, data, {
-      onStartClaudeCode: () => {},
-      loadFileContent: async () => ({ isBinary: false, content: "" }),
-      highlight: (c) => c,
-    });
-    const shortMessage = container2.querySelector(".cd-node-message")!;
-    expect(shortMessage.querySelectorAll("tspan")).toHaveLength(1);
-    expect(shortMessage.textContent).toBe("init");
-  });
-
-  it("draws a dashed ahead segment from the origin marker to the trunk tip when ahead > 0", () => {
-    const container = document.createElement("div");
-    renderRepoDetail(container, data, {
-      onStartClaudeCode: () => {},
-      loadFileContent: async () => ({ isBinary: false, content: "" }),
-      highlight: (c) => c,
-    });
-    expect(container.querySelector(".cd-ahead-edge")).not.toBeNull();
+    const tops = rowTops(container);
+    expect(tops).toHaveLength(4);
+    for (const y of tops) expect(y).toBeGreaterThanOrEqual(minY);
+    for (const y of rowBottoms(container)) expect(y).toBeLessThanOrEqual(minY + height);
+    expect(width).toBeGreaterThan(minX);
   });
 
   it("shows a loading indicator immediately on click, before loadFileContent resolves", async () => {
@@ -558,7 +375,7 @@ describe("renderRepoDetail", () => {
       expect(onSelectWorktree).toHaveBeenCalledWith("/repo/.claude/worktrees/feat-x");
     });
 
-    it("renders a diamond (rect), not a circle, for the commit that is a worktree's current tip", () => {
+    it("marks the commit that is a worktree's current tip with a diamond on its tick", () => {
       // git's own worktree list always includes the primary checkout as its
       // first entry (isMain: true) — that's not an "extra" worktree someone
       // spun up, it's just the repo. Only a genuine secondary worktree
@@ -580,10 +397,10 @@ describe("renderRepoDetail", () => {
           onSelectWorktree: () => {},
         }
       );
-      const mainTipNode = container.querySelector('.cd-node[data-hash="c2"]')!;
-      const secondaryTipNode = container.querySelector('.cd-node[data-hash="c1"]')!;
-      expect(mainTipNode.tagName.toLowerCase()).toBe("circle"); // main's own tip is not marked
-      expect(secondaryTipNode.tagName.toLowerCase()).toBe("rect"); // the actual secondary worktree's tip is
+      const mainTip = container.querySelector('g.cd-tick[data-hash="c2"]')!;
+      const secondaryTip = container.querySelector('g.cd-tick[data-hash="c1"]')!;
+      expect(mainTip.querySelector(".cd-tick-worktree")).toBeNull(); // main's own tip is not marked
+      expect(secondaryTip.querySelector(".cd-tick-worktree")).not.toBeNull(); // the actual secondary worktree's tip is
     });
 
     it("adds a worktree glyph to the legend for a branch with a secondary worktree, not for main's own (always-present) entry", () => {
@@ -633,8 +450,8 @@ describe("renderRepoDetail", () => {
       const rows = Array.from(container.querySelectorAll(".cd-worktree-row"));
       (rows[0] as HTMLElement).click(); // "main", tip = c2
 
-      expect(container.querySelector('.cd-node[data-hash="c2"]')).not.toBeNull();
-      expect(container.querySelector(".cd-node-jump-flash")).not.toBeNull();
+      expect(container.querySelector('g.cd-tick[data-hash="c2"]')).not.toBeNull();
+      expect(container.querySelector(".cd-tick-flash")).not.toBeNull();
     });
 
     it("honors data.scrollToHash to scroll/flash a commit on a fresh render, surviving the full re-render a worktree switch causes", () => {
@@ -666,8 +483,8 @@ describe("renderRepoDetail", () => {
           onSelectWorktree: () => {},
         }
       );
-      expect(container.querySelector('.cd-node[data-hash="c2"]')).not.toBeNull();
-      expect(container.querySelector(".cd-node-jump-flash")).not.toBeNull();
+      expect(container.querySelector('g.cd-tick[data-hash="c2"]')).not.toBeNull();
+      expect(container.querySelector(".cd-tick-flash")).not.toBeNull();
     });
 
     it("clicking a worktree row whose tip commit isn't in the visible graph does not throw or scroll", () => {
@@ -689,7 +506,7 @@ describe("renderRepoDetail", () => {
       const row = container.querySelector(".cd-worktree-row") as HTMLElement;
       expect(() => row.click()).not.toThrow();
       expect(graphCanvas.scrollLeft).toBe(0);
-      expect(container.querySelector(".cd-node-jump-flash")).toBeNull();
+      expect(container.querySelector(".cd-tick-flash")).toBeNull();
     });
 
     it("renders no worktree panel when worktrees is omitted (backward compatible)", () => {
@@ -755,20 +572,18 @@ describe("renderRepoDetail", () => {
       };
     }
 
-    it("renders close-together commits as one bubble at full-history zoom", () => {
+    it("draws each commit as its own tick, never grouping close-together ones", () => {
       const container = document.createElement("div");
       renderRepoDetail(
         container,
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
         basicCallbacks
       );
-      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
-      // Just the count — "2 commits" repeated under every bubble added visual noise with no
-      // extra information (hovering the bubble gives the full "N commits on <branch>" text).
-      expect(container.querySelector(".cd-capsule-label")!.textContent).toBe("2");
+      expect(container.querySelectorAll("g.cd-tick")).toHaveLength(3);
+      expect(container.querySelector(".cd-capsule")).toBeNull();
     });
 
-    it("zooming in via the + button narrows the range until the bubble dissolves into dots", () => {
+    it("zooming in via the + button keeps narrowing the range until two close commits are separate ticks", () => {
       // The + button narrows symmetrically around the CURRENT center, not toward a cursor
       // position (that's wheel-zoom, added later) — so this fixture places the close pair
       // exactly at the epoch's midpoint (far1..far2 span 1000 minutes, a sits at minute 500,
@@ -790,10 +605,10 @@ describe("renderRepoDetail", () => {
       );
       const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
       for (let i = 0; i < 60; i++) zoomIn.click();
-      expect(container.querySelectorAll(".cd-node[data-hash='a'], .cd-node[data-hash='b']")).toHaveLength(2);
+      expect(container.querySelectorAll("g.cd-tick[data-hash='a'], g.cd-tick[data-hash='b']")).toHaveLength(2);
     });
 
-    it("reset returns to the full-history bubble view after zooming in", () => {
+    it("reset returns to the full-history view after zooming in", () => {
       const container = document.createElement("div");
       renderRepoDetail(
         container,
@@ -802,8 +617,9 @@ describe("renderRepoDetail", () => {
       );
       const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
       for (let i = 0; i < 60; i++) zoomIn.click();
+      expect(container.querySelectorAll("g.cd-tick").length).toBeLessThan(3); // zoomed in far: most commits are out of view
       (container.querySelector(".cd-zoom-reset") as HTMLElement).click();
-      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
+      expect(container.querySelectorAll("g.cd-tick")).toHaveLength(3);
     });
 
     it("zooming out from full history does not widen the range past the (unfiltered) full history", () => {
@@ -816,15 +632,15 @@ describe("renderRepoDetail", () => {
       const zoomOut = container.querySelector(".cd-zoom-out") as HTMLElement;
       for (let i = 0; i < 10; i++) zoomOut.click();
       // Repeated zoom-out from full history must not widen the range further — the view stays
-      // exactly what full history already shows: a,b still clustered, c still its own dot.
-      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1);
+      // exactly what full history already shows: all three commits.
+      expect(container.querySelectorAll("g.cd-tick")).toHaveLength(3);
       expect(container.querySelector('[data-hash="c"]')).not.toBeNull();
     });
 
     it("the SVG's width attribute stays constant across zoom — only the mapped date range narrows", () => {
       // The viewBox is real screen pixels now (0..containerWidth), so it no longer shrinks with
       // zoom the way a "minutes" viewBox would — the window narrows internally (visibleStartMs/
-      // visibleEndMs), observable as previously-bubbled commits dissolving into their own dots.
+      // visibleEndMs), observable as commits dropping out of view.
       const container = document.createElement("div");
       renderRepoDetail(
         container,
@@ -833,14 +649,14 @@ describe("renderRepoDetail", () => {
       );
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
       const widthBefore = Number(svg.getAttribute("width"));
-      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(1); // a,b start clustered
+      expect(container.querySelectorAll("g.cd-tick")).toHaveLength(3); // every commit starts in view
       const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
       for (let i = 0; i < 60; i++) zoomIn.click();
       const widthAfter = Number(svg.getAttribute("width"));
       const vb = svg.getAttribute("viewBox")!.split(" ").map(Number);
       expect(widthAfter).toBe(widthBefore); // no CSS-multiplier zoom, ever
       expect(vb[2]).toBeCloseTo(widthAfter, 5); // viewBox stays real screen pixels, 1:1
-      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0); // proof zoom narrowed
+      expect(container.querySelectorAll("g.cd-tick").length).toBeLessThan(3); // proof zoom narrowed
     });
 
     it("wheel-zoom (ctrl+wheel) keeps the date under the cursor at the same screen position across a zoom step", () => {
@@ -862,8 +678,7 @@ describe("renderRepoDetail", () => {
         basicCallbacks
       );
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const anchorBefore = container.querySelector('[data-hash="anchor"]') as SVGCircleElement;
-      const cxBefore = Number(anchorBefore.getAttribute("cx"));
+      const cxBefore = tickX(container, "anchor");
       expect(container.querySelector('[data-hash="far1"]')).not.toBeNull(); // both edges visible at full zoom
 
       // happy-dom's getBoundingClientRect() returns an all-zero rect (no real layout engine) —
@@ -873,8 +688,7 @@ describe("renderRepoDetail", () => {
       Object.defineProperty(event, "clientX", { value: 400, configurable: true });
       svg.dispatchEvent(event);
 
-      const anchorAfter = container.querySelector('[data-hash="anchor"]') as SVGCircleElement;
-      const cxAfter = Number(anchorAfter.getAttribute("cx"));
+      const cxAfter = tickX(container, "anchor");
       expect(cxAfter).toBeCloseTo(cxBefore, 0); // anchor stays under the cursor
       expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // proof the window narrowed
     });
@@ -898,8 +712,7 @@ describe("renderRepoDetail", () => {
         basicCallbacks
       );
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const offBefore = container.querySelector('[data-hash="off"]') as SVGCircleElement;
-      const cxBefore = Number(offBefore.getAttribute("cx"));
+      const cxBefore = tickX(container, "off");
 
       for (let i = 0; i < 5; i++) {
         const event = ctrlWheelEvent(-50);
@@ -907,8 +720,7 @@ describe("renderRepoDetail", () => {
         svg.dispatchEvent(event);
       }
 
-      const offAfter = container.querySelector('[data-hash="off"]') as SVGCircleElement;
-      const cxAfter = Number(offAfter.getAttribute("cx"));
+      const cxAfter = tickX(container, "off");
       expect(cxAfter).toBeCloseTo(cxBefore, 0);
     });
 
@@ -932,15 +744,13 @@ describe("renderRepoDetail", () => {
       (container.querySelector(".cd-zoom-in") as HTMLElement).click();
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
       const widthBefore = Number(svg.getAttribute("width"));
-      const midBefore = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
-      const cxBefore = Number(midBefore.getAttribute("cx"));
+      const cxBefore = tickX(container, "mid");
 
       const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 100, deltaY: 0, cancelable: true });
       svg.dispatchEvent(event);
 
       const widthAfter = Number(svg.getAttribute("width"));
-      const midAfter = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
-      const cxAfter = Number(midAfter.getAttribute("cx"));
+      const cxAfter = tickX(container, "mid");
       expect(widthAfter).toBe(widthBefore); // no zoom change from a plain scroll
       expect(cxAfter).toBeLessThan(cxBefore); // positive deltaX scrolls the view forward in time
       expect(event.defaultPrevented).toBe(true); // don't let the page itself scroll
@@ -964,14 +774,12 @@ describe("renderRepoDetail", () => {
       (container.querySelector(".cd-zoom-in") as HTMLElement).click();
       (container.querySelector(".cd-zoom-in") as HTMLElement).click();
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const midBefore = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
-      const cxBefore = Number(midBefore.getAttribute("cx"));
+      const cxBefore = tickX(container, "mid");
 
       const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 0, deltaY: 100, cancelable: true });
       svg.dispatchEvent(event);
 
-      const midAfter = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
-      const cxAfter = Number(midAfter.getAttribute("cx"));
+      const cxAfter = tickX(container, "mid");
       expect(cxAfter).toBeLessThan(cxBefore);
     });
 
@@ -1007,9 +815,8 @@ describe("renderRepoDetail", () => {
         expect(label.textContent!.length).toBeGreaterThan(0);
       }
 
-      const nodeYs = Array.from(container.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy")));
       const rulerLabelY = Number(labels[0].getAttribute("y"));
-      expect(rulerLabelY).toBeGreaterThan(Math.max(...nodeYs)); // ruler sits below the graph content
+      expect(rulerLabelY).toBeGreaterThan(Math.max(...rowBottoms(container))); // ruler sits below the graph content
     });
 
     it("the SVG grows tall enough to fit the ruler band below the graph content", () => {
@@ -1134,7 +941,7 @@ describe("renderRepoDetail", () => {
       const naturalHeight = Number(
         (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
       );
-      const shorterThanContent = naturalHeight - 150; // squeezed, but not past the minimum row gap
+      const shorterThanContent = naturalHeight - 50; // squeezed, but not past the minimum row height (80%)
       expect(shorterThanContent).toBeGreaterThan(0); // sanity: the fixture really does need compressing
       Object.defineProperty(graphCanvas, "clientHeight", { value: shorterThanContent, configurable: true });
 
@@ -1142,8 +949,7 @@ describe("renderRepoDetail", () => {
 
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
       expect(Number(svg.getAttribute("height"))).toBeCloseTo(shorterThanContent, 5);
-      const nodeYs = Array.from(container.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy")));
-      expect(new Set(nodeYs).size).toBe(7); // every lane still lands at a distinct, ordered position
+      expect(new Set(rowTops(container)).size).toBe(7); // every track still lands at a distinct, ordered position
     });
 
     it("keeps the legend/zoom-bar/filter rows inside the graph box's own fixed height, not pushed out by the stretched svg", () => {
@@ -1206,7 +1012,7 @@ describe("renderRepoDetail", () => {
     });
 
     it("draws gridlines behind the graph content, not on top of it", () => {
-      // Gridlines must be earlier in the SVG's child order than edges/nodes/capsules — SVG has
+      // Gridlines must be earlier in the SVG's child order than strands/connectors/ticks — SVG has
       // no z-index, paint order is DOM order, so a gridline appended after the graph content
       // paints over it, visually slicing through merge curves and bubbles.
       const mergeGraph: CommitGraph = {
@@ -1234,11 +1040,10 @@ describe("renderRepoDetail", () => {
       );
       const firstContentIndex = children.findIndex(
         (el) =>
-          el.classList.contains("cd-edge") ||
-          el.classList.contains("cd-node") ||
-          el.classList.contains("cd-capsule") ||
-          el.classList.contains("cd-branch-edge") ||
-          el.classList.contains("cd-merge-edge")
+          el.classList.contains("cd-track-hit") ||
+          el.classList.contains("cd-strand") ||
+          el.classList.contains("cd-connector") ||
+          el.classList.contains("cd-tick")
       );
       expect(lastGridLineIndex).toBeGreaterThan(-1);
       expect(firstContentIndex).toBeGreaterThan(-1);
@@ -1262,9 +1067,8 @@ describe("renderRepoDetail", () => {
       expect(topLabels.length).toBe(majorGridLines.length);
       expect(topLabels.length).toBeGreaterThan(0);
 
-      const nodeYs = Array.from(container.querySelectorAll(".cd-node")).map((n) => Number(n.getAttribute("cy")));
       const topLabelY = Number(topLabels[0].getAttribute("y"));
-      expect(topLabelY).toBeLessThan(Math.min(...nodeYs)); // sits above the graph content, near minY
+      expect(topLabelY).toBeLessThan(Math.min(...rowTops(container))); // sits above the graph content, near minY
 
       const firstMajorX = majorGridLines[0].getAttribute("x1");
       expect(topLabels[0].getAttribute("x")).toBe(firstMajorX); // aligned with its own gridline
@@ -1373,16 +1177,14 @@ describe("renderRepoDetail", () => {
       (container.querySelector(".cd-zoom-in") as HTMLElement).click();
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
       const widthBefore = Number(svg.getAttribute("width"));
-      const midBefore = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
-      const cxBefore = Number(midBefore.getAttribute("cx"));
+      const cxBefore = tickX(container, "mid");
 
       svg.dispatchEvent(new MouseEvent("mousedown", { clientX: 400, button: 0 }));
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 })); // drag left 100px
       window.dispatchEvent(new MouseEvent("mouseup"));
 
       const widthAfter = Number(svg.getAttribute("width"));
-      const midAfter = container.querySelector('[data-hash="mid"]') as SVGCircleElement;
-      const cxAfter = Number(midAfter.getAttribute("cx"));
+      const cxAfter = tickX(container, "mid");
       expect(widthAfter).toBe(widthBefore); // container width never changes with pan
       expect(cxAfter).toBeLessThan(cxBefore); // window moved forward in time, content shifts left
     });
@@ -1420,328 +1222,6 @@ describe("renderRepoDetail", () => {
       const eagerMousemoveRegistrations = addSpy.mock.calls.filter(([type]) => type === "mousemove").length;
       expect(eagerMousemoveRegistrations).toBe(0);
       addSpy.mockRestore();
-    });
-  });
-
-  describe("branch/merge curve smoothness", () => {
-    function curveControlPoints(
-      path: Element
-    ): { start: { x: number; y: number }; c1: { x: number; y: number }; c2: { x: number; y: number }; end: { x: number; y: number } } {
-      const d = path.getAttribute("d") ?? "";
-      const num = "(-?[\\d.]+)";
-      const match = d.match(new RegExp(`^M ${num} ${num} C ${num} ${num}, ${num} ${num}, ${num} ${num}$`));
-      if (!match) throw new Error(`unexpected curve path: ${d}`);
-      const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = match.slice(1).map(Number);
-      return { start: { x: x0, y: y0 }, c1: { x: c1x, y: c1y }, c2: { x: c2x, y: c2y }, end: { x: x1, y: y1 } };
-    }
-
-    it("keeps a minimum horizontal reach on the curve's control points, even when the branch point and the branch's first commit are chronologically close", () => {
-      // A wide epoch (a far anchor commit) makes a 30-second real gap map to a near-zero screen
-      // distance at full-history zoom, while the lanes are still ~70px apart vertically. A curve
-      // whose control points sit at the exact horizontal midpoint of two endpoints that are
-      // almost the same x collapses toward a sharp near-vertical kink instead of a smooth S.
-      const graph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "anchor", message: "anchor", authorDate: "2020-01-01T00:00:00Z", lane: 0, x: -1, isMerge: false },
-          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:30Z", lane: 1, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      const branchEdge = container.querySelector(".cd-branch-edge")!;
-      const { start, c1 } = curveControlPoints(branchEdge);
-      const MIN_REACH_PX = 15; // generous lower bound under the implementation's own floor
-      expect(Math.abs(c1.x - start.x)).toBeGreaterThanOrEqual(MIN_REACH_PX);
-    });
-  });
-
-  describe("edges persist when one endpoint is off-screen", () => {
-    function worktree(lastCommitHash: string): WorktreeInfo {
-      return {
-        path: `/wt/${lastCommitHash}`,
-        branch: lastCommitHash,
-        isMain: false,
-        lastCommitHash,
-        lastCommitMessage: "m",
-        lastCommitDate: "2026-01-01T00:00:00Z",
-      };
-    }
-
-    it("a lane-internal edge still draws toward an off-screen neighbor, not just between two on-screen dots", () => {
-      // far1 (t=0), mid (t=500min), far2 (t=1000min) — one ctrl+wheel zoom step centered on mid
-      // (the proven pattern from the wheel-zoom anchor tests) narrows the window enough that
-      // far1 and far2 both fall off-screen, leaving mid the only visible node in its lane.
-      const graph: CommitGraph = {
-        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-        commits: [
-          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
-          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const event = ctrlWheelEvent(-50);
-      Object.defineProperty(event, "clientX", { value: 400, configurable: true });
-      svg.dispatchEvent(event);
-
-      expect(container.querySelector('[data-hash="mid"]')).not.toBeNull();
-      expect(container.querySelector('[data-hash="far1"]')).toBeNull();
-      expect(container.querySelector('[data-hash="far2"]')).toBeNull();
-      expect(container.querySelectorAll(".cd-edge").length).toBeGreaterThan(0);
-    });
-
-    it("still draws a lane's line across the screen when NO dot from that lane is currently visible at all", () => {
-      // a (t=0) and b (t=1000min) are the lane's only two commits — far enough apart that zooming
-      // in on the empty gap between them (the midpoint, t=500min) excludes BOTH from view. Every
-      // edge-drawing pass keyed off byLane (which only has entries for lanes with at least one
-      // visible node) would therefore skip this lane entirely — the line should vanish only
-      // because you panned past its actual endpoints, not because neither endpoint happens to be
-      // on screen right now; the line itself still crosses the visible window and should render.
-      const graph: CommitGraph = {
-        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-        commits: [
-          { hash: "a", message: "a", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "b", message: "b", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      // Zoom in centered on the midpoint (clientX=400 = 50% of the fallback 800px width, which
-      // maps to the exact midpoint of the a..b epoch) — repeated steps shrink the window around
-      // that empty midpoint without ever reaching either real commit.
-      for (let i = 0; i < 6; i++) {
-        const event = ctrlWheelEvent(-50);
-        Object.defineProperty(event, "clientX", { value: 400, configurable: true });
-        svg.dispatchEvent(event);
-      }
-
-      expect(container.querySelector('[data-hash="a"]')).toBeNull();
-      expect(container.querySelector('[data-hash="b"]')).toBeNull();
-      expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBe(0); // confirms zero visible dots
-      const edges = container.querySelectorAll(".cd-edge.cd-lane-0");
-      expect(edges.length).toBeGreaterThan(0);
-    });
-
-    it("anchors a branch-off connector to the lane's true first commit (far1), not whatever's currently leftmost VISIBLE (mid)", () => {
-      // The branch-off connector represents one fixed real event — where this lane actually
-      // forked off — not "whatever's leftmost on screen right now." far1 is the feature lane's
-      // real first commit; mid and far2 come later. Zooming in on mid excludes both far1 and
-      // far2, leaving mid the only visible feature-lane item. The connector must still be anchored
-      // to far1's real (here, off-screen, clamped) position — not to mid, as if the lane forked
-      // off again right there.
-      const graph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "far1", message: "far1", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
-          { hash: "mid", message: "mid", authorDate: "2026-01-02T08:20:00Z", lane: 1, x: 2, isMerge: false },
-          { hash: "far2", message: "far2", authorDate: "2026-01-02T16:40:00Z", lane: 1, x: 3, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      // mid sits at ~79.5% of the root..far2 epoch — anchor the zoom there (not the 50% used by
-      // the symmetric far1/mid/far2-only fixtures elsewhere) so repeated zoom-in steps converge
-      // on mid specifically, not on empty space between root and far1.
-      for (let i = 0; i < 4; i++) {
-        const event = ctrlWheelEvent(-50);
-        Object.defineProperty(event, "clientX", { value: 636, configurable: true });
-        svg.dispatchEvent(event);
-      }
-
-      expect(container.querySelector('[data-hash="mid"]')).not.toBeNull();
-      expect(container.querySelector('[data-hash="far1"]')).toBeNull(); // true first — off-screen
-      expect(container.querySelector('[data-hash="far2"]')).toBeNull();
-      // The connector always draws as a curve now — one endpoint is far1's clamped position
-      // (y=40, same lane as mid), the other is root's position (y=110, lane 0) — not mid's.
-      const branchEdge = container.querySelector(".cd-branch-edge");
-      expect(branchEdge).not.toBeNull();
-      const d = branchEdge!.getAttribute("d") ?? "";
-      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C .*, (-?[\d.]+) (-?[\d.]+)$/);
-      if (!match) throw new Error(`unexpected curve path: ${d}`);
-      const ys = [Number(match[2]), Number(match[4])];
-      expect(ys).toContain(40);
-      expect(ys).toContain(110);
-      // Just the two legitimate lane-internal stubs toward far1 and far2 — no substitute drawn
-      // from mid.
-      expect(container.querySelectorAll(".cd-edge.cd-lane-1").length).toBe(2);
-    });
-
-    it("a branch-off connector still draws as a curve when the branch point is off-screen", () => {
-      // A connector always draws as a curve, whether or not either end is currently visible —
-      // resolveAnyPoint clamps an off-screen endpoint to a bounded stand-in position, and
-      // drawCurve's reach is capped to half that (possibly short, clamped) horizontal distance,
-      // so it still can't dominate the viewport or kink sharply (see "branch/merge curve
-      // smoothness" and the loop-prevention test below).
-      const graph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "f1", message: "f1", authorDate: "2026-06-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      expect(container.querySelector('[data-hash="root"]')).toBeNull(); // off-screen, 5 months away
-      const branchEdge = container.querySelector(".cd-branch-edge");
-      expect(branchEdge).not.toBeNull();
-      expect(branchEdge!.tagName.toLowerCase()).toBe("path");
-    });
-
-    it("still draws the connector as a curve when the branch point IS on-screen but the lane has ZERO visible dots of its own", () => {
-      // The reverse of the test above: here it's the lane's own commit (f1) that's far enough
-      // off-screen that NOTHING from its lane is visible at all — byLane has no entry for it,
-      // same as the "a lane's line no longer vanishes" fix for lane-internal edges. The branch
-      // point itself (root) is genuinely on-screen. The connector must still draw, anchored at
-      // f1's real (off-screen, clamped) position, not disappear just because its lane currently
-      // has no dot on screen to hang off of.
-      const graph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "root", message: "root", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "f1", message: "f1", authorDate: "2026-06-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("root")] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      expect(container.querySelector('[data-hash="root"]')).not.toBeNull(); // branch point — on-screen
-      expect(container.querySelector('[data-hash="f1"]')).toBeNull(); // lane's own commit — off-screen
-      expect(container.querySelectorAll(".cd-node.cd-lane-1, .cd-capsule.cd-lane-1").length).toBe(0);
-      const branchEdge = container.querySelector(".cd-branch-edge");
-      expect(branchEdge).not.toBeNull();
-      expect(branchEdge!.tagName.toLowerCase()).toBe("path");
-    });
-
-    it("bounds how far off-screen a connector's curve reaches toward, instead of scaling with the real distance", () => {
-      // A branch point YEARS before its on-screen branch commit has a real position millions of
-      // screen-px off to the left at any reasonable zoom — resolveAnyPoint clamps it to a bounded
-      // distance past the viewport edge rather than the literal real gap, or the curve would be
-      // drawn (and clipped by the viewBox) from somewhere absurdly far away.
-      const graph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 1, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "root", message: "root", authorDate: "2010-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:00Z", lane: 1, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      // The curve's "M" start point is root's (possibly-clamped) resolved position.
-      const branchEdge = container.querySelector(".cd-branch-edge")!;
-      const d = branchEdge.getAttribute("d") ?? "";
-      const match = d.match(/^M (-?[\d.]+) /);
-      if (!match) throw new Error(`unexpected curve path: ${d}`);
-      const clampedX = Number(match[1]);
-      expect(Math.abs(clampedX)).toBeLessThan(200); // clamped near the edge, not millions of px away
-    });
-
-    it("never draws a self-intersecting loop for an off-screen branch point, at any lane gap", () => {
-      // The old bug: a curve toward an off-screen stub could get bezier control points that cross
-      // each other in x, producing a self-intersecting loop instead of a smooth line. Verifies
-      // drawCurve's reach-capping (half the real horizontal distance, once that distance reads as
-      // visually distinct) holds even at a large lane gap (lane 3 vs lane 0, 140px apart).
-      const graph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 1, branchName: "b1", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 2, branchName: "b2", merged: false, branchPointHash: null, mergeCommitHash: null },
-          { index: 3, branchName: "feature", merged: false, branchPointHash: "root", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "root", message: "root", authorDate: "2010-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "f1", message: "f1", authorDate: "2026-01-01T00:00:00Z", lane: 3, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], worktrees: [worktree("f1")] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-      const branchEdge = container.querySelector(".cd-branch-edge")!;
-      const d = branchEdge.getAttribute("d") ?? "";
-      const match = d.match(/^M (-?[\d.]+) (-?[\d.]+) C (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+), (-?[\d.]+) (-?[\d.]+)/);
-      if (!match) throw new Error(`unexpected curve path: ${d}`);
-      const [, fromX, , c1x, , c2x, , toX] = match.map(Number);
-      const forward = toX >= fromX;
-      if (forward) expect(c1x).toBeLessThanOrEqual(c2x);
-      else expect(c1x).toBeGreaterThanOrEqual(c2x);
-    });
-  });
-
-  describe("merge commit marker", () => {
-    it("marks a merge commit's node distinctly from a regular commit", () => {
-      const mergeGraph: CommitGraph = {
-        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-        commits: [
-          { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "c2", message: "merge feature", authorDate: "2026-01-02T00:00:00Z", lane: 0, x: 1, isMerge: true },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph: mergeGraph, originHash: null, ahead: 0, fileTree: [] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      const nodes = Array.from(container.querySelectorAll(".cd-node"));
-      const regular = nodes.find((n) => n.getAttribute("data-hash") === "c1")!;
-      const merge = nodes.find((n) => n.getAttribute("data-hash") === "c2")!;
-      expect(regular.classList.contains("cd-node-merge")).toBe(false);
-      expect(merge.classList.contains("cd-node-merge")).toBe(true);
     });
   });
 
@@ -1798,31 +1278,6 @@ describe("renderRepoDetail", () => {
       renderRepoDetail(container, { ...data, githubStatus: {} }, callbacks);
       expect(container.querySelector(".cd-node-ci")).toBeNull();
       expect(container.querySelector(".cd-node-pr")).toBeNull();
-    });
-  });
-
-  describe("branch legend", () => {
-    it("renders one legend entry per lane, labeled with the branch name", () => {
-      const twoLaneGraph: CommitGraph = {
-        lanes: [
-          { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null },
-          { index: 1, branchName: "feature/foo", merged: false, branchPointHash: "c1", mergeCommitHash: null },
-        ],
-        commits: [
-          { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "c2", message: "work", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph: twoLaneGraph, originHash: null, ahead: 0, fileTree: [] },
-        { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-      );
-      const rail = Array.from(container.querySelectorAll(".cd-rail-row"));
-      expect(rail).toHaveLength(2);
-      expect(rail.map((r) => r.querySelector(".cd-rail-name")?.textContent)).toEqual(["main", "feature/foo"]);
-      expect(rail[1].querySelector(".cd-rail-dot")?.classList.contains("cd-lane-1")).toBe(true);
     });
   });
 
@@ -1951,7 +1406,7 @@ describe("jumpToCommitHash", () => {
     };
   }
 
-  it("narrows the visible range until the target's own cluster has dissolved to a dot", () => {
+  it("zooms until the target commit is its own tick", () => {
     const container = document.createElement("div");
     renderRepoDetail(
       container,
@@ -1959,10 +1414,10 @@ describe("jumpToCommitHash", () => {
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
     (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-    expect(container.querySelectorAll(".cd-node[data-hash='a2']")).toHaveLength(1);
+    expect(container.querySelectorAll("g.cd-tick[data-hash='a2']")).toHaveLength(1);
   });
 
-  it("dissolves a 1-second-apart burst (real git timestamp resolution) into its own dot", () => {
+  it("isolates a 1-second-apart burst (real git timestamp resolution) as its own tick", () => {
     // git commits have second, not minute, resolution (git-log.ts uses %aI) — a 60s zoom floor
     // can never narrow enough to separate a 1-second-apart burst, leaving jumpToCommitHash
     // silently unable to isolate its target (resolved stays undefined, no flash, no dot).
@@ -1983,8 +1438,8 @@ describe("jumpToCommitHash", () => {
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
     (container.querySelector(".cd-worktree-row") as HTMLElement).click();
-    expect(container.querySelectorAll(".cd-node[data-hash='b2']")).toHaveLength(1);
-    expect(container.querySelector(".cd-node-jump-flash")).not.toBeNull();
+    expect(container.querySelectorAll("g.cd-tick[data-hash='b2']")).toHaveLength(1);
+    expect(container.querySelector(".cd-tick-flash")).not.toBeNull();
   });
 
   it("lands within the current filter bounds, not outside them", () => {
@@ -2026,60 +1481,6 @@ describe("jumpToCommitHash", () => {
   });
 });
 
-describe("GitHub status on a capsule", () => {
-  // Under the new linear/viewBox model, whether a,b,c cluster at full-history zoom depends on
-  // their real-time gap relative to the *whole* epoch (pxPerMinute = containerWidth / epoch
-  // span), not a fixed compression constant — so two far anchor commits widen the epoch enough
-  // that a,b,c's 5-minute gaps are negligible by comparison and reliably cluster into one bubble.
-  const sessionGraph: CommitGraph = {
-    lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-    commits: [
-      { hash: "anchor-early", message: "anchor-early", authorDate: "2020-01-01T00:00:00Z", lane: 0, x: -1, isMerge: false },
-      { hash: "a", message: "a", authorDate: "2026-01-01T09:00:00Z", lane: 0, x: 0, isMerge: false },
-      { hash: "b", message: "b", authorDate: "2026-01-01T09:05:00Z", lane: 0, x: 1, isMerge: false },
-      { hash: "c", message: "c", authorDate: "2026-01-01T09:10:00Z", lane: 0, x: 2, isMerge: false },
-      { hash: "anchor-late", message: "anchor-late", authorDate: "2032-01-01T00:00:00Z", lane: 0, x: 3, isMerge: false },
-    ],
-  };
-
-  it("shows the worst-of CI status across session members", () => {
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      {
-        repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [],
-        githubStatus: { a: { ciStatus: "passing" }, b: { ciStatus: "failing" }, c: { ciStatus: "running" } },
-      },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    expect(container.querySelector(".cd-node-ci")?.textContent).toBe("✗");
-  });
-
-  it("surfaces a PR pill from a member buried in the middle of the session", () => {
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      {
-        repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [],
-        githubStatus: { a: { ciStatus: "none" }, b: { ciStatus: "none", prNumber: 42 }, c: { ciStatus: "none" } },
-      },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    expect(container.querySelector(".cd-node-pr")?.textContent).toBe("#42");
-  });
-
-  it("shows no glyph or pill when no member has any GitHub status", () => {
-    const container = document.createElement("div");
-    renderRepoDetail(
-      container,
-      { repoName: "r", repoPath: "/r", graph: sessionGraph, originHash: null, ahead: 0, fileTree: [] },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-    );
-    expect(container.querySelector(".cd-node-ci")).toBeNull();
-    expect(container.querySelector(".cd-node-pr")).toBeNull();
-  });
-});
-
 describe("date-range filter", () => {
   function twoMonthGraph(): CommitGraph {
     return {
@@ -2104,7 +1505,7 @@ describe("date-range filter", () => {
     startInput.dispatchEvent(new Event("change"));
     endInput.value = "2026-02-15";
     endInput.dispatchEvent(new Event("change"));
-    expect(container.querySelectorAll(".cd-node, .cd-capsule")).toHaveLength(0);
+    expect(container.querySelectorAll("path.cd-strand")).toHaveLength(0);
     expect(container.querySelector(".cd-graph-empty-state")).not.toBeNull();
     expect(container.querySelector(".cd-graph-empty-state")!.hidden).toBe(false);
   });
@@ -2120,7 +1521,7 @@ describe("date-range filter", () => {
     startInput.value = "2026-02-01";
     startInput.dispatchEvent(new Event("change"));
     (container.querySelector(".cd-filter-reset") as HTMLElement).click();
-    expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("path.cd-strand").length).toBeGreaterThan(0);
     const emptyState = container.querySelector(".cd-graph-empty-state") as HTMLElement | null;
     expect(emptyState === null || emptyState.hidden).toBe(true);
   });
@@ -2132,7 +1533,9 @@ describe("date-range filter", () => {
       { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
-    expect(container.querySelector('[data-hash="jan"]')).not.toBeNull();
+    // two months at the width of the pane: too far out for ticks, the line is all there is
+    expect(container.querySelector('[data-hash="jan"]')).toBeNull();
+    expect(container.querySelectorAll("path.cd-strand").length).toBeGreaterThan(0);
     const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
     startInput.value = "2026-03-01";
     startInput.dispatchEvent(new Event("change"));
@@ -2175,117 +1578,14 @@ describe("date-range filter", () => {
       { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
+    const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
     const endInput = container.querySelector(".cd-filter-date-end") as HTMLInputElement;
-    endInput.value = "2026-03-15"; // the exact day the "mar" commit was made
+    startInput.value = "2026-03-15"; // a one-day range: the exact day the "mar" commit was made
+    startInput.dispatchEvent(new Event("change"));
+    endInput.value = "2026-03-15";
     endInput.dispatchEvent(new Event("change"));
+    expect(container.querySelector(".cd-graph-empty-state") === null || (container.querySelector(".cd-graph-empty-state") as HTMLElement).hidden).toBe(true);
     expect(container.querySelector('[data-hash="mar"]')).not.toBeNull();
-  });
-
-  describe("cluster popup", () => {
-    const basicCallbacks = {
-      onStartClaudeCode: () => {},
-      loadFileContent: async () => ({ isBinary: false, content: "" }),
-      highlight: (c: string) => c,
-    };
-
-    function denseGraph(): CommitGraph {
-      return {
-        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-        commits: [
-          { hash: "a", message: "first of the pair", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "b", message: "second of the pair", authorDate: "2026-01-01T00:01:00Z", lane: 0, x: 1, isMerge: false },
-          { hash: "c", message: "a lone commit", authorDate: "2026-01-02T00:00:00Z", lane: 0, x: 2, isMerge: false },
-        ],
-      };
-    }
-
-    it("clicking a capsule opens a popup listing each of its commits", () => {
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
-        basicCallbacks
-      );
-      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
-      expect(popup.hidden).toBe(true);
-
-      const capsule = container.querySelector(".cd-capsule") as SVGElement;
-      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
-
-      expect(popup.hidden).toBe(false);
-      const rows = popup.querySelectorAll(".cd-cluster-popup-row");
-      expect(rows).toHaveLength(2);
-      expect(popup.textContent).toContain("first of the pair");
-      expect(popup.textContent).toContain("second of the pair");
-    });
-
-    it("clicking a commit row in the popup jumps to that commit and closes the popup", () => {
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
-        basicCallbacks
-      );
-      const capsule = container.querySelector(".cd-capsule") as SVGElement;
-      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
-      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
-      const row = popup.querySelector('.cd-cluster-popup-row[data-hash="b"]') as HTMLElement;
-
-      row.click();
-
-      expect(popup.hidden).toBe(true);
-      // Isolating "b" zooms in until it's no longer merged into the capsule with "a".
-      expect(container.querySelector('[data-hash="b"]')).not.toBeNull();
-      expect(container.querySelectorAll(".cd-capsule")).toHaveLength(0);
-    });
-
-    it("clicking outside the popup closes it", () => {
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] },
-        basicCallbacks
-      );
-      const capsule = container.querySelector(".cd-capsule") as SVGElement;
-      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
-      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
-      expect(popup.hidden).toBe(false);
-
-      container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-
-      expect(popup.hidden).toBe(true);
-    });
-
-    // The plugin re-renders into the same container on every poll and view switch, so the popup
-    // that is on screen is not the one the first render created.
-    it("clicking outside still closes the popup after the view has re-rendered", () => {
-      const container = document.createElement("div");
-      const input = { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] };
-      renderRepoDetail(container, input, basicCallbacks);
-      renderRepoDetail(container, input, basicCallbacks);
-      const capsule = container.querySelector(".cd-capsule") as SVGElement;
-      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
-      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
-      expect(popup.hidden).toBe(false);
-
-      container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-
-      expect(popup.hidden).toBe(true);
-    });
-
-    it("Escape still closes the popup after the view has re-rendered", () => {
-      const container = document.createElement("div");
-      const input = { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [] };
-      renderRepoDetail(container, input, basicCallbacks);
-      renderRepoDetail(container, input, basicCallbacks);
-      const capsule = container.querySelector(".cd-capsule") as SVGElement;
-      capsule.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
-      const popup = container.querySelector(".cd-cluster-popup") as HTMLElement;
-
-      container.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-
-      expect(popup.hidden).toBe(true);
-    });
   });
 
   describe("graph edge padding", () => {
@@ -2299,9 +1599,10 @@ describe("date-range filter", () => {
         loadFileContent: async () => ({ isBinary: false, content: "" }),
         highlight: (c) => c,
       });
-      const nodes = container.querySelectorAll(".cd-node");
-      const firstCx = Number((nodes[0] as SVGCircleElement).getAttribute("cx"));
-      const lastCx = Number((nodes[nodes.length - 1] as SVGCircleElement).getAttribute("cx"));
+      // The trunk's line is "M x0 y L x1 y": first and last commit.
+      const parts = container.querySelector("path.cd-strand")!.getAttribute("d")!.split(" ");
+      const firstCx = Number(parts[1]);
+      const lastCx = Number(parts[4]);
       expect(firstCx).toBeGreaterThan(0);
       expect(lastCx).toBeLessThan(800); // DEFAULT_GRAPH_WIDTH_PX fallback used in this test environment
     });
@@ -2376,7 +1677,7 @@ describe("date-range filter", () => {
       );
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
       zoomToEmptyMidpoint(svg);
-      expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBe(0); // confirms the gap
+      expect(container.querySelectorAll("g.cd-tick").length).toBe(0); // confirms the gap
 
       expect((container.querySelector(".cd-nav-arrow-left") as HTMLElement).hidden).toBe(false);
       expect((container.querySelector(".cd-nav-arrow-right") as HTMLElement).hidden).toBe(false);
@@ -2429,7 +1730,7 @@ describe("date-range filter", () => {
       const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
       for (let i = 0; i < 60; i++) zoomIn.click();
 
-      expect(container.querySelectorAll(".cd-node, .cd-capsule").length).toBe(0);
+      expect(container.querySelectorAll("g.cd-tick").length).toBe(0);
       expect((container.querySelector(".cd-nav-arrow-left") as HTMLElement).hidden).toBe(true);
       expect((container.querySelector(".cd-nav-arrow-right") as HTMLElement).hidden).toBe(false);
     });

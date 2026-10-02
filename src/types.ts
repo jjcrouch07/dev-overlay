@@ -112,8 +112,6 @@ export interface BranchTag {
 }
 
 export interface CommitGraph {
-  /** Which main "merged" means in this view: "your main", "GitHub's main" or both. */
-  trunkLabel?: string;
   lanes: GraphLane[];
   commits: GraphCommit[];
   /**
@@ -121,8 +119,50 @@ export interface CommitGraph {
    * (e.g. it was fast-forwarded into the trunk and now sits on a trunk commit).
    */
   branchTags?: BranchTag[];
-  /** The latest commit among this machine's own branch tips (never GitHub's). Not set in the GitHub view. */
+  /** The sync-tracks drawing model, derived from this graph and the two tip lists. */
+  tracks?: TrackModel;
+}
+
+/** One drawn line on a track: a branch name on one side. Top strand = GitHub, bottom = your machine. */
+export interface TrackStrand {
+  side: "github" | "machine";
+  /** The branch name on that side. */
+  name: string;
+  colorSlot: number;
+  /** The commit the branch left from; null for the trunk (it starts at its first commit). */
+  fromHash: string | null;
+  /** Where that name ends on that side. */
+  tipHash: string;
+  /** A merged branch whose merge commit is on this strand's side only: the strand runs on to it. */
+  runsOnTo?: string;
+}
+
+export interface Track {
+  laneIndex: number;
+  /** 1 or 2 strands, GitHub first. Never empty. */
+  strands: TrackStrand[];
+  /** Hashes of the commits drawn on this track (the lane's own commits), oldest first. */
+  ticks: string[];
+  /** True when the branch has no commits of its own: its tip is a commit on another track. */
+  stub: boolean;
+  /** Where the fork connector leaves from (the parent commit); null for the trunk. A stub's is its tip. */
+  forkHash: string | null;
+  /** Where the merge connector lands, when the branch merged and has commits of its own. */
+  mergeHash: string | null;
+  /** Your copy of this track's GitHub name, when it points somewhere else (alias pairs only). */
+  staleLocal?: { name: string; tipHash: string };
+}
+
+export interface TrackModel {
+  tracks: Track[];
+  /** Lane indexes, top row first; the trunk is first. */
+  rowOrder: number[];
+  /** GitHub has a copy of the trunk, so there is something to compare with. */
+  hasGithub: boolean;
+  /** Newest commit on your machine (author date) among commits not only on GitHub. */
   newestLocalHash?: string;
+  /** Newest commit on GitHub (author date) among commits not only on your machine. */
+  githubNewestHash?: string;
 }
 
 export interface FileTreeNode {

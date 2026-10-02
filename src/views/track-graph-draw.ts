@@ -1,0 +1,178 @@
+import type { Scene, SceneRow } from "../graph/track-scene";
+import { ATTACH_TICK_HALF_PX, TICK_HALF_PX } from "../graph/track-geometry";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+export interface TrackDrawEnv {
+  showTooltip(event: MouseEvent, text: string): void;
+  hideTooltip(): void;
+  /** Hover text for a commit tick. */
+  tickText(hash: string): string;
+  /** Hover text for a track at the pointer (zoomed out). */
+  rowText(laneIndex: number, event: MouseEvent): string;
+  /** Hover text for a connector; only merge connectors carry words today. */
+  connectorText(laneIndex: number, kind: "fork" | "merge" | "stale"): string | undefined;
+  isDimmed(hash: string): boolean;
+  isWorktreeTip(hash: string): boolean;
+  status(hash: string): { ci?: string; pr?: number } | undefined;
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number> = {},
+  className?: string
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+  if (className) el.setAttribute("class", className);
+  return el;
+}
+
+function hover(el: Element, env: TrackDrawEnv, text: (event: MouseEvent) => string): void {
+  const show = (event: Event): void => {
+    const words = text(event as MouseEvent);
+    if (words) env.showTooltip(event as MouseEvent, words);
+  };
+  el.addEventListener("mouseenter", show);
+  el.addEventListener("mousemove", show);
+  el.addEventListener("mouseleave", () => env.hideTooltip());
+}
+
+function textAt(className: string, x: number, y: number, content: string): SVGTextElement {
+  const el = svgEl("text", { x, y, "text-anchor": "middle" }, className);
+  el.textContent = content;
+  return el;
+}
+
+/** Appends the track drawing for one scene to `svg`: row hover areas, connectors, strands, ticks, the newest-commit line, the hairline. */
+export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawEnv): void {
+  const defs = svgEl("defs");
+  svg.appendChild(defs);
+
+  // Whole-row hover areas sit underneath everything so a strand or tick still gets its own hover.
+  for (const row of scene.rows) {
+    const hit = svgEl(
+      "rect",
+      { x: scene.left, y: row.top, width: Math.max(scene.right - scene.left, 0), height: row.height, "data-lane": row.laneIndex },
+      "cd-track-hit"
+    );
+    hover(hit, env, (event) => env.rowText(row.laneIndex, event));
+    svg.appendChild(hit);
+  }
+
+  for (const connector of scene.connectors) {
+    const path = svgEl(
+      "path",
+      { d: connector.d, "data-lane": connector.laneIndex, fill: "none" },
+      `cd-connector cd-connector-${connector.kind} cd-lane-${connector.colorSlot}`
+    );
+    svg.appendChild(path);
+    const words = env.connectorText(connector.laneIndex, connector.kind);
+    if (words) {
+      const wide = svgEl("path", { d: connector.d, "data-lane": connector.laneIndex, fill: "none" }, "cd-connector-hit");
+      hover(wide, env, () => words);
+      svg.appendChild(wide);
+    }
+  }
+
+  const serial = ++drawSerial;
+  for (const row of scene.rows) drawStrands(svg, defs, row, serial);
+
+  for (const tick of scene.ticks) {
+    const h = tick.attach ? ATTACH_TICK_HALF_PX : TICK_HALF_PX;
+    const g = svgEl(
+      "g",
+      { "data-hash": tick.hash, "data-lane": tick.laneIndex, opacity: scene.tickOpacity },
+      `cd-tick cd-lane-${tick.colorSlot}${tick.attach ? " cd-tick-attach" : ""}${env.isDimmed(tick.hash) ? " cd-dimmed" : ""}`
+    );
+    if (tick.up) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: tick.y, y2: tick.y - h }, "cd-tick-up"));
+    if (tick.down) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: tick.y, y2: tick.y + h }, "cd-tick-down"));
+    const hit = svgEl("rect", { x: tick.x - 6, y: tick.y - h, width: 12, height: h * 2 }, "cd-tick-hit");
+    hover(hit, env, () => env.tickText(tick.hash));
+    g.appendChild(hit);
+    if (env.isWorktreeTip(tick.hash)) {
+      const side = 8;
+      const cx = tick.x + 9;
+      const cy = tick.y - h + 3;
+      g.appendChild(
+        svgEl("rect", { x: cx - side / 2, y: cy - side / 2, width: side, height: side, transform: `rotate(45 ${cx} ${cy})` }, "cd-tick-worktree")
+      );
+    }
+    const status = env.status(tick.hash);
+    if (status?.ci) g.appendChild(textAt("cd-node-ci", tick.x, tick.y + h + 12, status.ci));
+    if (status?.pr !== undefined) g.appendChild(textAt("cd-node-pr", tick.x, tick.y - h - 4, `#${status.pr}`));
+    svg.appendChild(g);
+  }
+
+  if (scene.newestLine) {
+    const { x, label, hover: words } = scene.newestLine;
+    const g = svgEl("g", {}, "cd-newest-line");
+    g.appendChild(svgEl("line", { x1: x, x2: x, y1: scene.top - 4, y2: scene.bottom }));
+    const nearRightEdge = x > scene.right - 180;
+    const text = textAt("cd-newest-label", x + (nearRightEdge ? -6 : 6), scene.top - 8, label);
+    text.setAttribute("text-anchor", nearRightEdge ? "end" : "start");
+    g.appendChild(text);
+    const hit = svgEl("rect", { x: x - 6, y: scene.top - 20, width: 12, height: scene.bottom - scene.top + 20 }, "cd-newest-hit");
+    hover(hit, env, () => words);
+    g.appendChild(hit);
+    svg.appendChild(g);
+  }
+
+  const hairline = svgEl("line", { x1: 0, x2: 0, y1: scene.top, y2: scene.bottom }, "cd-hairline");
+  hairline.style.setProperty("display", "none");
+  svg.appendChild(hairline);
+}
+
+// Clip path ids are document-wide: two repo views open at once must not share one, or a strand
+// would be clipped by the other repo's pinch ranges.
+let drawSerial = 0;
+
+function drawStrands(svg: SVGSVGElement, defs: SVGDefsElement, row: SceneRow, serial: number): void {
+  for (const strand of row.strands) {
+    const path = svgEl(
+      "path",
+      { d: strand.d, fill: "none", "data-lane": row.laneIndex, "data-name": strand.name },
+      `cd-strand cd-strand-${strand.side} cd-lane-${strand.colorSlot}${row.stub ? " cd-strand-stub" : ""}`
+    );
+    if (strand.solidRanges) {
+      const id = `cd-solid-${serial}-${row.laneIndex}`;
+      const clip = svgEl("clipPath", { id });
+      for (const [a, b] of strand.solidRanges) {
+        clip.appendChild(svgEl("rect", { x: a, y: row.top, width: b - a, height: row.height }));
+      }
+      defs.appendChild(clip);
+      path.setAttribute("clip-path", `url(#${id})`);
+    }
+    svg.appendChild(path);
+  }
+  if (row.staleStub) {
+    const s = row.staleStub;
+    svg.appendChild(
+      svgEl(
+        "path",
+        { d: `M ${s.x0} ${s.y} L ${s.x1} ${s.y}`, fill: "none", "data-lane": row.laneIndex, "data-name": s.name },
+        `cd-strand cd-strand-machine cd-strand-stale cd-lane-${s.colorSlot}`
+      )
+    );
+  }
+}
+
+/** Makes a thin vertical line follow the pointer across every track, so what else happened then can be read. Once per svg. */
+export function wireHairline(svg: SVGSVGElement): void {
+  const wired = svg as SVGSVGElement & { _cdHairlineWired?: boolean };
+  if (wired._cdHairlineWired) return;
+  wired._cdHairlineWired = true;
+  svg.addEventListener("mousemove", (event) => {
+    const line = svg.querySelector<SVGLineElement>("line.cd-hairline");
+    if (!line) return;
+    const x = (event as MouseEvent).clientX - svg.getBoundingClientRect().left;
+    line.setAttribute("x1", String(x));
+    line.setAttribute("x2", String(x));
+    // "inline", not removeProperty: happy-dom ignores a later display assignment once the property was cleared.
+    line.style.setProperty("display", "inline");
+  });
+  svg.addEventListener("mouseleave", () => {
+    const line = svg.querySelector<SVGLineElement>("line.cd-hairline");
+    if (line) line.style.setProperty("display", "none");
+  });
+}

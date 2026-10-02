@@ -236,38 +236,11 @@
   padding: 2px 8px;
   line-height: 1.4;
 }
-/* Which graph to show: My machine / GitHub / Compare. Pinned to the far end of the zoom row. */
-.cd-view-switch {
-  display: flex;
-  margin-left: auto;
-}
-.cd-view-switch button {
-  border-radius: 0;
-  margin-left: -1px;
-}
-.cd-view-switch button:first-child { border-radius: var(--radius-s) 0 0 var(--radius-s); margin-left: 0; }
-.cd-view-switch button:last-child { border-radius: 0 var(--radius-s) var(--radius-s) 0; }
-.cd-view-switch button[aria-pressed="true"] {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
+
 .cd-graph-svg {
   display: block;
 }
-/* Compare view: GitHub-only commits are hollow and dashed (not here yet); local-only commits
-   carry a blue ring (not on GitHub yet). Lane color is kept either way. */
-.cd-graph-svg .cd-node.cd-side-github {
-  fill-opacity: 0;
-  stroke-width: 2;
-  stroke-dasharray: 3 3;
-}
-.cd-graph-svg .cd-node.cd-lane-0.cd-side-github { stroke: var(--text-normal); }
-.cd-graph-svg .cd-node.cd-side-local {
-  stroke: var(--color-blue);
-  stroke-width: 3;
-}
-.cd-graph-svg .cd-capsule.cd-side-github { stroke-dasharray: 4 3; fill-opacity: 0.4; }
-.cd-graph-svg .cd-capsule.cd-side-local { stroke: var(--color-blue); stroke-width: 3; }
+
 .cd-graph-filter {
   display: flex;
   flex-direction: column;
@@ -311,22 +284,7 @@
   color: var(--text-muted);
   font-style: italic;
 }
-.cd-node-jump-flash {
-  fill: none;
-  stroke: var(--text-normal);
-  stroke-width: 2;
-  animation: cd-jump-flash 900ms ease-out;
-}
-@keyframes cd-jump-flash {
-  from {
-    r: 6;
-    opacity: 1;
-  }
-  to {
-    r: 24;
-    opacity: 0;
-  }
-}
+
 .cd-tooltip {
   position: absolute;
   z-index: 100;
@@ -340,40 +298,6 @@
   font-family: var(--font-text);
   font-size: 12px;
   pointer-events: none;
-}
-.cd-cluster-popup {
-  position: absolute;
-  z-index: 110;
-  max-height: 260px;
-  min-width: 220px;
-  max-width: 360px;
-  overflow-y: auto;
-  padding: 4px;
-  background: var(--background-primary);
-  color: var(--text-normal);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 4px;
-  box-shadow: var(--shadow-s);
-  font-family: var(--font-text);
-  font-size: 12px;
-}
-.cd-cluster-popup-row {
-  padding: 4px 8px;
-  border-radius: 3px;
-  cursor: pointer;
-}
-.cd-cluster-popup-row:hover {
-  background: var(--background-modifier-hover);
-}
-.cd-cluster-popup-hash {
-  font-family: var(--font-monospace);
-  color: var(--text-muted);
-  margin-right: 6px;
-}
-.cd-cluster-popup-author {
-  color: var(--text-muted);
-  margin-left: 10px;
-  white-space: nowrap;
 }
 
 /* Author filter: a row of pill buttons above the graph; the pressed one is the active filter */
@@ -402,79 +326,7 @@
   border-color: var(--interactive-accent);
   color: var(--text-on-accent);
 }
-/* Commits by someone other than the picked author */
-.cd-node.cd-dimmed, .cd-capsule.cd-dimmed { opacity: 0.2; }
 
-/* trunk (lane 0) nodes use the accent color, its connecting line stays
-   neutral; other lanes/worktree branches cycle through Obsidian's
-   theme-provided palette so each branch reads as a distinct color, in
-   both light and dark themes */
-/* The trunk is neutral, not the theme accent (often purple): no branch is drawn in purple, so
-   no two branches can share the trunk's color. */
-.cd-node {
-  fill: var(--text-normal);
-}
-.cd-edge {
-  stroke: var(--text-faint);
-  stroke-width: 2;
-}
-.cd-node.cd-lane-1, .cd-edge.cd-lane-1 { fill: var(--color-cyan); stroke: var(--color-cyan); }
-.cd-node.cd-lane-2, .cd-edge.cd-lane-2 { fill: var(--color-orange); stroke: var(--color-orange); }
-.cd-node.cd-lane-3, .cd-edge.cd-lane-3 { fill: var(--color-pink); stroke: var(--color-pink); }
-.cd-node.cd-lane-4, .cd-edge.cd-lane-4 { fill: var(--color-green); stroke: var(--color-green); }
-.cd-node.cd-lane-5, .cd-edge.cd-lane-5 { fill: var(--color-red); stroke: var(--color-red); }
-.cd-node.cd-lane-6, .cd-edge.cd-lane-6 { fill: var(--color-yellow); stroke: var(--color-yellow); }
-.cd-node.cd-lane-7, .cd-edge.cd-lane-7 { fill: var(--color-blue); stroke: var(--color-blue); }
-
-/* capsule fill stays neutral (set below); only its stroke follows the lane
-   color, matching how .cd-node/.cd-edge cycle through the same palette */
-.cd-capsule.cd-lane-1 { stroke: var(--color-cyan); }
-.cd-capsule.cd-lane-2 { stroke: var(--color-orange); }
-.cd-capsule.cd-lane-3 { stroke: var(--color-pink); }
-.cd-capsule.cd-lane-4 { stroke: var(--color-green); }
-.cd-capsule.cd-lane-5 { stroke: var(--color-red); }
-.cd-capsule.cd-lane-6 { stroke: var(--color-yellow); }
-.cd-capsule.cd-lane-7 { stroke: var(--color-blue); }
-
-/* stroke only, not fill — .cd-branch-edge/.cd-merge-edge are <path> curves
-   that must stay fill: none (set below); a combined rule with .cd-node's
-   fill would paint a filled wedge across the curve instead of a thin line */
-.cd-branch-edge.cd-lane-1, .cd-merge-edge.cd-lane-1 { stroke: var(--color-cyan); }
-.cd-branch-edge.cd-lane-2, .cd-merge-edge.cd-lane-2 { stroke: var(--color-orange); }
-.cd-branch-edge.cd-lane-3, .cd-merge-edge.cd-lane-3 { stroke: var(--color-pink); }
-.cd-branch-edge.cd-lane-4, .cd-merge-edge.cd-lane-4 { stroke: var(--color-green); }
-.cd-branch-edge.cd-lane-5, .cd-merge-edge.cd-lane-5 { stroke: var(--color-red); }
-.cd-branch-edge.cd-lane-6, .cd-merge-edge.cd-lane-6 { stroke: var(--color-yellow); }
-.cd-branch-edge.cd-lane-7, .cd-merge-edge.cd-lane-7 { stroke: var(--color-blue); }
-
-.cd-node-merge {
-  stroke: var(--text-normal);
-  stroke-width: 2;
-}
-
-.cd-branch-edge,
-.cd-merge-edge {
-  stroke: var(--interactive-accent);
-  stroke-width: 1.5;
-  fill: none;
-  /* Faint until the branch is hovered in the rail: dozens of long connectors to the trunk cross
-     each other, and at full strength they bury the graph. */
-  opacity: 0.28;
-}
-.cd-branch-edge.cd-connector-focus,
-.cd-merge-edge.cd-connector-focus {
-  opacity: 1;
-  stroke-width: 2.5;
-}
-.cd-ahead-edge {
-  stroke: var(--interactive-accent);
-  stroke-width: 2;
-  stroke-dasharray: 1 6;
-}
-.cd-origin-tick {
-  stroke: var(--text-faint);
-  stroke-dasharray: 2 2;
-}
 .cd-ruler-bg {
   fill: var(--background-secondary-alt);
 }
@@ -494,27 +346,6 @@
   font-size: 11px;
   pointer-events: none;
 }
-.cd-rail-more text {
-  fill: var(--text-muted);
-  font-family: var(--font-monospace);
-  font-size: 10px;
-}
-.cd-rail-more { pointer-events: all; }
-/* Status for a branch that isn't merged into main / has work that isn't on GitHub. Filled pills
-   (not outlines) so they can't be mistaken for the outlined branch colors; always in words. */
-.cd-rail-stripe-unmerged { fill: var(--color-orange); }
-.cd-rail-stripe-unpublished { fill: var(--color-red); }
-.cd-rail-flag-bg-unmerged { fill: var(--color-orange); }
-.cd-rail-flag-bg-unpublished { fill: var(--color-red); }
-text.cd-rail-flag {
-  fill: var(--background-primary);
-  font-family: var(--font-monospace);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  pointer-events: none;
-}
-.cd-rail-flag-bg { pointer-events: none; }
 
 .cd-attention-bar {
   display: flex;
@@ -544,97 +375,10 @@ text.cd-rail-flag {
 .cd-attention-line span { font-family: var(--font-monospace); color: var(--text-normal); }
 .cd-attention-unpublished { --cd-attention-color: var(--color-red); }
 .cd-attention-unmerged { --cd-attention-color: var(--color-orange); }
-.cd-rail-dot { fill: var(--text-normal); }
-.cd-rail-dot.cd-lane-1 { fill: var(--color-cyan); }
-.cd-rail-dot.cd-lane-2 { fill: var(--color-orange); }
-.cd-rail-dot.cd-lane-3 { fill: var(--color-pink); }
-.cd-rail-dot.cd-lane-4 { fill: var(--color-green); }
-.cd-rail-dot.cd-lane-5 { fill: var(--color-red); }
-.cd-rail-dot.cd-lane-6 { fill: var(--color-yellow); }
-.cd-rail-dot.cd-lane-7 { fill: var(--color-blue); }
-
-line.cd-flag-leader {
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-  pointer-events: none;
-  color: var(--text-normal);
-}
-line.cd-flag-leader.cd-lane-1 { color: var(--color-cyan); }
-line.cd-flag-leader.cd-lane-2 { color: var(--color-orange); }
-line.cd-flag-leader.cd-lane-3 { color: var(--color-pink); }
-line.cd-flag-leader.cd-lane-4 { color: var(--color-green); }
-line.cd-flag-leader.cd-lane-5 { color: var(--color-red); }
-line.cd-flag-leader.cd-lane-6 { color: var(--color-yellow); }
-line.cd-flag-leader.cd-lane-7 { color: var(--color-blue); }
-
-/* Merge marker: a filled badge with a check mark in the branch's color, on the trunk commit where
-   that branch merged. Hovering the branch's name in the rail enlarges it and draws a line to it. */
-.cd-merge-marker {
-  color: var(--text-normal);
-  cursor: default;
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 0.12s ease-out;
-}
-.cd-merge-marker circle { fill: currentColor; stroke: var(--background-primary); stroke-width: 1.5; }
-.cd-merge-check {
-  fill: none;
-  stroke: var(--background-primary);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.cd-merge-marker-focus { transform: scale(1.7); }
-.cd-merge-marker.cd-lane-1 { color: var(--color-cyan); }
-.cd-merge-marker.cd-lane-2 { color: var(--color-orange); }
-.cd-merge-marker.cd-lane-3 { color: var(--color-pink); }
-.cd-merge-marker.cd-lane-4 { color: var(--color-green); }
-.cd-merge-marker.cd-lane-5 { color: var(--color-red); }
-.cd-merge-marker.cd-lane-6 { color: var(--color-yellow); }
-.cd-merge-marker.cd-lane-7 { color: var(--color-blue); }
-
-/* The newest commit on this machine: a ring round its dot and a filled tag with words. */
-.cd-newest-local { cursor: default; }
-.cd-newest-local-ring { fill: none; stroke: var(--text-normal); stroke-width: 2; }
-.cd-newest-local-pill { fill: var(--text-normal); }
-text.cd-newest-local-text {
-  font-family: var(--font-monospace);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  fill: var(--background-primary);
-}
 
 /* The one word at the right of a rail row: is this branch in sync with GitHub? Always words. */
 /* A branch with an active worktree gets a small folder after its name */
 .cd-rail-worktree { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
-
-text.cd-rail-sync {
-  font-family: var(--font-monospace);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  fill: var(--text-muted);
-  pointer-events: none;
-}
-text.cd-rail-sync-synced { fill: var(--color-green); }
-text.cd-rail-sync-ahead { fill: var(--color-blue); }
-text.cd-rail-sync-behind, text.cd-rail-sync-differs { fill: var(--color-orange); }
-text.cd-rail-sync-diverged, text.cd-rail-sync-localonly { fill: var(--color-red); }
-text.cd-rail-sync-githubonly, text.cd-rail-sync-allongithub { fill: var(--text-muted); }
-
-/* A tip that is scrolled out of view: an edge chip with its date, at the end of the leader line */
-.cd-flag-offscreen rect { fill: var(--background-primary); stroke: currentColor; stroke-width: 1.5; }
-.cd-flag-offscreen text { fill: var(--text-normal); font-family: var(--font-monospace); font-size: 11px; }
-.cd-flag-offscreen { color: var(--text-normal); pointer-events: none; }
-.cd-flag-offscreen.cd-lane-1 { color: var(--color-cyan); }
-.cd-flag-offscreen.cd-lane-2 { color: var(--color-orange); }
-.cd-flag-offscreen.cd-lane-3 { color: var(--color-pink); }
-.cd-flag-offscreen.cd-lane-4 { color: var(--color-green); }
-.cd-flag-offscreen.cd-lane-5 { color: var(--color-red); }
-.cd-flag-offscreen.cd-lane-6 { color: var(--color-yellow); }
-.cd-flag-offscreen.cd-lane-7 { color: var(--color-blue); }
 
 /* A rail row with a tip to go to is a button */
 .cd-rail-row[role="button"] { cursor: pointer; }
@@ -642,59 +386,6 @@ text.cd-rail-sync-githubonly, text.cd-rail-sync-allongithub { fill: var(--text-m
 .cd-rail-row[role="button"]:focus-visible { outline: none; }
 .cd-rail-row[role="button"]:focus-visible .cd-rail-hit { stroke: var(--interactive-accent); stroke-width: 2; }
 
-/* Sync shading: ahead = blue (push), behind = orange (pull), diverged = red (merge), no upstream
-   = grey hatching (publish). State is also carried by text (label + the word on its rail row), never color
-   alone. Sets --cd-sync-color per state so the zone, boundary, label and chip share one source. */
-.cd-sync-ahead { --cd-sync-color: var(--color-blue); }
-.cd-sync-behind { --cd-sync-color: var(--color-orange); }
-.cd-sync-diverged { --cd-sync-color: var(--color-red); }
-.cd-sync-noUpstream { --cd-sync-color: var(--text-faint); }
-rect.cd-sync-zone {
-  fill: color-mix(in srgb, var(--cd-sync-color) 16%, transparent);
-  /* a crisp edge, so neighbouring bands read as separate even where they sit close together */
-  stroke: color-mix(in srgb, var(--cd-sync-color) 40%, transparent);
-  stroke-width: 1;
-  pointer-events: none;
-}
-rect.cd-sync-zone.cd-sync-noUpstream { fill: url(#cd-sync-hatch); }
-/* A branch that has merged back, or a name missing from GitHub whose commits are all there: the
-   same shading as above, only much fainter, with no edge. Words are in the tooltip. */
-rect.cd-sync-faint {
-  fill: color-mix(in srgb, var(--cd-sync-color) 8%, transparent);
-  stroke: none;
-  pointer-events: all; /* so the tooltip works; nodes are drawn later and stay on top */
-}
-rect.cd-sync-zone.cd-sync-noUpstream.cd-sync-faint { fill: url(#cd-sync-hatch); opacity: 0.45; }
-rect.cd-sync-held.cd-sync-faint { fill: color-mix(in srgb, var(--text-faint) 14%, transparent); stroke: none; }
-rect.cd-sync-quiet-band { fill: url(#cd-sync-hatch); opacity: 0.35; pointer-events: all; }
-/* Commits GitHub has that this machine already holds under another branch: neutral and darker
-   than the orange "new to you" band beside it, so the two numbers can't be read as one pile. */
-rect.cd-sync-held {
-  fill: color-mix(in srgb, var(--text-faint) 30%, transparent);
-  stroke: color-mix(in srgb, var(--text-faint) 50%, transparent);
-  stroke-width: 1;
-  pointer-events: all; /* so the tooltip works; nodes are drawn later and stay on top */
-}
-text.cd-sync-label.cd-sync-held-label { fill: var(--text-muted); }
-.cd-sync-hatch-line { stroke: color-mix(in srgb, var(--text-faint) 55%, transparent); stroke-width: 2; }
-line.cd-sync-boundary {
-  stroke: var(--cd-sync-color);
-  stroke-width: 2;
-  stroke-dasharray: 3 3;
-  pointer-events: none;
-}
-text.cd-sync-label {
-  fill: var(--cd-sync-color);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  pointer-events: none;
-  /* a background-colored outline keeps the words readable where they cross a capsule or line */
-  paint-order: stroke;
-  stroke: var(--background-primary);
-  stroke-width: 3.5px;
-  stroke-linejoin: round;
-}
 .cd-grid-line {
   stroke: var(--background-modifier-border);
   stroke-width: 1;
@@ -738,17 +429,7 @@ text.cd-sync-label {
   font-size: 10px;
   font-weight: 600;
 }
-.cd-node-message {
-  fill: var(--text-normal);
-  font-family: var(--font-text);
-  font-size: 10px;
-  font-weight: 500;
-}
-.cd-node-meta {
-  fill: var(--text-faint);
-  font-family: var(--font-monospace);
-  font-size: 9px;
-}
+
 .cd-node-ci {
   fill: var(--text-muted);
   font-size: 11px;
@@ -866,25 +547,81 @@ text.cd-sync-label {
   padding: 16px;
 }
 
-/* default stroke = lane 0 (trunk), matching .cd-node's lane-0 accent fill;
-   the .cd-capsule.cd-lane-N rules above are more specific and still win */
-.cd-capsule {
-  fill: var(--background-secondary);
-  stroke: var(--text-normal);
-  stroke-width: 2;
-  cursor: pointer;
+/* ── Sync tracks ───────────────────────────────────────────────────────────
+   One custom property per branch colour slot; strands, connectors, ticks and rail names read it. */
+.cd-lane-0 { --cd-lane-color: var(--text-normal); }
+.cd-lane-1 { --cd-lane-color: var(--color-cyan); }
+.cd-lane-2 { --cd-lane-color: var(--color-orange); }
+.cd-lane-3 { --cd-lane-color: var(--color-pink); }
+.cd-lane-4 { --cd-lane-color: var(--color-green); }
+.cd-lane-5 { --cd-lane-color: var(--color-red); }
+.cd-lane-6 { --cd-lane-color: var(--color-yellow); }
+.cd-lane-7 { --cd-lane-color: var(--color-blue); }
+
+.cd-graph-svg path.cd-strand {
+  stroke: var(--cd-lane-color, var(--text-normal));
+  stroke-width: 1.7;
+  stroke-linecap: butt;
+  fill: none;
 }
-/* marks a capsule holding a worktree's current HEAD; text-normal contrasts
-   with the capsule's neutral fill in both themes (an unstyled SVG shape
-   defaults to black fill, invisible in dark mode). Hover passes through to
-   the capsule underneath, like its label. */
-.cd-capsule-worktree-marker {
-  fill: var(--text-normal);
-  pointer-events: none;
+/* Dashes mean one thing: the branch name is on your machine. */
+.cd-graph-svg path.cd-strand-machine { stroke-dasharray: 5 4; }
+.cd-graph-svg path.cd-connector {
+  stroke: var(--cd-lane-color, var(--text-normal));
+  stroke-width: 1.7;
+  fill: none;
+  opacity: 0.55;
 }
-.cd-capsule-label {
-  font-size: 12px;
-  font-weight: 600;
-  fill: var(--text-normal);
-  pointer-events: none;
+.cd-graph-svg path.cd-connector.cd-connector-focus { opacity: 1; stroke-width: 2.4; }
+.cd-graph-svg path.cd-connector-hit { stroke: transparent; stroke-width: 12; fill: none; pointer-events: stroke; }
+.cd-graph-svg rect.cd-track-hit { fill: transparent; pointer-events: all; }
+
+.cd-graph-svg g.cd-tick line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
+.cd-graph-svg g.cd-tick.cd-tick-attach line { stroke-width: 3; }
+.cd-graph-svg g.cd-tick line.cd-tick-down { stroke-dasharray: 3 2; }
+.cd-graph-svg g.cd-tick rect.cd-tick-hit { fill: transparent; pointer-events: all; }
+.cd-graph-svg g.cd-tick:hover rect.cd-tick-hit { stroke: var(--text-muted); stroke-width: 1; }
+.cd-graph-svg g.cd-tick.cd-dimmed { opacity: 0.2 !important; }
+.cd-graph-svg rect.cd-tick-worktree { fill: var(--cd-lane-color, var(--text-normal)); stroke: var(--background-primary); stroke-width: 1; }
+
+.cd-graph-svg g.cd-newest-line line { stroke: var(--text-normal); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.cd-graph-svg text.cd-newest-label { fill: var(--text-normal); font-size: 11px; font-family: var(--font-monospace); }
+.cd-graph-svg rect.cd-newest-hit { fill: transparent; pointer-events: all; }
+
+.cd-graph-svg line.cd-hairline { stroke: var(--text-muted); stroke-width: 1; opacity: 0.5; pointer-events: none; }
+
+/* Rail names take their strand's colour; the dot beside them too. */
+.cd-rail-name.cd-lane-0, .cd-rail-name.cd-lane-1, .cd-rail-name.cd-lane-2, .cd-rail-name.cd-lane-3,
+.cd-rail-name.cd-lane-4, .cd-rail-name.cd-lane-5, .cd-rail-name.cd-lane-6, .cd-rail-name.cd-lane-7 {
+  fill: var(--cd-lane-color, var(--text-normal));
 }
+text.cd-rail-note { fill: var(--text-muted); font-size: 10px; font-family: var(--font-monospace); pointer-events: none; }
+
+.cd-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; flex-shrink: 0; }
+.cd-legend-group { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-muted); }
+.cd-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.cd-legend-swatch { flex: none; }
+.cd-legend-swatch line, .cd-legend-swatch path { stroke-width: 1.7; fill: none; }
+.cd-legend-github { stroke: var(--text-normal); }
+.cd-legend-machine { stroke: var(--text-normal); stroke-dasharray: 5 4; }
+.cd-legend-machine-b { stroke: var(--color-orange); stroke-dasharray: 5 4; }
+.cd-legend-newest { stroke: var(--text-normal); stroke-dasharray: 6 4; }
+.cd-legend-tick { stroke: var(--text-normal); stroke-width: 1.5 !important; }
+.cd-legend-tick-thick { stroke-width: 3 !important; }
+.cd-legend-tick-down { stroke-dasharray: 3 2; }
+
+/* The dot beside a track's name in the rail takes the strand's colour. */
+.cd-rail-dot { fill: var(--cd-lane-color, var(--text-normal)); }
+
+/* Jump flash and keyboard focus on a tick. The flash only animates when motion is allowed;
+   with reduced motion the tick just shows the outline. */
+.cd-graph-svg g.cd-tick.cd-tick-flash rect.cd-tick-hit { stroke: var(--interactive-accent); stroke-width: 2; }
+@media (prefers-reduced-motion: no-preference) {
+  .cd-graph-svg g.cd-tick.cd-tick-flash rect.cd-tick-hit { animation: cd-tick-pulse 0.9s ease-out 1; }
+  @keyframes cd-tick-pulse {
+    from { stroke-width: 6; stroke-opacity: 1; }
+    to { stroke-width: 2; stroke-opacity: 0.6; }
+  }
+}
+.cd-graph-svg g.cd-tick.cd-tick-focus rect.cd-tick-hit { stroke: var(--interactive-accent); stroke-width: 2; }
+.cd-graph-canvas:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
