@@ -99,12 +99,17 @@ describe("drawTrackScene ticks", () => {
     expect(svg.querySelectorAll("g.cd-tick-attach")).toHaveLength(2);
   });
 
-  it("makes the tick reach 15px each way, and an attach tick 22px", () => {
+  it("starts each half of a tick on its own strand and reaches 18px beyond it (22px for an attach tick)", () => {
     const svg = draw(fixture().scene);
-    const plain = svg.querySelector('g.cd-tick[data-hash="c1"] .cd-tick-up')!;
-    expect(Number(plain.getAttribute("y2"))).toBe(Number(plain.getAttribute("y1")) - 15);
-    const attach = svg.querySelector('g.cd-tick[data-hash="c2"] .cd-tick-up')!;
-    expect(Number(attach.getAttribute("y2"))).toBe(Number(attach.getAttribute("y1")) - 22);
+    // the trunk row's centre is y 65: the GitHub strand is at 61, the machine strand at 69
+    const half = (hash: string, which: "up" | "down") => {
+      const line = svg.querySelector(`g.cd-tick[data-hash="${hash}"] .cd-tick-${which}`)!;
+      return [Number(line.getAttribute("y1")), Number(line.getAttribute("y2"))];
+    };
+    expect(half("c1", "up")).toEqual([61, 43]);
+    expect(half("c1", "down")).toEqual([69, 87]);
+    expect(half("c2", "up")).toEqual([61, 39]);
+    expect(half("c2", "down")).toEqual([69, 91]);
   });
 
   it("shows the commit text on hover and fades commits by someone else", () => {

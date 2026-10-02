@@ -5,7 +5,8 @@ export const PINCH_HALF_PX = 9;
 export const PINCH_HOLE_PX = 3;
 export const STUB_LENGTH_PX = 14;
 export const CORNER_RADIUS_PX = 12;
-export const TICK_HALF_PX = 15;
+// How far a tick reaches beyond its own strand (up from the GitHub strand, down from the machine one).
+export const TICK_HALF_PX = 18;
 export const ATTACH_TICK_HALF_PX = 22;
 export const TICK_FADE_START_PX_PER_DAY = 30;
 export const TICK_FADE_FULL_PX_PER_DAY = 60;
