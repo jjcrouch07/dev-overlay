@@ -110,9 +110,9 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   // Is a merge commit in your main's history, in GitHub's main's, or both? Worked out from the
   // two main branches themselves, whichever view this is.
   const byHash = new Map(commits.map((c) => [c.hash, c]));
-  const ancestorsOf = (tipHash: string | undefined): Set<string> => {
+  const ancestorsOf = (tipHashes: Array<string | undefined>): Set<string> => {
     const seen = new Set<string>();
-    const stack = tipHash ? [tipHash] : [];
+    const stack = tipHashes.filter((hash): hash is string => hash !== undefined);
     while (stack.length > 0) {
       const hash = stack.pop()!;
       if (seen.has(hash)) continue;
@@ -121,8 +121,13 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
     }
     return seen;
   };
-  const yourMain = ancestorsOf(localTips.find((t) => t.name === trunkName)?.tipHash);
-  const githubMain = ancestorsOf(remoteTips.find((t) => t.name === trunkName)?.tipHash);
+  const yourMain = ancestorsOf([localTips.find((t) => t.name === trunkName)?.tipHash]);
+  const githubMain = ancestorsOf([remoteTips.find((t) => t.name === trunkName)?.tipHash]);
+  // Is a commit anywhere in this machine's branches, or in GitHub's? Only worked out when a route
+  // has a merge on it to describe.
+  const needsReach = graph.lanes.some((lane) => (lane.route?.steps.length ?? 0) > 0);
+  const onYourBranches = needsReach ? ancestorsOf(localTips.map((t) => t.tipHash)) : new Set<string>();
+  const onGithubBranches = needsReach ? ancestorsOf(remoteTips.map((t) => t.tipHash)) : new Set<string>();
   const localByName = new Map(localTips.map((tip) => [tip.name, tip]));
   const remoteByName = new Map(remoteTips.map((tip) => [tip.name, tip]));
   const lanes = graph.lanes.map((lane) => {
@@ -143,6 +148,11 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
                 onYourMain: yourMain.has(lane.route.entry.hash),
                 onGithubMain: githubMain.has(lane.route.entry.hash),
               },
+              steps: lane.route.steps.map((step) => ({
+                ...step,
+                onMachine: onYourBranches.has(step.hash),
+                onGithub: onGithubBranches.has(step.hash),
+              })),
             },
           }
         : {}),
@@ -153,5 +163,23 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   const drawn = new Set(graph.commits.map((c) => c.hash));
   const trunkLabel =
     view === "mine" || !canUseRemote ? "your main" : view === "gh" ? "GitHub's main" : "main (yours or GitHub's)";
-  return { ...graph, lanes, trunkLabel, branchTags: tags.filter((tag) => drawn.has(tag.hash)) };
+  // The newest commit on this machine: the latest of your own branch tips. The GitHub view draws
+  // only GitHub's side, so it has none.
+  const showsYourSide = view !== "gh" || !canUseRemote;
+  const newestLocal = showsYourSide
+    ? localTips
+        .filter((tip) => drawn.has(tip.tipHash))
+        .reduce<BranchTip | undefined>(
+          (latest, tip) =>
+            !latest || (byHash.get(tip.tipHash)?.authorDate ?? "") > (byHash.get(latest.tipHash)?.authorDate ?? "") ? tip : latest,
+          undefined
+        )
+    : undefined;
+  return {
+    ...graph,
+    lanes,
+    trunkLabel,
+    branchTags: tags.filter((tag) => drawn.has(tag.hash)),
+    ...(newestLocal ? { newestLocalHash: newestLocal.tipHash } : {}),
+  };
 }

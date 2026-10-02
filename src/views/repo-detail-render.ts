@@ -152,18 +152,41 @@ function routeCommitText(commit: RouteCommit): string {
  * (with its author and date and which main has it), and every merge it passed through to get there.
  * All of it comes straight from the commit history.
  */
-function describeMergeRoute(branchName: string, mainLabel: string, route: MergeRoute): string {
+function whereCommitLives(onMachine: boolean | undefined, onGithub: boolean | undefined): string {
+  return onMachine && onGithub
+    ? ", which is on your machine and on GitHub"
+    : onGithub
+      ? ", which is only on GitHub (you haven't pulled it)"
+      : onMachine
+        ? ", which is only on your machine (not pushed)"
+        : "";
+}
+
+function describeMergeRoute(
+  branchName: string,
+  mainLabel: string,
+  route: MergeRoute,
+  mergedInto?: GraphLane["mergedInto"]
+): string {
   const entry = route.entry;
-  const where =
-    entry.onYourMain && entry.onGithubMain
-      ? ", which is on your machine and on GitHub"
-      : entry.onGithubMain
-        ? ", which is only on GitHub (you haven't pulled it)"
-        : entry.onYourMain
-          ? ", which is only on your machine (not pushed)"
-          : "";
+  const entryWhere = whereCommitLives(entry.onYourMain, entry.onGithubMain);
+  const joinStep = mergedInto ? route.steps.find((step) => step.hash === mergedInto.hash) : undefined;
+  if (mergedInto && joinStep) {
+    const joinWhere = whereCommitLives(joinStep.onMachine, joinStep.onGithub);
+    const via = route.steps.length > 1 ? ` Route: ${route.steps.map(routeCommitText).join(" → ")} → entered.` : "";
+    return (
+      `${branchName} is in ${mainLabel}. It was merged into ${mergedInto.branchName} at ${routeCommitText(joinStep)}${joinWhere}. ` +
+      `${mergedInto.branchName} then entered ${mainLabel} at ${routeCommitText(entry)}${entryWhere}.${via}`
+    );
+  }
   const via = route.steps.length > 0 ? ` Route: ${route.steps.map(routeCommitText).join(" → ")} → entered.` : "";
-  return `${branchName} is in ${mainLabel}. It entered at ${routeCommitText(entry)}${where}.${via}`;
+  return `${branchName} is in ${mainLabel}. It entered at ${routeCommitText(entry)}${entryWhere}.${via}`;
+}
+
+// Where a branch's merge marker and merge-back connector go: the merge into the branch it joined on
+// its way to main when that merge is drawn, otherwise the commit where it entered main.
+function mergePointHash(lane: GraphLane, drawn: Map<string, unknown>): string | null {
+  return lane.mergedInto && drawn.has(lane.mergedInto.hash) ? lane.mergedInto.hash : lane.mergeCommitHash;
 }
 
 // Which main "not merged" means depends on the view: your main, GitHub's, or (in Compare) neither.
@@ -1421,11 +1444,12 @@ export function renderRepoDetail(
           );
         }
       }
-      if (lane.merged && lane.mergeCommitHash) {
+      const mergePoint = mergePointHash(lane, graphCommitsByHash);
+      if (lane.merged && mergePoint) {
         const trueLast = resolveAnyPoint(laneCommits[laneCommits.length - 1].hash);
         if (trueLast) {
           drawLaneConnector(
-            lane.mergeCommitHash,
+            mergePoint,
             trueLast,
             `cd-merge-edge cd-lane-${laneSlot(lane.index)}`,
             "anchor-to-other",
@@ -1661,6 +1685,43 @@ export function renderRepoDetail(
     const MARKER_RISE_PX = 13; // from the top of the commit to the marker's center
     const OFFSCREEN_EDGE_INSET_PX = 6;
     const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
+
+    // The newest commit on this machine: a ring round its dot and a tag under its labels, so the
+    // most up-to-date local copy can be found without reading hashes. Only drawn when that commit
+    // is on screen.
+    const newestLocal = data.graph.newestLocalHash ? graphCommitsByHash.get(data.graph.newestLocalHash) : undefined;
+    const newestLocalPoint = newestLocal ? pointsByHash.get(newestLocal.hash) : undefined;
+    if (newestLocal && newestLocalPoint) {
+      const ringRadius = (capsuleMemberHashes.has(newestLocal.hash) ? BUBBLE_RADIUS : NODE_RADIUS) + 4;
+      const tagY = newestLocalPoint.py + NODE_RADIUS + 16 + MESSAGE_LINE_HEIGHT_PX * 3 + 8;
+      const mark = document.createElementNS(SVG_NS, "g");
+      mark.setAttribute("class", "cd-newest-local");
+      mark.setAttribute("data-hash", newestLocal.hash);
+      const ring = document.createElementNS(SVG_NS, "circle");
+      ring.setAttribute("class", "cd-newest-local-ring");
+      ring.setAttribute("cx", String(newestLocalPoint.px));
+      ring.setAttribute("cy", String(newestLocalPoint.py));
+      ring.setAttribute("r", String(ringRadius));
+      const pill = document.createElementNS(SVG_NS, "rect");
+      pill.setAttribute("class", "cd-newest-local-pill");
+      pill.setAttribute("x", String(newestLocalPoint.px - 62));
+      pill.setAttribute("y", String(tagY - 10));
+      pill.setAttribute("width", "124");
+      pill.setAttribute("height", "18");
+      pill.setAttribute("rx", "3");
+      const words = document.createElementNS(SVG_NS, "text");
+      words.setAttribute("class", "cd-newest-local-text");
+      words.setAttribute("x", String(newestLocalPoint.px));
+      words.setAttribute("y", String(tagY + 3));
+      words.setAttribute("text-anchor", "middle");
+      words.textContent = "YOUR NEWEST LOCAL";
+      mark.append(ring, pill, words);
+      attachTooltip(
+        mark,
+        `The newest commit on your machine: ${routeCommitText(newestLocal)}. Commits only on GitHub are not counted.`
+      );
+      svg.appendChild(mark);
+    }
     const laneByName = new Map(data.graph.lanes.map((l) => [l.branchName, l]));
     // Branches with no lane of their own (fast-forwarded into the trunk, say), listed on the rail
     // row of the lane their tip sits on.
@@ -1684,11 +1745,13 @@ export function renderRepoDetail(
     }
     const mergeTargetsByLane = new Map<number, MergeTarget[]>();
     const mergeDateByLane = new Map<number, string>();
+    const joinedBranchByLane = new Map<number, string>(); // lanes marked where they joined another branch
     const mergedAt = new Map<string, GraphLane[]>();
     for (const lane of data.graph.lanes) {
-      if (lane.index === 0 || !lane.merged || !lane.mergeCommitHash) continue;
-      if (!graphCommitsByHash.has(lane.mergeCommitHash)) continue;
-      mergedAt.set(lane.mergeCommitHash, [...(mergedAt.get(lane.mergeCommitHash) ?? []), lane]);
+      if (lane.index === 0 || !lane.merged) continue;
+      const markAt = mergePointHash(lane, graphCommitsByHash);
+      if (!markAt || !graphCommitsByHash.has(markAt)) continue;
+      mergedAt.set(markAt, [...(mergedAt.get(markAt) ?? []), lane]);
     }
     for (const [hash, group] of mergedAt) {
       const commit = graphCommitsByHash.get(hash)!;
@@ -1696,9 +1759,10 @@ export function renderRepoDetail(
       const date = formatCommitDate(commit.authorDate);
       group.forEach((lane, i) => {
         mergeDateByLane.set(lane.index, date);
+        if (lane.mergedInto?.hash === hash) joinedBranchByLane.set(lane.index, lane.mergedInto.branchName);
         const mainLabel = data.graph.trunkLabel ?? "main";
         const text = lane.route
-          ? describeMergeRoute(lane.branchName, mainLabel, lane.route)
+          ? describeMergeRoute(lane.branchName, mainLabel, lane.route, lane.mergedInto)
           : `${lane.branchName} is in ${mainLabel}. It entered at ${date}.`;
         if (!point) {
           // Scrolled out of view (or filtered out): remember which edge it lies past.
@@ -1767,9 +1831,11 @@ export function renderRepoDetail(
           lane.index === 0
             ? ""
             : lane.merged
-              ? mergeDate
-                ? `in ${data.graph.trunkLabel ?? "main"}, entered ${mergeDate}`
-                : `in ${data.graph.trunkLabel ?? "main"}`
+              ? joinedBranchByLane.has(lane.index)
+                ? `in ${data.graph.trunkLabel ?? "main"} through ${joinedBranchByLane.get(lane.index)}, merged into it ${mergeDate}`
+                : mergeDate
+                  ? `in ${data.graph.trunkLabel ?? "main"}, entered ${mergeDate}`
+                  : `in ${data.graph.trunkLabel ?? "main"}`
               : attention.get(lane.index)?.unmerged
                 ? `not merged into ${data.graph.trunkLabel ?? "main"}`
                 : "";

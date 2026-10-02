@@ -53,6 +53,76 @@ describe("the route a branch took into main", () => {
   });
 });
 
+describe("merged into another branch on the way to main", () => {
+  it("names the branch and the merge commit a branch joined, when it reached main through another branch", () => {
+    const lane = laneOf(buildCommitGraph(commits, tips, "main"), "A");
+    expect(lane.mergedInto).toEqual({ hash: "mAB", branchName: "B" });
+    expect(lane.mergeCommitHash).toBe("M"); // still where it reached main
+  });
+
+  it("uses the last merge before main when there are several, so it names the branch that went into main", () => {
+    // A -> mAB (on B) -> mBC (on C) -> M. A's last stop before main is C's merge.
+    const chain = [
+      ...commits.filter((x) => x.hash !== "M"),
+      c("c3", ["c1"], "2026-01-05T12:00:00Z", "work on C", "Cy"),
+      c("mBC", ["c3", "mAB"], "2026-01-06T00:00:00Z", "Merge B into C", "Cy"),
+      c("M", ["c2", "mBC"], "2026-01-08T00:00:00Z", "Merge C into main", "Josh"),
+    ];
+    const chainTips: BranchTip[] = [...tips.filter((t) => t.name !== "main"), { name: "main", tipHash: "M" }, { name: "C", tipHash: "mBC" }];
+    const g = buildCommitGraph(chain, chainTips, "main");
+    expect(laneOf(g, "A").mergedInto).toEqual({ hash: "mBC", branchName: "C" });
+    expect(laneOf(g, "B").mergedInto).toEqual({ hash: "mBC", branchName: "C" });
+  });
+
+  it("is absent for a branch merged straight into main, and for the one that took the others in", () => {
+    const g = buildCommitGraph(commits, tips, "main");
+    expect(laneOf(g, "B").mergedInto).toBeUndefined();
+    expect(laneOf(g, "main").mergedInto).toBeUndefined();
+  });
+
+  it("is absent for a branch that is not in main", () => {
+    const lonely = [...commits, c("x1", ["c2"], "2026-01-06T00:00:00Z", "unmerged work", "Xi")];
+    expect(laneOf(buildCommitGraph(lonely, [...tips, { name: "X", tipHash: "x1" }], "main"), "X").mergedInto).toBeUndefined();
+  });
+});
+
+describe("where each merge on the route lives", () => {
+  const laneNamed = (g: ReturnType<typeof buildGraphForView>, name: string) => g.lanes.find((l) => l.branchName === name)!;
+
+  it("says a step is on your machine and on GitHub when both have it", () => {
+    const g = buildGraphForView({
+      commits,
+      localTips: [{ name: "main", tipHash: "M" }, { name: "A", tipHash: "a1" }, { name: "B", tipHash: "mAB" }],
+      remoteTips: [{ name: "main", tipHash: "M" }],
+      trunkName: "main",
+      view: "compare",
+    });
+    expect(laneNamed(g, "A").route!.steps[0]).toMatchObject({ hash: "mAB", onMachine: true, onGithub: true });
+  });
+
+  it("says a step is only on your machine when GitHub has not got it", () => {
+    const g = buildGraphForView({
+      commits,
+      localTips: [{ name: "main", tipHash: "M" }, { name: "A", tipHash: "a1" }, { name: "B", tipHash: "mAB" }],
+      remoteTips: [{ name: "main", tipHash: "c2" }],
+      trunkName: "main",
+      view: "compare",
+    });
+    expect(laneNamed(g, "A").route!.steps[0]).toMatchObject({ onMachine: true, onGithub: false });
+  });
+
+  it("says a step is only on GitHub when you have not pulled it", () => {
+    const g = buildGraphForView({
+      commits,
+      localTips: [{ name: "main", tipHash: "c2" }],
+      remoteTips: [{ name: "main", tipHash: "M" }, { name: "A", tipHash: "a1" }, { name: "B", tipHash: "mAB" }],
+      trunkName: "main",
+      view: "compare",
+    });
+    expect(laneNamed(g, "A").route!.steps[0]).toMatchObject({ onMachine: false, onGithub: true });
+  });
+});
+
 describe("what counts as merged", () => {
   it("counts a branch whose tip is already on main's own line (fast-forwarded) as in main", () => {
     const lane = laneOf(buildCommitGraph(commits, [...tips, { name: "ff", tipHash: "c2" }], "main"), "ff");

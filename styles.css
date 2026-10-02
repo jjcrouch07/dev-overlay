@@ -594,6 +594,18 @@ line.cd-flag-leader.cd-lane-7 { color: var(--color-blue); }
 .cd-merge-marker.cd-lane-6 { color: var(--color-yellow); }
 .cd-merge-marker.cd-lane-7 { color: var(--color-blue); }
 
+/* The newest commit on this machine: a ring round its dot and a filled tag with words. */
+.cd-newest-local { cursor: default; }
+.cd-newest-local-ring { fill: none; stroke: var(--text-normal); stroke-width: 2; }
+.cd-newest-local-pill { fill: var(--text-normal); }
+text.cd-newest-local-text {
+  font-family: var(--font-monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  fill: var(--background-primary);
+}
+
 /* The one word at the right of a rail row: is this branch in sync with GitHub? Always words. */
 /* A branch with an active worktree gets a small folder after its name */
 .cd-rail-worktree { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
