@@ -538,8 +538,6 @@
   font-size: 10px;
 }
 .cd-rail-more { pointer-events: all; }
-.cd-rail-icon { fill: none; stroke: var(--text-faint); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.45; pointer-events: none; }
-.cd-rail-icon-on { stroke: var(--text-normal); opacity: 1; }
 /* Status for a branch that isn't merged into main / has work that isn't on GitHub. Filled pills
    (not outlines) so they can't be mistaken for the outlined branch colors; always in words. */
 .cd-rail-stripe-unmerged { fill: var(--color-orange); }
@@ -593,10 +591,6 @@ text.cd-rail-flag {
 .cd-rail-dot.cd-lane-6 { fill: var(--color-yellow); }
 .cd-rail-dot.cd-lane-7 { fill: var(--color-blue); }
 
-.cd-tip-flag { color: var(--text-normal); cursor: default; transform-box: fill-box; transform-origin: 0 100%; transition: transform 0.12s ease-out; }
-/* Hovering a branch's name in the rail enlarges its flag and draws a line to it */
-.cd-tip-flag-focus { transform: scale(1.5); }
-.cd-tip-flag-focus .cd-tip-pole, .cd-tip-flag-focus .cd-tip-badge { stroke-width: 2.5; }
 line.cd-flag-leader {
   stroke: currentColor;
   stroke-width: 1.5;
@@ -611,20 +605,47 @@ line.cd-flag-leader.cd-lane-4 { color: var(--color-green); }
 line.cd-flag-leader.cd-lane-5 { color: var(--color-red); }
 line.cd-flag-leader.cd-lane-6 { color: var(--color-yellow); }
 line.cd-flag-leader.cd-lane-7 { color: var(--color-blue); }
-.cd-tip-flag.cd-lane-1 { color: var(--color-cyan); }
-.cd-tip-flag.cd-lane-2 { color: var(--color-orange); }
-.cd-tip-flag.cd-lane-3 { color: var(--color-pink); }
-.cd-tip-flag.cd-lane-4 { color: var(--color-green); }
-.cd-tip-flag.cd-lane-5 { color: var(--color-red); }
-.cd-tip-flag.cd-lane-6 { color: var(--color-yellow); }
-.cd-tip-flag.cd-lane-7 { color: var(--color-blue); }
-/* A tip pin: a pole and a badge in the branch's color. The badge holds the same icons as the rail
-   (laptop = your machine's branch, cloud = GitHub's, both = same commit). A GitHub-only pointer
-   also gets a dashed border, but the icon is what says it. */
-.cd-tip-pole { fill: none; stroke: currentColor; stroke-width: 1.5; }
-.cd-tip-badge { fill: var(--background-primary); stroke: currentColor; stroke-width: 1.5; }
-.cd-tip-flag-remote .cd-tip-badge { stroke-dasharray: 3 2; }
-.cd-tip-icon { fill: none; stroke: var(--text-normal); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Merge marker: a filled badge with a check mark in the branch's color, on the trunk commit where
+   that branch merged. Hovering the branch's name in the rail enlarges it and draws a line to it. */
+.cd-merge-marker {
+  color: var(--text-normal);
+  cursor: default;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.12s ease-out;
+}
+.cd-merge-marker circle { fill: currentColor; stroke: var(--background-primary); stroke-width: 1.5; }
+.cd-merge-check {
+  fill: none;
+  stroke: var(--background-primary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cd-merge-marker-focus { transform: scale(1.7); }
+.cd-merge-marker.cd-lane-1 { color: var(--color-cyan); }
+.cd-merge-marker.cd-lane-2 { color: var(--color-orange); }
+.cd-merge-marker.cd-lane-3 { color: var(--color-pink); }
+.cd-merge-marker.cd-lane-4 { color: var(--color-green); }
+.cd-merge-marker.cd-lane-5 { color: var(--color-red); }
+.cd-merge-marker.cd-lane-6 { color: var(--color-yellow); }
+.cd-merge-marker.cd-lane-7 { color: var(--color-blue); }
+
+/* The one word at the right of a rail row: is this branch in sync with GitHub? Always words. */
+text.cd-rail-sync {
+  font-family: var(--font-monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  fill: var(--text-muted);
+  pointer-events: none;
+}
+text.cd-rail-sync-synced { fill: var(--color-green); }
+text.cd-rail-sync-ahead { fill: var(--color-blue); }
+text.cd-rail-sync-behind, text.cd-rail-sync-differs { fill: var(--color-orange); }
+text.cd-rail-sync-diverged, text.cd-rail-sync-localonly { fill: var(--color-red); }
+text.cd-rail-sync-githubonly, text.cd-rail-sync-allongithub { fill: var(--text-muted); }
 
 /* A tip that is scrolled out of view: an edge chip with its date, at the end of the leader line */
 .cd-flag-offscreen rect { fill: var(--background-primary); stroke: currentColor; stroke-width: 1.5; }
