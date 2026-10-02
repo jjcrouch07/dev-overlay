@@ -888,3 +888,46 @@ text.cd-sync-label {
   fill: var(--text-normal);
   pointer-events: none;
 }
+
+/* ── Sync tracks ───────────────────────────────────────────────────────────
+   One custom property per branch colour slot; strands, connectors, ticks and rail names read it. */
+.cd-lane-0 { --cd-lane-color: var(--text-normal); }
+.cd-lane-1 { --cd-lane-color: var(--color-cyan); }
+.cd-lane-2 { --cd-lane-color: var(--color-orange); }
+.cd-lane-3 { --cd-lane-color: var(--color-pink); }
+.cd-lane-4 { --cd-lane-color: var(--color-green); }
+.cd-lane-5 { --cd-lane-color: var(--color-red); }
+.cd-lane-6 { --cd-lane-color: var(--color-yellow); }
+.cd-lane-7 { --cd-lane-color: var(--color-blue); }
+
+.cd-graph-svg path.cd-strand {
+  stroke: var(--cd-lane-color, var(--text-normal));
+  stroke-width: 1.7;
+  stroke-linecap: butt;
+  fill: none;
+}
+/* Dashes mean one thing: the branch name is on your machine. */
+.cd-graph-svg path.cd-strand-machine { stroke-dasharray: 5 4; }
+.cd-graph-svg path.cd-connector {
+  stroke: var(--cd-lane-color, var(--text-normal));
+  stroke-width: 1.7;
+  fill: none;
+  opacity: 0.55;
+}
+.cd-graph-svg path.cd-connector.cd-connector-focus { opacity: 1; stroke-width: 2.4; }
+.cd-graph-svg path.cd-connector-hit { stroke: transparent; stroke-width: 12; fill: none; pointer-events: stroke; }
+.cd-graph-svg rect.cd-track-hit { fill: transparent; pointer-events: all; }
+
+.cd-graph-svg g.cd-tick line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
+.cd-graph-svg g.cd-tick.cd-tick-attach line { stroke-width: 3; }
+.cd-graph-svg g.cd-tick line.cd-tick-down { stroke-dasharray: 3 2; }
+.cd-graph-svg g.cd-tick rect.cd-tick-hit { fill: transparent; pointer-events: all; }
+.cd-graph-svg g.cd-tick:hover rect.cd-tick-hit { stroke: var(--text-muted); stroke-width: 1; }
+.cd-graph-svg g.cd-tick.cd-dimmed { opacity: 0.2 !important; }
+.cd-graph-svg rect.cd-tick-worktree { fill: var(--cd-lane-color, var(--text-normal)); stroke: var(--background-primary); stroke-width: 1; }
+
+.cd-graph-svg g.cd-newest-line line { stroke: var(--text-normal); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.cd-graph-svg text.cd-newest-label { fill: var(--text-normal); font-size: 11px; font-family: var(--font-monospace); }
+.cd-graph-svg rect.cd-newest-hit { fill: transparent; pointer-events: all; }
+
+.cd-graph-svg line.cd-hairline { stroke: var(--text-muted); stroke-width: 1; opacity: 0.5; pointer-events: none; }
