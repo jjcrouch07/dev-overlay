@@ -17,6 +17,60 @@ const branchTips: BranchTip[] = [
   { name: "feature", tipHash: "f2" },
 ];
 
+describe("buildCommitGraph merge point of a branch with two copies", () => {
+  // "feat" has a local copy at l1 (merged into main at M1) and a GitHub copy at r1, which carries on
+  // from l1 and is merged at M2. The branch has fully merged only when its newest work has.
+  const commits2: CommitInfo[] = [
+    { hash: "c1", parents: [], refs: [], message: "c1", authorDate: "2026-01-01T00:00:00Z" },
+    { hash: "c2", parents: ["c1"], refs: [], message: "c2", authorDate: "2026-01-02T00:00:00Z" },
+    { hash: "l1", parents: ["c1"], refs: [], message: "l1", authorDate: "2026-01-03T00:00:00Z" },
+    { hash: "M1", parents: ["c2", "l1"], refs: [], message: "M1", authorDate: "2026-01-05T00:00:00Z" },
+    { hash: "r1", parents: ["l1"], refs: [], message: "r1", authorDate: "2026-01-06T00:00:00Z" },
+    { hash: "c3", parents: ["M1"], refs: [], message: "c3", authorDate: "2026-01-07T00:00:00Z" },
+    { hash: "M2", parents: ["c3", "r1"], refs: [], message: "M2", authorDate: "2026-01-09T00:00:00Z" },
+  ];
+
+  it("marks the merge of the newest copy, not the oldest", () => {
+    const graph = buildCommitGraph(
+      commits2,
+      [
+        { name: "main", tipHash: "M2" },
+        { name: "feat", tipHash: "l1", extraTipHashes: ["r1"] },
+      ],
+      "main"
+    );
+    const lane = graph.lanes.find((l) => l.branchName === "feat")!;
+    expect(lane.merged).toBe(true);
+    expect(lane.mergeCommitHash).toBe("M2");
+  });
+
+  it("does not call the branch merged while one copy still has unmerged work", () => {
+    const graph = buildCommitGraph(
+      commits2.filter((c) => c.hash !== "M2"),
+      [
+        { name: "main", tipHash: "c3" },
+        { name: "feat", tipHash: "l1", extraTipHashes: ["r1"] },
+      ],
+      "main"
+    );
+    const lane = graph.lanes.find((l) => l.branchName === "feat")!;
+    expect(lane.merged).toBe(false);
+    expect(lane.mergeCommitHash).toBeNull();
+  });
+
+  it("is unchanged for a branch with a single copy", () => {
+    const graph = buildCommitGraph(
+      commits2,
+      [
+        { name: "main", tipHash: "M2" },
+        { name: "feat", tipHash: "l1" },
+      ],
+      "main"
+    );
+    expect(graph.lanes.find((l) => l.branchName === "feat")!.mergeCommitHash).toBe("M1");
+  });
+});
+
 describe("buildCommitGraph authors", () => {
   it("carries each commit's author name into the graph", () => {
     const withAuthors = commits.map((c) => ({ ...c, authorName: c.hash === "f1" ? "Josh May" : "jjcrouch07" }));

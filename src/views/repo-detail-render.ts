@@ -141,20 +141,6 @@ function isFullyOnGithub(zone: SyncZone): boolean {
   return zone.state === "noUpstream" && zone.notOnGithub === 0;
 }
 
-function syncZoneChip(zone: SyncZone): string {
-  if (zone.state === "ahead") {
-    const fresh = zone.aheadNew ?? zone.ahead;
-    return fresh === zone.ahead ? `↑${zone.ahead} push` : `↑${zone.ahead} push (${fresh} new)`;
-  }
-  if (zone.state === "behind") {
-    const fresh = zone.behindNew ?? zone.behind;
-    return fresh === zone.behind ? `↓${zone.behind} pull` : `↓${zone.behind} pull (${fresh} new)`;
-  }
-  if (zone.state === "diverged") return `⇅ ↑${zone.ahead} ↓${zone.behind} merge`;
-  if (isFullyOnGithub(zone)) return "on GitHub";
-  return zone.notOnGithub ? `publish (${zone.notOnGithub})` : "publish";
-}
-
 // The one word at the right of a rail row: is this branch in sync with GitHub?
 function laneSyncChip(
   lane: GraphLane,
@@ -175,20 +161,20 @@ function laneSyncChip(
   if (!lane.onMachine && lane.onGithub) {
     return { text: "GITHUB ONLY", cls: "githubonly", words: "only on GitHub, not on your machine" };
   }
-  if (sync?.state === "ahead") return { text: `↑${sync.ahead} AHEAD`, cls: "ahead", words: `${sync.ahead} to push` };
-  if (sync?.state === "behind") return { text: `↓${sync.behind} BEHIND`, cls: "behind", words: `${sync.behind} to pull` };
+  if (sync?.state === "ahead") {
+    const fresh = sync.aheadNew !== undefined && sync.aheadNew !== sync.ahead ? ` (${sync.aheadNew} not on GitHub at all)` : "";
+    return { text: `↑${sync.ahead} AHEAD`, cls: "ahead", words: `${sync.ahead} to push${fresh}` };
+  }
+  if (sync?.state === "behind") {
+    const fresh = sync.behindNew !== undefined && sync.behindNew !== sync.behind ? ` (${sync.behindNew} new to your machine)` : "";
+    return { text: `↓${sync.behind} BEHIND`, cls: "behind", words: `${sync.behind} to pull${fresh}` };
+  }
   if (sync?.state === "diverged") {
     return { text: "⇅ DIVERGED", cls: "diverged", words: `${sync.ahead} to push, ${sync.behind} to pull` };
   }
   if (lane.pointersDiffer) return { text: "DIFFERS", cls: "differs", words: "your copy and GitHub's are on different commits" };
   if (lane.onMachine && lane.onGithub) return { text: "SYNCED", cls: "synced", words: "in sync with GitHub" };
   return null;
-}
-
-function syncZoneChipTitle(zone: SyncZone): string {
-  return isFullyOnGithub(zone)
-    ? "This branch name isn't on GitHub, but all its commits are on GitHub (under other branches)"
-    : syncZoneLabel(zone).toLowerCase();
 }
 
 /** What hovering a commit says: its message, then who wrote it when git knows. */
@@ -441,38 +427,6 @@ export function renderRepoDetail(
   // built without slots falls back to the lane's position.
   const slotByLane = new Map(data.graph.lanes.map((l) => [l.index, l.colorSlot ?? l.index]));
   const laneSlot = (laneIndex: number): number => slotByLane.get(laneIndex) ?? laneIndex;
-
-  if (data.graph.lanes.length > 0) {
-    const legend = document.createElement("div");
-    legend.className = "cd-lane-legend";
-    for (const lane of data.graph.lanes) {
-      const item = document.createElement("div");
-      item.className = "cd-legend-item";
-      const swatch = document.createElement("span");
-      swatch.className = lane.index === 0 ? "cd-legend-swatch" : `cd-legend-swatch cd-lane-${laneSlot(lane.index)}`;
-      const label = document.createElement("span");
-      label.className = "cd-legend-label";
-      label.textContent = lane.branchName;
-      item.append(swatch, label);
-      const syncZone = syncZones.find((z) => z.laneIndex === lane.index);
-      if (syncZone) {
-        const chip = document.createElement("span");
-        chip.className = `cd-legend-sync cd-sync-${syncZone.state}`;
-        chip.textContent = syncZoneChip(syncZone);
-        chip.title = syncZoneChipTitle(syncZone);
-        item.appendChild(chip);
-      }
-      if (worktreeBranches.has(lane.branchName)) {
-        const glyph = document.createElement("span");
-        glyph.className = "cd-legend-worktree-glyph";
-        glyph.textContent = "\u{1F4C1}";
-        glyph.title = "Has an active worktree";
-        item.appendChild(glyph);
-      }
-      legend.appendChild(item);
-    }
-    graphContainer.appendChild(legend);
-  }
 
   // Author filter: one chip per person, busiest first. Picking one fades everyone else's commits.
   // Only worth showing when there is more than one author to choose between.
@@ -1003,7 +957,12 @@ export function renderRepoDetail(
     const availableHeight = currentContainerHeight();
     const desiredLaneSpread =
       availableHeight > 0 ? Math.max(availableHeight - fixedVerticalChrome, 0) : rawLaneSpread;
-    const verticalScale = rawLaneSpread > 0 ? Math.min(1, desiredLaneSpread / rawLaneSpread) : 1;
+    // Never squeeze rows closer than a readable gap (a row can carry two lines of status): past
+    // that the graph scrolls rather than the rows running into each other.
+    const MIN_ROW_SPACING_PX = 40;
+    const minVerticalScale = MIN_ROW_SPACING_PX / LANE_HEIGHT;
+    const verticalScale =
+      rawLaneSpread > 0 ? Math.max(minVerticalScale, Math.min(1, desiredLaneSpread / rawLaneSpread)) : 1;
     function screenYFromLaneY(y: number): number {
       return laneYPivot + (y - laneYPivot) * verticalScale;
     }
@@ -1784,7 +1743,9 @@ export function renderRepoDetail(
         const chip = laneSyncChip(lane, syncByName.get(lane.branchName));
         attachTooltip(
           row,
-          [`${lane.branchName}`, mergeSentence, chip ? chip.words : ""].filter((part) => part !== "").join(" · ")
+          [`${lane.branchName}`, mergeSentence, chip ? chip.words : "", worktreeBranches.has(lane.branchName) ? "has an active worktree" : ""]
+            .filter((part) => part !== "")
+            .join(" · ")
         );
         // Hovering a branch's name brings its connectors to full strength, enlarges its merge
         // marker and draws a line from the name to it, so the name can be matched to its place on
@@ -1904,6 +1865,16 @@ export function renderRepoDetail(
           });
         }
 
+        // A small folder after the name when the branch has an active worktree.
+        const hasWorktree = worktreeBranches.has(lane.branchName);
+        if (hasWorktree) {
+          const folder = document.createElementNS(SVG_NS, "path");
+          folder.setAttribute("class", "cd-rail-worktree");
+          const fx = minX + 22 + Math.min(lane.branchName.length, RAIL_NAME_MAX_CHARS) * RAIL_CHAR_PX + 6;
+          folder.setAttribute("d", `M${fx} ${y - 3} h4 l1.5 1.5 h5.5 v6.5 h-11 z`);
+          row.appendChild(folder);
+        }
+
         // Is this branch in sync with GitHub? One plain word at the right of the row.
         if (chip) {
           const word = document.createElementNS(SVG_NS, "text");
@@ -1921,7 +1892,7 @@ export function renderRepoDetail(
           more.setAttribute("class", "cd-rail-more");
           const moreText = document.createElementNS(SVG_NS, "text");
           const shownLength = Math.min(lane.branchName.length, RAIL_NAME_MAX_CHARS);
-          moreText.setAttribute("x", String(minX + 22 + shownLength * RAIL_CHAR_PX + 8));
+          moreText.setAttribute("x", String(minX + 22 + shownLength * RAIL_CHAR_PX + 8 + (hasWorktree ? 16 : 0)));
           moreText.setAttribute("y", String(y + 4));
           moreText.textContent = `+${also.length}`;
           attachTooltip(more, `Also at this branch's tip: ${also.join(", ")}`);
@@ -1959,6 +1930,18 @@ export function renderRepoDetail(
   pageWrapper.appendChild(graphContainer);
 
   renderGraphContent();
+
+  // The room for the branches is measured at draw time, and the pane may not have its final size
+  // yet (or may be resized later), so re-fit whenever the graph's area changes size. One observer
+  // per container: drawing the view again drops the previous one.
+  const watched = container as HTMLElement & { _cdResizeObserver?: ResizeObserver };
+  watched._cdResizeObserver?.disconnect();
+  watched._cdResizeObserver = undefined;
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(() => renderGraphContent());
+    observer.observe(graphCanvas);
+    watched._cdResizeObserver = observer;
+  }
 
   const pageLayout = document.createElement("div");
   pageLayout.className = "cd-layout";

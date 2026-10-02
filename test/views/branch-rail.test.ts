@@ -115,6 +115,14 @@ describe("branch name rail", () => {
   });
 });
 
+describe("no separate key above the graph", () => {
+  it("leaves the left column as the only list of branches", () => {
+    const c = render();
+    expect(c.querySelector(".cd-lane-legend")).toBeNull();
+    expect(c.querySelectorAll(".cd-legend-item")).toHaveLength(0);
+  });
+});
+
 describe("sync status on each row, in one plain word", () => {
   it("says SYNCED for a branch that matches GitHub", () => {
     expect(chipText(render(graph, [sync("shipped", "sync")]), "shipped")).toBe("SYNCED");
