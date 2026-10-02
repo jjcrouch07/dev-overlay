@@ -75,7 +75,8 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
     }
   }
 
-  for (const row of scene.rows) drawStrands(svg, defs, row);
+  const serial = ++drawSerial;
+  for (const row of scene.rows) drawStrands(svg, defs, row, serial);
 
   for (const tick of scene.ticks) {
     const h = tick.attach ? ATTACH_TICK_HALF_PX : TICK_HALF_PX;
@@ -122,7 +123,11 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
   svg.appendChild(hairline);
 }
 
-function drawStrands(svg: SVGSVGElement, defs: SVGDefsElement, row: SceneRow): void {
+// Clip path ids are document-wide: two repo views open at once must not share one, or a strand
+// would be clipped by the other repo's pinch ranges.
+let drawSerial = 0;
+
+function drawStrands(svg: SVGSVGElement, defs: SVGDefsElement, row: SceneRow, serial: number): void {
   for (const strand of row.strands) {
     const path = svgEl(
       "path",
@@ -130,7 +135,7 @@ function drawStrands(svg: SVGSVGElement, defs: SVGDefsElement, row: SceneRow): v
       `cd-strand cd-strand-${strand.side} cd-lane-${strand.colorSlot}${row.stub ? " cd-strand-stub" : ""}`
     );
     if (strand.solidRanges) {
-      const id = `cd-solid-${row.laneIndex}`;
+      const id = `cd-solid-${serial}-${row.laneIndex}`;
       const clip = svgEl("clipPath", { id });
       for (const [a, b] of strand.solidRanges) {
         clip.appendChild(svgEl("rect", { x: a, y: row.top, width: b - a, height: row.height }));

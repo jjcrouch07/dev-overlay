@@ -51,6 +51,24 @@ describe("graph keyboard", () => {
     expect(labels()).toBe(before);
   });
 
+  it("zoomed out, an arrow key brings the commit into view with a visible focus ring instead of doing nothing", () => {
+    // 200 days of history: far below the zoom where ticks are drawn
+    const commits = [commit("a", [], "2026-01-01T00:00:00Z"), commit("b", ["a"], "2026-07-19T00:00:00Z")];
+    const tips = [{ name: "main", tipHash: "b" }];
+    const c = document.createElement("div");
+    document.body.appendChild(c);
+    renderRepoDetail(
+      c,
+      { repoName: "r", repoPath: "/r", graph: modelFor(commits, tips, tips).graph, originHash: null, ahead: 0, fileTree: [], now: Date.parse("2026-07-20T00:00:00Z") },
+      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (x) => x }
+    );
+    expect(c.querySelectorAll("g.cd-tick")).toHaveLength(0);
+    const canvas = c.querySelector(".cd-graph-canvas")!;
+    press(canvas, "ArrowLeft");
+    expect(c.querySelector("g.cd-tick-focus")!.getAttribute("data-hash")).toBe("b");
+    expect(canvas.getAttribute("aria-description")).toContain("b");
+  });
+
   it("ignores keys it does not own", () => {
     const c = mount();
     press(c.querySelector(".cd-graph-canvas")!, "a");

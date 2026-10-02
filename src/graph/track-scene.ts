@@ -148,10 +148,21 @@ export function buildScene(input: SceneInput): Scene {
     for (const s of track.strands) {
       const tipX = xOfHash(s.tipHash);
       if (!track.stub && tipX === undefined) continue; // a tip that is not in the log: draw nothing for it
-      const x0 = track.stub ? tipX : s.fromHash ? xOfHash(s.fromHash) : xOfHash(track.ticks[0]);
+      const forkX = !track.stub && s.fromHash ? xOfHash(s.fromHash) : undefined;
+      const firstTickX = xOfHash(track.ticks[0]);
+      // A branch's line spans from where its commits start to where it forks from: a rebased
+      // branch keeps its old author dates, so its commits can be dated before the commit it now
+      // sits on, and the line must still run under them and meet the fork connector.
+      const x0 = track.stub
+        ? tipX
+        : s.fromHash
+          ? forkX === undefined
+            ? firstTickX
+            : Math.min(forkX, firstTickX ?? forkX)
+          : firstTickX;
       if (x0 === undefined) continue;
       const runX = s.runsOnTo ? xOfHash(s.runsOnTo) : undefined;
-      const rawEnd = track.stub ? x0 + STUB_LENGTH_PX : Math.max(tipX ?? x0, runX ?? x0);
+      const rawEnd = track.stub ? x0 + STUB_LENGTH_PX : Math.max(tipX ?? x0, runX ?? x0, forkX ?? x0);
       strands.push({
         side: s.side,
         name: s.name,

@@ -274,6 +274,39 @@ describe("review focus", () => {
   });
 });
 
+describe("a rebased branch (its commits are dated before the commit it now forks from)", () => {
+  // git rebase keeps author dates: f1 and f2 (Jan 2, 3) now sit on c2 (Jan 5).
+  const fixture = () => {
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-05T00:00:00Z"),
+      commit("c3", ["c2"], "2026-01-06T00:00:00Z"),
+      commit("f1", ["c2"], "2026-01-02T00:00:00Z"),
+      commit("f2", ["f1"], "2026-01-03T00:00:00Z"),
+    ];
+    const tips = [...both("main", "c3"), ...both("f", "f2")];
+    return modelFor(commits, tips, tips);
+  };
+
+  it("still has a line under its commits that reaches the fork connector", () => {
+    const { scene } = sceneFor(fixture());
+    const f = scene.rows[1];
+    // x = 100 + days: f1 110, f2 120, fork c2 140
+    for (const s of f.strands) {
+      expect(s.x0).toBe(110);
+      expect(s.x1).toBe(140);
+    }
+  });
+
+  it("keeps the trunk's name-based end: a commit past the tip does not stretch the machine strand", () => {
+    const f = talonShaped();
+    const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips), { pxPerDay: 1 });
+    const machine = scene.rows[0].strands.find((s) => s.side === "machine")!;
+    const github = scene.rows[0].strands.find((s) => s.side === "github")!;
+    expect(machine.x1).toBeLessThan(github.x1);
+  });
+});
+
 describe("describeTrackAt", () => {
   it("says which sides have the branch at a point", () => {
     const { scene } = sceneFor(mergedFixture());

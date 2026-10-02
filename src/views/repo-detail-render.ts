@@ -352,9 +352,17 @@ export function renderRepoDetail(
     if (!next) return;
     keyboardFocus = next;
     const ms = next.hash ? Date.parse(graphCommitsByHash.get(next.hash)?.authorDate ?? "") : NaN;
-    // A commit off screen is brought into view at the current zoom; otherwise just redraw with the focus moved.
-    if (next.hash && Number.isFinite(ms) && (ms < visibleStartMs || ms > visibleEndMs)) panToCommitHash(next.hash);
-    else renderGraphContent();
+    const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
+    const ticksShown = rangeMinutes > 0 && (currentEffectiveWidth() / rangeMinutes) * 1440 >= TICK_FADE_START_PX_PER_DAY;
+    if (next.hash && !ticksShown) {
+      // Zoomed out no commit is drawn, so there would be nothing to focus: zoom to the commit.
+      jumpToCommitHash(next.hash);
+    } else if (next.hash && Number.isFinite(ms) && (ms < visibleStartMs || ms > visibleEndMs)) {
+      // A commit off screen is brought into view at the current zoom.
+      panToCommitHash(next.hash);
+    } else {
+      renderGraphContent();
+    }
   });
   graphContainer.appendChild(graphCanvas);
 
@@ -862,10 +870,11 @@ export function renderRepoDetail(
     });
 
     // The keyboard-focused commit gets an outline, and its words for screen readers.
-    if (keyboardFocus?.hash) {
-      const focused = svg.querySelector(`g.cd-tick[data-hash="${keyboardFocus.hash}"]`);
-      focused?.classList.add("cd-tick-focus");
-      graphCanvas.setAttribute("aria-description", focused ? tickText(keyboardFocus.hash) : "");
+    if (keyboardFocus) {
+      const { hash, laneIndex } = keyboardFocus;
+      if (hash) svg.querySelector(`g.cd-tick[data-hash="${hash}"]`)?.classList.add("cd-tick-focus");
+      const names = currentScene?.rows.find((r) => r.laneIndex === laneIndex)?.names.map((n) => n.name).join(" / ") ?? "branch";
+      graphCanvas.setAttribute("aria-description", hash ? tickText(hash) : `${names}: no commits of its own`);
     }
   }
 

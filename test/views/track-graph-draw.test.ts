@@ -143,6 +143,27 @@ describe("drawTrackScene newest line and hover", () => {
   });
 });
 
+describe("clip paths when two repo views share one document", () => {
+  it("gives every drawing its own clip path ids so one repo's pinch never clips another's strand", () => {
+    const a = draw(fixture().scene);
+    const b = draw(fixture().scene);
+    document.body.append(a, b);
+    try {
+      const ids = [...document.querySelectorAll("clipPath")].map((c) => c.id);
+      expect(ids.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(ids).size).toBe(ids.length);
+      // each strand points at a clip path inside its own svg
+      for (const svg of [a, b]) {
+        const ref = svg.querySelector("path[clip-path]")!.getAttribute("clip-path")!.match(/url\(#(.+)\)/)![1];
+        expect(svg.querySelector(`clipPath[id="${ref}"]`)).not.toBeNull();
+      }
+    } finally {
+      a.remove();
+      b.remove();
+    }
+  });
+});
+
 describe("wireHairline", () => {
   it("moves the hairline to the pointer and hides it when the pointer leaves", () => {
     const svg = draw(fixture().scene);
