@@ -86,6 +86,9 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     // because time passed, or the diff guard above stops protecting
     // viewer/zoom/scroll state on every poll tick.
     githubSyncStatusState: data.githubSyncStatus?.state,
+    // The timeline ends today, so a new day needs a redraw; time within a day must not (the
+    // 15s poll would otherwise rebuild the view every tick).
+    day: data.now === undefined ? undefined : new Date(data.now).toDateString(),
   });
 }
 
@@ -549,7 +552,7 @@ export function renderRepoDetail(
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
-  const layout = layoutTimeline(data.graph);
+  const layout = layoutTimeline(data.graph, data.now);
 
   const NODE_RADIUS = 6;
   const BUBBLE_RADIUS = BUBBLE_RADIUS_PX;

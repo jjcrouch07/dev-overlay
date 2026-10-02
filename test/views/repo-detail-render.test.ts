@@ -1287,7 +1287,7 @@ describe("renderRepoDetail", () => {
       expect(nowLabel!.textContent).toBe("now");
     });
 
-    it("hides the 'now' indicator when the current moment is outside the visible range", () => {
+    it("shows the 'now' indicator at the right edge: the timeline always ends today", () => {
       const container = document.createElement("div");
       const nowMs = Date.parse("2030-01-01T00:00:00Z"); // years after denseGraph's history
       renderRepoDetail(
@@ -1295,6 +1295,19 @@ describe("renderRepoDetail", () => {
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [], now: nowMs },
         basicCallbacks
       );
+      expect(container.querySelector(".cd-now-line")).not.toBeNull();
+    });
+
+    it("hides the 'now' indicator once the view is zoomed in away from today", () => {
+      const container = document.createElement("div");
+      const nowMs = Date.parse("2030-01-01T00:00:00Z");
+      renderRepoDetail(
+        container,
+        { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [], now: nowMs },
+        basicCallbacks
+      );
+      const zoomIn = container.querySelector(".cd-zoom-in") as HTMLElement;
+      for (let i = 0; i < 60; i++) zoomIn.click(); // narrows around the middle of a 2030-wide range
       expect(container.querySelector(".cd-now-line")).toBeNull();
     });
 
