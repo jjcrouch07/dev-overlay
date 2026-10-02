@@ -585,6 +585,9 @@
 .cd-graph-svg g.cd-tick rect.cd-tick-hit { fill: transparent; pointer-events: all; }
 .cd-graph-svg g.cd-tick:hover rect.cd-tick-hit { stroke: var(--text-muted); stroke-width: 1; }
 .cd-graph-svg g.cd-tick.cd-dimmed { opacity: 0.2 !important; }
+.cd-graph-svg path.cd-strand-dim { opacity: 0.35; }
+.cd-graph-svg text.cd-tick-label { fill: var(--text-muted); font-size: 10px; font-family: var(--font-monospace); pointer-events: none; }
+.cd-graph-svg text.cd-focus-note { fill: var(--text-muted); font-size: 11px; pointer-events: none; }
 .cd-graph-svg rect.cd-tick-worktree { fill: var(--cd-lane-color, var(--text-normal)); stroke: var(--background-primary); stroke-width: 1; }
 
 .cd-graph-svg g.cd-newest-line line { stroke: var(--text-normal); stroke-width: 1.5; stroke-dasharray: 6 4; }
