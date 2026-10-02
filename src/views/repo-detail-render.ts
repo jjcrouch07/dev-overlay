@@ -964,7 +964,11 @@ export function renderRepoDetail(
     // only ever squeezed together when the natural spread wouldn't fit. availableHeight is 0
     // outside a real layout (e.g. tests), which correctly means "no constraint, use the natural
     // spread" instead of collapsing everything to a point.
-    const fixedVerticalChrome = VIEWBOX_MARGIN * 2 + LABEL_HEIGHT + RULER_HEIGHT;
+    // More room above the top lane (its tip flag stands above the node) and less below the bottom
+    // one: the same total, moved from the bottom to the top.
+    const TOP_MARGIN_PX = VIEWBOX_MARGIN + 40;
+    const BOTTOM_MARGIN_PX = Math.max(VIEWBOX_MARGIN - 20, 0);
+    const fixedVerticalChrome = TOP_MARGIN_PX + BOTTOM_MARGIN_PX + LABEL_HEIGHT + RULER_HEIGHT;
     const availableHeight = currentContainerHeight();
     const desiredLaneSpread =
       availableHeight > 0 ? Math.max(availableHeight - fixedVerticalChrome, 0) : rawLaneSpread;
@@ -973,8 +977,8 @@ export function renderRepoDetail(
       return laneYPivot + (y - laneYPivot) * verticalScale;
     }
 
-    const minY = laneYPivot + (rawMinLaneY - laneYPivot) * verticalScale - VIEWBOX_MARGIN;
-    const maxY = laneYPivot + (rawMaxLaneY - laneYPivot) * verticalScale + VIEWBOX_MARGIN + LABEL_HEIGHT;
+    const minY = laneYPivot + (rawMinLaneY - laneYPivot) * verticalScale - TOP_MARGIN_PX;
+    const maxY = laneYPivot + (rawMaxLaneY - laneYPivot) * verticalScale + BOTTOM_MARGIN_PX + LABEL_HEIGHT;
     const naturalTotalHeight = maxY - minY + RULER_HEIGHT;
     // .cd-graph itself always fills the view (a prior fix), but that only stretches the CSS box —
     // left alone, a sparse graph would still just sit in a short svg with dead padding below it.
