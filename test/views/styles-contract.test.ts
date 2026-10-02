@@ -1,0 +1,37 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const css = readFileSync(resolve(__dirname, "../../styles.css"), "utf8");
+
+describe("styles.css", () => {
+  it("no longer styles the removed graph pieces", () => {
+    for (const dead of [
+      ".cd-sync-", ".cd-side-", ".cd-capsule", ".cd-newest-local", ".cd-cluster-popup", ".cd-view-switch",
+      ".cd-edge", ".cd-branch-edge", ".cd-merge-edge", ".cd-merge-marker", ".cd-flag-leader", ".cd-flag-offscreen",
+      ".cd-origin-tick", ".cd-ahead-edge", ".cd-rail-sync", ".cd-rail-stripe", ".cd-rail-flag", ".cd-node-message", ".cd-node-meta",
+    ]) {
+      expect(css, dead).not.toContain(dead);
+    }
+  });
+
+  it("styles every class the track drawers emit", () => {
+    for (const live of [
+      "cd-strand", "cd-strand-machine", "cd-connector", "cd-connector-hit", "cd-tick", "cd-tick-attach", "cd-tick-hit",
+      "cd-tick-flash", "cd-tick-focus", "cd-newest-line", "cd-newest-label", "cd-hairline", "cd-track-hit",
+      "cd-rail-note", "cd-rail-dot", "cd-legend", "cd-lane-7",
+    ]) {
+      expect(css, live).toContain(live);
+    }
+  });
+
+  it("only animates the tick flash when motion is allowed", () => {
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*cd-tick-flash/);
+  });
+
+  it("keeps the attention banner and the CI/PR glyph styles", () => {
+    expect(css).toContain(".cd-attention-");
+    expect(css).toContain(".cd-node-ci");
+    expect(css).toContain(".cd-node-pr");
+  });
+});
