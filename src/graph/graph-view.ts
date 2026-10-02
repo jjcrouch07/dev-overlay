@@ -107,6 +107,22 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   // Colors come from the whole repo's branch names, not from the lanes this view happens to draw,
   // so a branch keeps its color when the view changes.
   const slots = branchColorSlots(localTips, remoteTips, trunkName);
+  // Is a merge commit in your main's history, in GitHub's main's, or both? Worked out from the
+  // two main branches themselves, whichever view this is.
+  const byHash = new Map(commits.map((c) => [c.hash, c]));
+  const ancestorsOf = (tipHash: string | undefined): Set<string> => {
+    const seen = new Set<string>();
+    const stack = tipHash ? [tipHash] : [];
+    while (stack.length > 0) {
+      const hash = stack.pop()!;
+      if (seen.has(hash)) continue;
+      seen.add(hash);
+      stack.push(...(byHash.get(hash)?.parents ?? []));
+    }
+    return seen;
+  };
+  const yourMain = ancestorsOf(localTips.find((t) => t.name === trunkName)?.tipHash);
+  const githubMain = ancestorsOf(remoteTips.find((t) => t.name === trunkName)?.tipHash);
   const localByName = new Map(localTips.map((tip) => [tip.name, tip]));
   const remoteByName = new Map(remoteTips.map((tip) => [tip.name, tip]));
   const lanes = graph.lanes.map((lane) => {
@@ -118,10 +134,24 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
       onMachine: local !== undefined,
       onGithub: remote !== undefined,
       ...(local && remote && local.tipHash !== remote.tipHash ? { pointersDiffer: true } : {}),
+      ...(lane.route
+        ? {
+            route: {
+              ...lane.route,
+              entry: {
+                ...lane.route.entry,
+                onYourMain: yourMain.has(lane.route.entry.hash),
+                onGithubMain: githubMain.has(lane.route.entry.hash),
+              },
+            },
+          }
+        : {}),
     };
   });
 
   // A tag can only sit on a commit that is actually in the graph.
   const drawn = new Set(graph.commits.map((c) => c.hash));
-  return { ...graph, lanes, branchTags: tags.filter((tag) => drawn.has(tag.hash)) };
+  const trunkLabel =
+    view === "mine" || !canUseRemote ? "your main" : view === "gh" ? "GitHub's main" : "main (yours or GitHub's)";
+  return { ...graph, lanes, trunkLabel, branchTags: tags.filter((tag) => drawn.has(tag.hash)) };
 }

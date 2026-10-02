@@ -44,6 +44,26 @@ export interface BranchTip {
 /** Where a commit exists: on both sides, only on this machine, or only on GitHub. */
 export type CommitSide = "shared" | "local" | "github";
 
+/** A commit on the way into main, as git records it. */
+export interface RouteCommit {
+  hash: string;
+  message: string;
+  authorName?: string;
+  authorDate: string;
+  /** Is this commit in your main's history / in GitHub's main's history (set per view). */
+  onYourMain?: boolean;
+  onGithubMain?: boolean;
+}
+
+/**
+ * How a branch's newest work got into main: the merge commits it passed through (its own side
+ * first), then the first commit on main's own line that contains it.
+ */
+export interface MergeRoute {
+  entry: RouteCommit;
+  steps: RouteCommit[];
+}
+
 export interface GraphLane {
   index: number;
   branchName: string;
@@ -57,6 +77,8 @@ export interface GraphLane {
   onGithub?: boolean;
   /** Both exist but point at different commits. */
   pointersDiffer?: boolean;
+  /** Only for a merged lane: the commits its work went through to get into main. */
+  route?: MergeRoute;
 }
 
 export interface GraphCommit {
@@ -82,6 +104,8 @@ export interface BranchTag {
 }
 
 export interface CommitGraph {
+  /** Which main "merged" means in this view: "your main", "GitHub's main" or both. */
+  trunkLabel?: string;
   lanes: GraphLane[];
   commits: GraphCommit[];
   /**

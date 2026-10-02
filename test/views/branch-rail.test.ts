@@ -6,15 +6,26 @@ import type { CommitGraph, RepoDetailData } from "../../src/views/repo-detail-re
 
 const LONG = "feature/a-rather-long-branch-name-that-keeps-going";
 const both = { onMachine: true, onGithub: true };
+const entryM1 = { hash: "m1", message: "merge both", authorName: "Josh May", authorDate: "2026-01-10T00:00:00Z" };
 
 // main: c1, c2, m1 (where "shipped" and "also-shipped" merged); "early" merged at c2.
 // LONG never merged and is only on this machine; "gh-only" is only on GitHub.
 const graph: CommitGraph = {
+  trunkLabel: "main (yours or GitHub's)",
   lanes: [
     { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null, ...both },
     { index: 1, branchName: LONG, merged: false, branchPointHash: "c1", mergeCommitHash: null, onMachine: true, onGithub: false },
-    { index: 2, branchName: "shipped", merged: true, branchPointHash: "c1", mergeCommitHash: "m1", ...both },
-    { index: 3, branchName: "also-shipped", merged: true, branchPointHash: "c1", mergeCommitHash: "m1", ...both },
+    {
+      index: 2, branchName: "shipped", merged: true, branchPointHash: "c1", mergeCommitHash: "m1", ...both,
+      route: {
+        entry: { ...entryM1, onYourMain: false, onGithubMain: true },
+        steps: [{ hash: "x1", message: "Merge shipped into the combined branch", authorName: "Jane", authorDate: "2026-01-08T00:00:00Z" }],
+      },
+    },
+    {
+      index: 3, branchName: "also-shipped", merged: true, branchPointHash: "c1", mergeCommitHash: "m1", ...both,
+      route: { entry: { ...entryM1, onYourMain: true, onGithubMain: true }, steps: [] },
+    },
     { index: 4, branchName: "early", merged: true, branchPointHash: "c1", mergeCommitHash: "c2", ...both },
     { index: 5, branchName: "gh-only", merged: false, branchPointHash: "c1", mergeCommitHash: null, onMachine: false, onGithub: true },
   ],
@@ -192,20 +203,43 @@ describe("merge markers", () => {
     expect(Math.abs(x("shipped") - x("also-shipped"))).toBeGreaterThanOrEqual(14);
   });
 
-  it("says in the tooltip which branch merged here and when", () => {
+  it("tells the whole route in the tooltip: the commit it entered main at, who made it, which main has it, and each merge on the way", () => {
     const c = render();
-    expect(tip(c, markerFor(c, "shipped"))).toBe(`shipped merged into main here · ${formatCommitDate("2026-01-10T00:00:00Z")}`);
+    expect(tip(c, markerFor(c, "shipped"))).toBe(
+      `shipped is in main (yours or GitHub's). It entered at "merge both" (Josh May, ${formatCommitDate("2026-01-10T00:00:00Z")}), which is only on GitHub (you haven't pulled it). ` +
+        `Route: "Merge shipped into the combined branch" (Jane, ${formatCommitDate("2026-01-08T00:00:00Z")}) → entered.`
+    );
   });
 
-  it("says so when the merge commit is only on GitHub", () => {
-    const githubMerge: CommitGraph = {
-      ...graph,
-      commits: graph.commits.map((x) => (x.hash === "m1" ? { ...x, side: "github" as const } : x)),
-    };
-    const c = render(githubMerge);
-    expect(tip(c, markerFor(c, "shipped"))).toBe(
-      `shipped merged into main here · ${formatCommitDate("2026-01-10T00:00:00Z")} · only on GitHub, pull to get it`
+  it("is shorter when the branch merged straight in, and says the commit is on both mains", () => {
+    const c = render();
+    expect(tip(c, markerFor(c, "also-shipped"))).toBe(
+      `also-shipped is in main (yours or GitHub's). It entered at "merge both" (Josh May, ${formatCommitDate("2026-01-10T00:00:00Z")}), which is on your machine and on GitHub.`
     );
+  });
+
+  it("says when the entry commit is only on your machine", () => {
+    const yours: CommitGraph = {
+      ...graph,
+      lanes: graph.lanes.map((l) =>
+        l.index === 3 ? { ...l, route: { entry: { ...entryM1, onYourMain: true, onGithubMain: false }, steps: [] } } : l
+      ),
+    };
+    const c = render(yours);
+    expect(tip(c, markerFor(c, "also-shipped"))).toContain("which is only on your machine (not pushed)");
+  });
+
+  it("leaves out the author when git has none", () => {
+    const anon: CommitGraph = {
+      ...graph,
+      lanes: graph.lanes.map((l) =>
+        l.index === 3
+          ? { ...l, route: { entry: { hash: "m1", message: "merge both", authorDate: "2026-01-10T00:00:00Z" }, steps: [] } }
+          : l
+      ),
+    };
+    const c = render(anon);
+    expect(tip(c, markerFor(c, "also-shipped"))).toContain(`"merge both" (${formatCommitDate("2026-01-10T00:00:00Z")})`);
   });
 
   it("draws a merge marker without a flag pole or tip badge", () => {
@@ -214,14 +248,14 @@ describe("merge markers", () => {
 });
 
 describe("what the row says about merging", () => {
-  it("names the day a merged branch merged", () => {
+  it("names which main the branch is in and the day it entered", () => {
     const c = render();
-    expect(tip(c, rowFor(c, "shipped"))).toContain(`merged into main ${formatCommitDate("2026-01-10T00:00:00Z")}`);
+    expect(tip(c, rowFor(c, "shipped"))).toContain(`in main (yours or GitHub's), entered ${formatCommitDate("2026-01-10T00:00:00Z")}`);
   });
 
-  it("says plainly when a branch has not merged", () => {
+  it("says plainly when a branch has not merged, and into which main", () => {
     const c = render();
-    expect(tip(c, rowFor(c, LONG))).toContain("not merged into main");
+    expect(tip(c, rowFor(c, LONG))).toContain("not merged into main (yours or GitHub's)");
   });
 });
 
