@@ -2,6 +2,7 @@ import { layoutTimeline, type LaidOutCommit } from "../graph/layout-graph";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { computeBranchAttention } from "../graph/branch-attention";
 import { tracksFromGraph } from "../graph/build-tracks";
+import { stepFocus, type NavFocus, type NavKey } from "../graph/track-nav";
 import { buildScene, naturalRowsHeight, describeTrackAt, MIN_ROW_SCALE, type Scene } from "../graph/track-scene";
 import { TICK_FADE_FULL_PX_PER_DAY, TICK_FADE_START_PX_PER_DAY } from "../graph/track-geometry";
 import type { BranchSync } from "../scanner/git-log";
@@ -329,6 +330,32 @@ export function renderRepoDetail(
   // immediately — and losing the legend/zoom-bar off the top in the process.
   const graphCanvas = document.createElement("div");
   graphCanvas.className = "cd-graph-canvas";
+  // The graph is operable from the keyboard: arrows step between commits and tracks, +/- zoom.
+  graphCanvas.tabIndex = 0;
+  graphCanvas.setAttribute("role", "application");
+  graphCanvas.setAttribute("aria-label", "Commit graph. Arrow keys move between commits and branches, plus and minus zoom.");
+  let keyboardFocus: NavFocus | null = null;
+  graphCanvas.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key === "+" || event.key === "=") {
+      event.preventDefault();
+      zoomByFactor(1 - ZOOM_STEP_FACTOR);
+      return;
+    }
+    if (event.key === "-") {
+      event.preventDefault();
+      zoomByFactor(1 + ZOOM_STEP_FACTOR);
+      return;
+    }
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const next = stepFocus(model, data.graph, keyboardFocus, event.key as NavKey);
+    if (!next) return;
+    keyboardFocus = next;
+    const ms = next.hash ? Date.parse(graphCommitsByHash.get(next.hash)?.authorDate ?? "") : NaN;
+    // A commit off screen is brought into view at the current zoom; otherwise just redraw with the focus moved.
+    if (next.hash && Number.isFinite(ms) && (ms < visibleStartMs || ms > visibleEndMs)) panToCommitHash(next.hash);
+    else renderGraphContent();
+  });
   graphContainer.appendChild(graphCanvas);
 
   // Under the graph, in plain words: what the lines mean zoomed out, what the ticks mean zoomed in.
@@ -833,6 +860,13 @@ export function renderRepoDetail(
         if (hash) panToCommitHash(hash);
       },
     });
+
+    // The keyboard-focused commit gets an outline, and its words for screen readers.
+    if (keyboardFocus?.hash) {
+      const focused = svg.querySelector(`g.cd-tick[data-hash="${keyboardFocus.hash}"]`);
+      focused?.classList.add("cd-tick-focus");
+      graphCanvas.setAttribute("aria-description", focused ? tickText(keyboardFocus.hash) : "");
+    }
   }
 
   renderGraphFilter(
