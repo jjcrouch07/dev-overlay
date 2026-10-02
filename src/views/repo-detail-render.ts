@@ -16,7 +16,7 @@ import type { BranchSync } from "../scanner/git-log";
 import type { GraphView } from "../graph/graph-view";
 import { renderGraphFilter } from "./graph-filter";
 import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../format";
-import type { CommitGraph, CommitSide, FileTreeNode, GraphCommit, WorktreeInfo } from "../types";
+import type { CommitGraph, CommitSide, FileTreeNode, GraphCommit, GraphLane, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 
 type CiStatus = GithubStatusMap[string]["ciStatus"];
@@ -153,6 +153,36 @@ function syncZoneChip(zone: SyncZone): string {
   if (zone.state === "diverged") return `⇅ ↑${zone.ahead} ↓${zone.behind} merge`;
   if (isFullyOnGithub(zone)) return "on GitHub";
   return zone.notOnGithub ? `publish (${zone.notOnGithub})` : "publish";
+}
+
+// The one word at the right of a rail row: is this branch in sync with GitHub?
+function laneSyncChip(
+  lane: GraphLane,
+  sync: BranchSync | undefined
+): { text: string; cls: string; words: string } | null {
+  if (lane.onMachine && !lane.onGithub) {
+    // The branch NAME isn't on GitHub, but if every commit is (merged into main, say) nothing is
+    // at risk, so don't raise an alarm.
+    if (sync?.state === "noUpstream" && sync.notOnGithub === 0) {
+      return {
+        text: "ALL ON GITHUB",
+        cls: "allongithub",
+        words: "no branch of this name on GitHub, but all its commits are",
+      };
+    }
+    return { text: "LOCAL ONLY", cls: "localonly", words: "only on your machine, not on GitHub" };
+  }
+  if (!lane.onMachine && lane.onGithub) {
+    return { text: "GITHUB ONLY", cls: "githubonly", words: "only on GitHub, not on your machine" };
+  }
+  if (sync?.state === "ahead") return { text: `↑${sync.ahead} AHEAD`, cls: "ahead", words: `${sync.ahead} to push` };
+  if (sync?.state === "behind") return { text: `↓${sync.behind} BEHIND`, cls: "behind", words: `${sync.behind} to pull` };
+  if (sync?.state === "diverged") {
+    return { text: "⇅ DIVERGED", cls: "diverged", words: `${sync.ahead} to push, ${sync.behind} to pull` };
+  }
+  if (lane.pointersDiffer) return { text: "DIFFERS", cls: "differs", words: "your copy and GitHub's are on different commits" };
+  if (lane.onMachine && lane.onGithub) return { text: "SYNCED", cls: "synced", words: "in sync with GitHub" };
+  return null;
 }
 
 function syncZoneChipTitle(zone: SyncZone): string {
@@ -374,6 +404,7 @@ export function renderRepoDetail(
   // GitHub. Shown three ways: a banner above the graph (names), a status line on each branch's
   // rail row, and a colored bar on that row.
   const attention = computeBranchAttention(data.graph, data.branchSync ?? []);
+  const syncByName = new Map((data.branchSync ?? []).map((s) => [s.name, s]));
   const unmergedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unmerged);
   const unpublishedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unpublished);
   if (unmergedLanes.length > 0 || unpublishedLanes.length > 0) {
@@ -579,7 +610,7 @@ export function renderRepoDetail(
   // the left margin stays the plain edge padding.
   const RAIL_NAME_MAX_CHARS = 30;
   const RAIL_CHAR_PX = 7;
-  const RAIL_ICONS_PX = 72; // laptop + cloud + "+N" chip
+  const RAIL_SYNC_PX = 96; // the sync word at the right of each row ("GITHUB ONLY" is the longest)
   const RAIL_STATUS_CHAR_PX = 6.4;
   const longestStatus = Math.max(
     0,
@@ -595,7 +626,7 @@ export function renderRepoDetail(
             22 +
               Math.max(...data.graph.lanes.map((l) => Math.min(l.branchName.length, RAIL_NAME_MAX_CHARS))) *
                 RAIL_CHAR_PX +
-              RAIL_ICONS_PX,
+              RAIL_SYNC_PX,
             22 + longestStatus * RAIL_STATUS_CHAR_PX + 16
           )
         )
@@ -1629,23 +1660,30 @@ export function renderRepoDetail(
       svg.appendChild(tick);
     }
 
-    // Tip flags: a pin on the commit each lane's branch ends at, in the branch's color. The badge
-    // says whose pointer it is, with the same icons as the rail: a laptop for this machine's
-    // branch, a cloud for GitHub's, both when the two sit on the same commit. Names live in the
-    // rail, so nothing here can overlap. A branch with no lane of its own (fast-forwarded into the
-    // trunk, say) has no flag; it is listed on the rail row of the lane its tip sits on instead.
-    const TIP_POLE_PX = 10;
-    const TIP_BADGE_H = 14;
-    const TIP_ICON_PX = 14;
+    // Merge markers: where each branch was merged into the trunk, a badge with a check mark in the
+    // branch's color on that trunk commit (side by side when several branches merged in the same
+    // commit). Names live in the rail, so nothing here can overlap. If the merge commit is only on
+    // GitHub (you haven't pulled it) the tooltip says so. A branch that has not merged has no marker;
+    // its rail row says so in words.
+    const MARKER_RADIUS_PX = 7;
+    const MARKER_GAP_PX = 17;
+    const MARKER_RISE_PX = 13; // from the top of the commit to the marker's center
     const OFFSCREEN_EDGE_INSET_PX = 6;
     const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
     const laneByName = new Map(data.graph.lanes.map((l) => [l.branchName, l]));
+    // Branches with no lane of their own (fast-forwarded into the trunk, say), listed on the rail
+    // row of the lane their tip sits on.
     const alsoAtLane = new Map<number, string[]>();
-    // Where each named lane's tips are, so hovering its rail row can find them (a drawn flag, or
-    // for a tip scrolled out of view, the edge it lies past) and a click can pan to them; and which
-    // other lane a branch's tip actually sits on (a branch merged into the trunk has no row of its
-    // own to put its flag on).
-    interface TipTarget {
+    for (const tag of data.graph.branchTags ?? []) {
+      const commit = graphCommitsByHash.get(tag.hash);
+      if (!commit) continue;
+      if (!laneByName.has(tag.remote ? tag.name.replace(/^origin\//, "") : tag.name)) {
+        alsoAtLane.set(commit.lane, [...(alsoAtLane.get(commit.lane) ?? []), tag.name]);
+      }
+    }
+    // Where each branch merged, so hovering its rail row can find the marker (or, for a merge
+    // scrolled out of view, the edge it lies past) and a click can pan to it.
+    interface MergeTarget {
       el: SVGGElement | null;
       px: number;
       py: number;
@@ -1653,105 +1691,62 @@ export function renderRepoDetail(
       offscreen?: "left" | "right";
       date: string;
     }
-    const tipsByLane = new Map<number, TipTarget[]>();
-    const tipOnLaneNote = new Map<number, string>();
-    const addTipTarget = (laneIndex: number, target: TipTarget): void => {
-      tipsByLane.set(laneIndex, [...(tipsByLane.get(laneIndex) ?? []), target]);
-    };
-    const drawIcon = (parent: Element, kind: "laptop" | "cloud", x: number, y: number, scale: number): void => {
-      const g = document.createElementNS(SVG_NS, "g");
-      g.setAttribute("class", `cd-tip-icon cd-tip-icon-${kind}`);
-      g.setAttribute("transform", `translate(${x} ${y}) scale(${scale})`);
-      if (kind === "laptop") {
-        const screen = document.createElementNS(SVG_NS, "rect");
-        screen.setAttribute("x", "3");
-        screen.setAttribute("y", "1.5");
-        screen.setAttribute("width", "12");
-        screen.setAttribute("height", "8");
-        screen.setAttribute("rx", "1");
-        const base = document.createElementNS(SVG_NS, "path");
-        base.setAttribute("d", "M1 12.5h16");
-        g.append(screen, base);
-      } else {
-        const cloud = document.createElementNS(SVG_NS, "path");
-        cloud.setAttribute("d", "M5.5 12.5a3.5 3.5 0 0 1-.4-7 5 5 0 0 1 9.6-.6A3.8 3.8 0 0 1 14.8 12.5z");
-        g.appendChild(cloud);
-      }
-      parent.appendChild(g);
-    };
-    for (const tag of data.graph.branchTags ?? []) {
-      const commit = graphCommitsByHash.get(tag.hash);
-      if (!commit) continue; // not in this graph
-      const lane = laneByName.get(tag.remote ? tag.name.replace(/^origin\//, "") : tag.name);
-      if (!lane) {
-        alsoAtLane.set(commit.lane, [...(alsoAtLane.get(commit.lane) ?? []), tag.name]);
-        continue;
-      }
-      if (commit.lane !== lane.index) {
-        const host = data.graph.lanes.find((l) => l.index === commit.lane)?.branchName;
-        if (host) tipOnLaneNote.set(lane.index, host);
-      }
-      const point = pointsByHash.get(tag.hash);
-      if (!point) {
-        // Scrolled out of view (or filtered out): remember which edge it lies past, so the rail
-        // can still point there and a click can bring it back.
-        const laid = layoutCommitsByHash.get(tag.hash);
-        if (laid) {
+    const mergeTargetsByLane = new Map<number, MergeTarget[]>();
+    const mergeDateByLane = new Map<number, string>();
+    const mergedAt = new Map<string, GraphLane[]>();
+    for (const lane of data.graph.lanes) {
+      if (lane.index === 0 || !lane.merged || !lane.mergeCommitHash) continue;
+      if (!graphCommitsByHash.has(lane.mergeCommitHash)) continue;
+      mergedAt.set(lane.mergeCommitHash, [...(mergedAt.get(lane.mergeCommitHash) ?? []), lane]);
+    }
+    for (const [hash, group] of mergedAt) {
+      const commit = graphCommitsByHash.get(hash)!;
+      const point = pointsByHash.get(hash);
+      const date = formatCommitDate(commit.authorDate);
+      group.forEach((lane, i) => {
+        mergeDateByLane.set(lane.index, date);
+        const text =
+          `${lane.branchName} merged into main here · ${date}` +
+          (commit.side === "github" ? " · only on GitHub, pull to get it" : "");
+        if (!point) {
+          // Scrolled out of view (or filtered out): remember which edge it lies past.
+          const laid = layoutCommitsByHash.get(hash);
+          if (!laid) return;
           const side = screenXFromLayoutX(laid.x) < (graphLeftPx + maxX) / 2 ? "left" : "right";
-          addTipTarget(lane.index, {
-            el: null,
-            px: side === "left" ? graphLeftPx + OFFSCREEN_EDGE_INSET_PX : maxX - OFFSCREEN_EDGE_INSET_PX,
-            py: screenYFromLaneY(laneY(commit.lane)),
-            hash: tag.hash,
-            offscreen: side,
-            date: formatCommitDate(commit.authorDate),
-          });
+          mergeTargetsByLane.set(lane.index, [
+            {
+              el: null,
+              px: side === "left" ? graphLeftPx + OFFSCREEN_EDGE_INSET_PX : maxX - OFFSCREEN_EDGE_INSET_PX,
+              py: screenYFromLaneY(laneY(commit.lane)),
+              hash,
+              offscreen: side,
+              date,
+            },
+          ]);
+          return;
         }
-        continue;
-      }
-
-      const radius = capsuleMemberHashes.has(tag.hash) ? BUBBLE_RADIUS : NODE_RADIUS;
-      const kinds: ("laptop" | "cloud")[] = tag.remote ? ["cloud"] : tag.both ? ["laptop", "cloud"] : ["laptop"];
-      const topY = point.py - radius - 1;
-      const badgeW = kinds.length * TIP_ICON_PX + 6;
-      const badgeY = topY - TIP_POLE_PX - TIP_BADGE_H;
-      const flag = document.createElementNS(SVG_NS, "g");
-      flag.setAttribute(
-        "class",
-        `cd-tip-flag cd-lane-${laneSlot(lane.index)}${tag.remote ? " cd-tip-flag-remote" : ""}`
-      );
-      flag.setAttribute("data-hash", tag.hash);
-      const pole = document.createElementNS(SVG_NS, "path");
-      pole.setAttribute("class", "cd-tip-pole");
-      pole.setAttribute("d", `M${point.px} ${topY} V${badgeY + TIP_BADGE_H}`);
-      const badge = document.createElementNS(SVG_NS, "rect");
-      badge.setAttribute("class", "cd-tip-badge");
-      badge.setAttribute("x", String(point.px));
-      badge.setAttribute("y", String(badgeY));
-      badge.setAttribute("width", String(badgeW));
-      badge.setAttribute("height", String(TIP_BADGE_H));
-      badge.setAttribute("rx", "3");
-      flag.append(pole, badge);
-      kinds.forEach((kind, i) => drawIcon(flag, kind, point.px + 3 + i * TIP_ICON_PX, badgeY + 2, 0.72));
-      attachTooltip(
-        flag,
-        tag.remote
-          ? `${tag.name} (GitHub)`
-          : tag.both
-            ? `${tag.name} (your machine and GitHub, same commit)`
-            : `${tag.name} (your machine)`
-      );
-      svg.appendChild(flag);
-      addTipTarget(lane.index, {
-        el: flag,
-        px: point.px,
-        py: badgeY + TIP_BADGE_H / 2,
-        hash: tag.hash,
-        date: formatCommitDate(commit.authorDate),
+        const radius = capsuleMemberHashes.has(hash) ? BUBBLE_RADIUS : NODE_RADIUS;
+        const cx = point.px + (i - (group.length - 1) / 2) * MARKER_GAP_PX;
+        const cy = point.py - radius - MARKER_RISE_PX;
+        const marker = document.createElementNS(SVG_NS, "g");
+        marker.setAttribute("class", `cd-merge-marker cd-lane-${laneSlot(lane.index)}`);
+        marker.setAttribute("data-branch", lane.branchName);
+        marker.setAttribute("data-hash", hash);
+        const disc = document.createElementNS(SVG_NS, "circle");
+        disc.setAttribute("cx", String(cx));
+        disc.setAttribute("cy", String(cy));
+        disc.setAttribute("r", String(MARKER_RADIUS_PX));
+        const check = document.createElementNS(SVG_NS, "path");
+        check.setAttribute("class", "cd-merge-check");
+        check.setAttribute("d", `M${cx - 3.5} ${cy} l2.5 2.6 l4.5 -5`);
+        marker.append(disc, check);
+        attachTooltip(marker, text);
+        svg.appendChild(marker);
+        mergeTargetsByLane.set(lane.index, [{ el: marker, px: cx, py: cy, hash, date }]);
       });
     }
 
-    // Words for the sync bands, now that the commits and flags are down.
+    // Words for the sync bands, now that the commits and markers are down.
     for (const label of deferredSyncLabels) svg.appendChild(label);
 
     // The rail: drawn last so it also hides anything panned underneath it. One row per lane, level
@@ -1768,14 +1763,6 @@ export function renderRepoDetail(
       railBg.setAttribute("height", String(rulerTop - minY));
       rail.appendChild(railBg);
 
-      const addIcon = (parent: Element, cls: string, x: number, y: number, on: boolean, drawShape: (g: SVGGElement) => void): void => {
-        const icon = document.createElementNS(SVG_NS, "g");
-        icon.setAttribute("class", `cd-rail-icon ${cls}${on ? " cd-rail-icon-on" : ""}`);
-        icon.setAttribute("transform", `translate(${x} ${y - 7})`);
-        drawShape(icon);
-        parent.appendChild(icon);
-      };
-
       for (const lane of data.graph.lanes) {
         const y = screenYFromLaneY(laneY(lane.index));
         const row = document.createElementNS(SVG_NS, "g");
@@ -1783,28 +1770,32 @@ export function renderRepoDetail(
         row.setAttribute("data-branch", lane.branchName);
         rail.appendChild(row);
 
-        const where =
-          lane.onMachine && lane.onGithub
-            ? `on your machine and on GitHub${lane.pointersDiffer ? " (on different commits)" : ""}`
-            : lane.onGithub
-              ? "only on GitHub"
-              : lane.onMachine
-                ? "only on your machine"
+        const mergeDate = mergeDateByLane.get(lane.index);
+        const mergeSentence =
+          lane.index === 0
+            ? ""
+            : lane.merged
+              ? mergeDate
+                ? `merged into main ${mergeDate}`
+                : "merged into main"
+              : attention.get(lane.index)?.unmerged
+                ? "not merged into main"
                 : "";
-        const tipNote = tipOnLaneNote.get(lane.index);
+        const chip = laneSyncChip(lane, syncByName.get(lane.branchName));
         attachTooltip(
           row,
-          (where ? `${lane.branchName}: ${where}` : lane.branchName) + (tipNote ? ` · tip is on ${tipNote}` : "")
+          [`${lane.branchName}`, mergeSentence, chip ? chip.words : ""].filter((part) => part !== "").join(" · ")
         );
-        // Hovering a branch's name brings its connectors to full strength, enlarges its flag(s) and
-        // draws a line from the name to them, so the name can be matched to its place on the graph.
-        // A tip scrolled out of view gets the line to the edge it lies past, with its date.
+        // Hovering a branch's name brings its connectors to full strength, enlarges its merge
+        // marker and draws a line from the name to it, so the name can be matched to its place on
+        // the graph. A merge scrolled out of view gets the line to the edge it lies past, with its
+        // date.
         const extras: Element[] = [];
-        const targets = tipsByLane.get(lane.index) ?? [];
+        const targets = mergeTargetsByLane.get(lane.index) ?? [];
         row.addEventListener("mouseenter", () => {
           focusLaneConnectors(lane.index, true);
           for (const t of targets) {
-            t.el?.classList.add("cd-tip-flag-focus");
+            t.el?.classList.add("cd-merge-marker-focus");
             const leader = document.createElementNS(SVG_NS, "line");
             leader.setAttribute("class", `cd-flag-leader cd-lane-${laneSlot(lane.index)}`);
             leader.setAttribute("x1", String(railWidth));
@@ -1840,14 +1831,14 @@ export function renderRepoDetail(
         });
         row.addEventListener("mouseleave", () => {
           focusLaneConnectors(lane.index, false);
-          for (const t of targets) t.el?.classList.remove("cd-tip-flag-focus");
+          for (const t of targets) t.el?.classList.remove("cd-merge-marker-focus");
           extras.splice(0).forEach((e) => e.remove());
         });
-        // Clicking the name brings the branch's tip into view (and flashes it).
+        // Clicking the name brings the place the branch merged into view.
         if (targets.length > 0) {
           row.setAttribute("role", "button");
           row.setAttribute("tabindex", "0");
-          row.setAttribute("aria-label", `${lane.branchName}: go to its tip`);
+          row.setAttribute("aria-label", `${lane.branchName}: go to where it merged`);
           row.addEventListener("click", () => panToCommitHash(targets[0].hash));
           row.addEventListener("keydown", (event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -1913,31 +1904,25 @@ export function renderRepoDetail(
           });
         }
 
-        addIcon(row, "cd-rail-laptop", railWidth - 62, y, lane.onMachine === true, (g) => {
-          const screen = document.createElementNS(SVG_NS, "rect");
-          screen.setAttribute("x", "3");
-          screen.setAttribute("y", "1.5");
-          screen.setAttribute("width", "12");
-          screen.setAttribute("height", "8");
-          screen.setAttribute("rx", "1");
-          const base = document.createElementNS(SVG_NS, "path");
-          base.setAttribute("d", "M1 12.5h16");
-          g.append(screen, base);
-        });
-        addIcon(row, "cd-rail-cloud", railWidth - 40, y, lane.onGithub === true, (g) => {
-          const cloud = document.createElementNS(SVG_NS, "path");
-          cloud.setAttribute("d", "M5.5 12.5a3.5 3.5 0 0 1-.4-7 5 5 0 0 1 9.6-.6A3.8 3.8 0 0 1 14.8 12.5z");
-          g.appendChild(cloud);
-        });
+        // Is this branch in sync with GitHub? One plain word at the right of the row.
+        if (chip) {
+          const word = document.createElementNS(SVG_NS, "text");
+          word.setAttribute("class", `cd-rail-sync cd-rail-sync-${chip.cls}`);
+          word.setAttribute("x", String(railWidth - 8));
+          word.setAttribute("y", String(y + 4));
+          word.setAttribute("text-anchor", "end");
+          word.textContent = chip.text;
+          row.appendChild(word);
+        }
 
         const also = alsoAtLane.get(lane.index);
         if (also && also.length > 0) {
           const more = document.createElementNS(SVG_NS, "g");
           more.setAttribute("class", "cd-rail-more");
           const moreText = document.createElementNS(SVG_NS, "text");
-          moreText.setAttribute("x", String(railWidth - 6));
+          const shownLength = Math.min(lane.branchName.length, RAIL_NAME_MAX_CHARS);
+          moreText.setAttribute("x", String(minX + 22 + shownLength * RAIL_CHAR_PX + 8));
           moreText.setAttribute("y", String(y + 4));
-          moreText.setAttribute("text-anchor", "end");
           moreText.textContent = `+${also.length}`;
           attachTooltip(more, `Also at this branch's tip: ${also.join(", ")}`);
           // mousemove bubbles to the row, whose own tooltip would otherwise replace this one.
