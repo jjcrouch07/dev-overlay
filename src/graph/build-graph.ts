@@ -218,6 +218,17 @@ export function buildCommitGraph(
     });
   });
 
+  // A branch that reached main through another branch is marked where it joined that branch: the
+  // last merge on its route before main, as long as that merge sits on another branch's lane.
+  const laneNameByWalkIndex = new Map(lanes.map((lane) => [lane.index, lane.branchName]));
+  for (const lane of lanes) {
+    const last = lane.route?.steps[lane.route.steps.length - 1];
+    if (!last) continue;
+    const owner = claimed.get(last.hash);
+    if (owner === undefined || owner === 0 || owner === lane.index) continue;
+    lane.mergedInto = { hash: last.hash, branchName: laneNameByWalkIndex.get(owner)! };
+  }
+
   // Lanes above were numbered in the order they were walked (oldest tip first), which only matters
   // for deciding which branch owns a shared commit. The number also picks the row, so renumber
   // for reading: branches that merged into the same commit sit next to each other, blocks are in

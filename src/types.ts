@@ -53,6 +53,9 @@ export interface RouteCommit {
   /** Is this commit in your main's history / in GitHub's main's history (set per view). */
   onYourMain?: boolean;
   onGithubMain?: boolean;
+  /** Is this commit anywhere in your branches' history / in GitHub's branches' history (set per view). */
+  onMachine?: boolean;
+  onGithub?: boolean;
 }
 
 /**
@@ -79,6 +82,11 @@ export interface GraphLane {
   pointersDiffer?: boolean;
   /** Only for a merged lane: the commits its work went through to get into main. */
   route?: MergeRoute;
+  /**
+   * Only when the branch reached main through another branch: the last merge before main and the
+   * branch that merge sits on. That merge is where this branch is marked as merged.
+   */
+  mergedInto?: { hash: string; branchName: string };
 }
 
 export interface GraphCommit {

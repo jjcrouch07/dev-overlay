@@ -152,18 +152,41 @@ function routeCommitText(commit: RouteCommit): string {
  * (with its author and date and which main has it), and every merge it passed through to get there.
  * All of it comes straight from the commit history.
  */
-function describeMergeRoute(branchName: string, mainLabel: string, route: MergeRoute): string {
+function whereCommitLives(onMachine: boolean | undefined, onGithub: boolean | undefined): string {
+  return onMachine && onGithub
+    ? ", which is on your machine and on GitHub"
+    : onGithub
+      ? ", which is only on GitHub (you haven't pulled it)"
+      : onMachine
+        ? ", which is only on your machine (not pushed)"
+        : "";
+}
+
+function describeMergeRoute(
+  branchName: string,
+  mainLabel: string,
+  route: MergeRoute,
+  mergedInto?: GraphLane["mergedInto"]
+): string {
   const entry = route.entry;
-  const where =
-    entry.onYourMain && entry.onGithubMain
-      ? ", which is on your machine and on GitHub"
-      : entry.onGithubMain
-        ? ", which is only on GitHub (you haven't pulled it)"
-        : entry.onYourMain
-          ? ", which is only on your machine (not pushed)"
-          : "";
+  const entryWhere = whereCommitLives(entry.onYourMain, entry.onGithubMain);
+  const joinStep = mergedInto ? route.steps.find((step) => step.hash === mergedInto.hash) : undefined;
+  if (mergedInto && joinStep) {
+    const joinWhere = whereCommitLives(joinStep.onMachine, joinStep.onGithub);
+    const via = route.steps.length > 1 ? ` Route: ${route.steps.map(routeCommitText).join(" → ")} → entered.` : "";
+    return (
+      `${branchName} is in ${mainLabel}. It was merged into ${mergedInto.branchName} at ${routeCommitText(joinStep)}${joinWhere}. ` +
+      `${mergedInto.branchName} then entered ${mainLabel} at ${routeCommitText(entry)}${entryWhere}.${via}`
+    );
+  }
   const via = route.steps.length > 0 ? ` Route: ${route.steps.map(routeCommitText).join(" → ")} → entered.` : "";
-  return `${branchName} is in ${mainLabel}. It entered at ${routeCommitText(entry)}${where}.${via}`;
+  return `${branchName} is in ${mainLabel}. It entered at ${routeCommitText(entry)}${entryWhere}.${via}`;
+}
+
+// Where a branch's merge marker and merge-back connector go: the merge into the branch it joined on
+// its way to main when that merge is drawn, otherwise the commit where it entered main.
+function mergePointHash(lane: GraphLane, drawn: Map<string, unknown>): string | null {
+  return lane.mergedInto && drawn.has(lane.mergedInto.hash) ? lane.mergedInto.hash : lane.mergeCommitHash;
 }
 
 // Which main "not merged" means depends on the view: your main, GitHub's, or (in Compare) neither.
@@ -1421,11 +1444,12 @@ export function renderRepoDetail(
           );
         }
       }
-      if (lane.merged && lane.mergeCommitHash) {
+      const mergePoint = mergePointHash(lane, graphCommitsByHash);
+      if (lane.merged && mergePoint) {
         const trueLast = resolveAnyPoint(laneCommits[laneCommits.length - 1].hash);
         if (trueLast) {
           drawLaneConnector(
-            lane.mergeCommitHash,
+            mergePoint,
             trueLast,
             `cd-merge-edge cd-lane-${laneSlot(lane.index)}`,
             "anchor-to-other",
@@ -1684,11 +1708,13 @@ export function renderRepoDetail(
     }
     const mergeTargetsByLane = new Map<number, MergeTarget[]>();
     const mergeDateByLane = new Map<number, string>();
+    const joinedBranchByLane = new Map<number, string>(); // lanes marked where they joined another branch
     const mergedAt = new Map<string, GraphLane[]>();
     for (const lane of data.graph.lanes) {
-      if (lane.index === 0 || !lane.merged || !lane.mergeCommitHash) continue;
-      if (!graphCommitsByHash.has(lane.mergeCommitHash)) continue;
-      mergedAt.set(lane.mergeCommitHash, [...(mergedAt.get(lane.mergeCommitHash) ?? []), lane]);
+      if (lane.index === 0 || !lane.merged) continue;
+      const markAt = mergePointHash(lane, graphCommitsByHash);
+      if (!markAt || !graphCommitsByHash.has(markAt)) continue;
+      mergedAt.set(markAt, [...(mergedAt.get(markAt) ?? []), lane]);
     }
     for (const [hash, group] of mergedAt) {
       const commit = graphCommitsByHash.get(hash)!;
@@ -1696,9 +1722,10 @@ export function renderRepoDetail(
       const date = formatCommitDate(commit.authorDate);
       group.forEach((lane, i) => {
         mergeDateByLane.set(lane.index, date);
+        if (lane.mergedInto?.hash === hash) joinedBranchByLane.set(lane.index, lane.mergedInto.branchName);
         const mainLabel = data.graph.trunkLabel ?? "main";
         const text = lane.route
-          ? describeMergeRoute(lane.branchName, mainLabel, lane.route)
+          ? describeMergeRoute(lane.branchName, mainLabel, lane.route, lane.mergedInto)
           : `${lane.branchName} is in ${mainLabel}. It entered at ${date}.`;
         if (!point) {
           // Scrolled out of view (or filtered out): remember which edge it lies past.
@@ -1767,9 +1794,11 @@ export function renderRepoDetail(
           lane.index === 0
             ? ""
             : lane.merged
-              ? mergeDate
-                ? `in ${data.graph.trunkLabel ?? "main"}, entered ${mergeDate}`
-                : `in ${data.graph.trunkLabel ?? "main"}`
+              ? joinedBranchByLane.has(lane.index)
+                ? `in ${data.graph.trunkLabel ?? "main"} through ${joinedBranchByLane.get(lane.index)}, merged into it ${mergeDate}`
+                : mergeDate
+                  ? `in ${data.graph.trunkLabel ?? "main"}, entered ${mergeDate}`
+                  : `in ${data.graph.trunkLabel ?? "main"}`
               : attention.get(lane.index)?.unmerged
                 ? `not merged into ${data.graph.trunkLabel ?? "main"}`
                 : "";
