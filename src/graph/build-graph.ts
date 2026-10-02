@@ -146,15 +146,24 @@ export function buildCommitGraph(
     laneCommits.set(laneIndex, spine);
 
     const branchTipHashes = tipHashesOf(branch);
-    const directMerge = trunkSpine.find((hash) =>
-      byHash.get(hash)?.parents.some((parent) => branchTipHashes.includes(parent))
-    );
-    // Not a direct parent of any trunk commit: it may still have reached the trunk through
-    // another branch. A tip that IS a trunk commit is the trunk itself, not a merge.
-    const indirectMerge = branchTipHashes
-      .map((tip) => trunkContaining.get(tip))
-      .find((containing, i) => containing !== undefined && containing !== branchTipHashes[i]);
-    const mergeCommit = directMerge ?? indirectMerge;
+    // Where each copy of the branch (its local tip and its GitHub tip, when they differ) joined the
+    // trunk: the trunk commit that has it as a direct parent, or else the oldest trunk commit that
+    // reaches it through another branch. A tip that IS a trunk commit is the trunk itself, not a
+    // merge.
+    const mergeOfTip = (tip: string): string | undefined => {
+      const direct = trunkSpine.find((hash) => byHash.get(hash)?.parents.includes(tip));
+      if (direct) return direct;
+      const containing = trunkContaining.get(tip);
+      return containing !== undefined && containing !== tip ? containing : undefined;
+    };
+    // The branch has merged only when ALL its copies have, and it merged where its newest work did:
+    // a local copy merged weeks ago doesn't make a GitHub copy that kept going "merged there".
+    const tipMerges = branchTipHashes.map(mergeOfTip);
+    const mergeCommit = tipMerges.every((m) => m !== undefined)
+      ? (tipMerges as string[]).reduce((latest, m) =>
+          (byHash.get(m)?.authorDate ?? "") > (byHash.get(latest)?.authorDate ?? "") ? m : latest
+        )
+      : undefined;
     landedAt.set(laneIndex, mergeCommit ?? null);
     tippedAt.set(
       laneIndex,
