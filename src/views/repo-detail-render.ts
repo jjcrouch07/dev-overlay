@@ -11,6 +11,7 @@ import {
 import { clusterVisible, MIN_DOT_GAP_PX, type VisibleBubble, type VisibleDot } from "../graph/cluster-visible";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { computeSyncZones, type SyncZone } from "../graph/sync-zones";
+import { computeBranchAttention } from "../graph/branch-attention";
 import type { BranchSync } from "../scanner/git-log";
 import type { GraphView } from "../graph/graph-view";
 import { renderGraphFilter } from "./graph-filter";
@@ -366,6 +367,42 @@ export function renderRepoDetail(
 
   const syncZones = computeSyncZones(data.graph, data.branchSync ?? []);
 
+  // Which branches are waiting to be merged into the trunk, and which have work that isn't on
+  // GitHub. Shown three ways: a banner above the graph (names), a status line on each branch's
+  // rail row, and a colored bar on that row.
+  const attention = computeBranchAttention(data.graph, data.branchSync ?? []);
+  const unmergedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unmerged);
+  const unpublishedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unpublished);
+  if (unmergedLanes.length > 0 || unpublishedLanes.length > 0) {
+    const bar = document.createElement("div");
+    bar.className = "cd-attention-bar";
+    bar.setAttribute("role", "status");
+    const addLine = (cls: string, label: string, items: string[]): void => {
+      const line = document.createElement("div");
+      line.className = `cd-attention-line ${cls}`;
+      const strong = document.createElement("strong");
+      strong.textContent = label;
+      const names = document.createElement("span");
+      names.textContent = items.join(" · ");
+      line.append(strong, names);
+      bar.appendChild(line);
+    };
+    if (unpublishedLanes.length > 0) {
+      addLine(
+        "cd-attention-unpublished",
+        "Not on GitHub",
+        unpublishedLanes.map((l) => {
+          const n = attention.get(l.index)!.unpublished!.count;
+          return n === null ? l.branchName : `${l.branchName} (${n})`;
+        })
+      );
+    }
+    if (unmergedLanes.length > 0) {
+      addLine("cd-attention-unmerged", "Not merged into main", unmergedLanes.map((l) => l.branchName));
+    }
+    graphContainer.appendChild(bar);
+  }
+
   // A branch's color follows its name (colorSlot), so it stays put when the view changes; a graph
   // built without slots falls back to the lane's position.
   const slotByLane = new Map(data.graph.lanes.map((l) => [l.index, l.colorSlot ?? l.index]));
@@ -540,13 +577,24 @@ export function renderRepoDetail(
   const RAIL_NAME_MAX_CHARS = 30;
   const RAIL_CHAR_PX = 7;
   const RAIL_ICONS_PX = 72; // laptop + cloud + "+N" chip
+  const RAIL_STATUS_CHAR_PX = 6.4;
+  const longestStatus = Math.max(
+    0,
+    ...data.graph.lanes.flatMap((l) => {
+      const a = attention.get(l.index);
+      return [a?.unmerged ? "NOT MERGED INTO MAIN".length : 0, a?.unpublished?.text.length ?? 0];
+    })
+  );
   const railWidth =
     data.graph.lanes.length > 0
       ? Math.ceil(
-          22 +
-            Math.max(...data.graph.lanes.map((l) => Math.min(l.branchName.length, RAIL_NAME_MAX_CHARS))) *
-              RAIL_CHAR_PX +
-            RAIL_ICONS_PX
+          Math.max(
+            22 +
+              Math.max(...data.graph.lanes.map((l) => Math.min(l.branchName.length, RAIL_NAME_MAX_CHARS))) *
+                RAIL_CHAR_PX +
+              RAIL_ICONS_PX,
+            22 + longestStatus * RAIL_STATUS_CHAR_PX + 16
+          )
         )
       : 0;
   const graphLeftPx = railWidth > 0 ? railWidth + 24 : GRAPH_EDGE_PADDING_PX;
@@ -1823,6 +1871,40 @@ export function renderRepoDetail(
         name.setAttribute("y", String(y + 4));
         name.textContent = truncate(lane.branchName, RAIL_NAME_MAX_CHARS);
         row.appendChild(name);
+
+        // Status lines in words, under the name: filled pills so they can't be mistaken for the
+        // outlined branch colors. Red = work missing from GitHub; amber = waiting to merge.
+        const laneAttention = attention.get(lane.index);
+        const statuses: { cls: string; text: string }[] = [];
+        if (laneAttention?.unmerged) statuses.push({ cls: "unmerged", text: "NOT MERGED INTO MAIN" });
+        if (laneAttention?.unpublished) statuses.push({ cls: "unpublished", text: laneAttention.unpublished.text });
+        if (statuses.length > 0) {
+          row.classList.add("cd-rail-row-attention");
+          const stripe = document.createElementNS(SVG_NS, "rect");
+          stripe.setAttribute("class", `cd-rail-stripe cd-rail-stripe-${laneAttention?.unpublished ? "unpublished" : "unmerged"}`);
+          stripe.setAttribute("x", String(minX));
+          stripe.setAttribute("y", String(y - 30));
+          stripe.setAttribute("width", "5");
+          stripe.setAttribute("height", "60");
+          row.appendChild(stripe);
+          statuses.forEach((status, i) => {
+            const pillY = y + 10 + i * 17;
+            const pillW = status.text.length * RAIL_STATUS_CHAR_PX + 12;
+            const pill = document.createElementNS(SVG_NS, "rect");
+            pill.setAttribute("class", `cd-rail-flag-bg cd-rail-flag-bg-${status.cls}`);
+            pill.setAttribute("x", String(minX + 22));
+            pill.setAttribute("y", String(pillY));
+            pill.setAttribute("width", String(pillW));
+            pill.setAttribute("height", "14");
+            pill.setAttribute("rx", "3");
+            const words = document.createElementNS(SVG_NS, "text");
+            words.setAttribute("class", `cd-rail-flag cd-rail-flag-${status.cls}`);
+            words.setAttribute("x", String(minX + 28));
+            words.setAttribute("y", String(pillY + 10.5));
+            words.textContent = status.text;
+            row.append(pill, words);
+          });
+        }
 
         addIcon(row, "cd-rail-laptop", railWidth - 62, y, lane.onMachine === true, (g) => {
           const screen = document.createElementNS(SVG_NS, "rect");
