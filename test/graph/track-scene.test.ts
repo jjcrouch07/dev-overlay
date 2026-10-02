@@ -164,6 +164,20 @@ describe("buildScene strands", () => {
     expect(pair.staleStub!.x1 - pair.staleStub!.x0).toBe(14);
     expect(scene.connectors.some((c) => c.kind === "stale")).toBe(true);
   });
+
+  it("hangs the stale stub from the commit it points at: the connector drops at that commit's x and its corner lands where the stub starts", () => {
+    const f = talonShaped();
+    const { scene, xOfMs, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
+    const pair = scene.rows.find((r) => r.names.length === 2)!;
+    const stub = pair.staleStub!;
+    const stale = scene.connectors.find((c) => c.kind === "stale")!;
+    const commitX = xOfMs(Date.parse(graph.commits.find((c) => c.hash === stub.hash)!.authorDate));
+    const [, startX] = /^M ([\d.-]+) /.exec(stale.d)!;
+    const [, endX, endY] = /([\d.-]+) ([\d.-]+)$/.exec(stale.d)!;
+    expect(Number(startX)).toBeCloseTo(commitX, 1); // the vertical is at the commit, not 12px to its right
+    expect(Number(endX)).toBeCloseTo(stub.x0, 1); // the corner ends exactly where the stub begins
+    expect(Number(endY)).toBeCloseTo(stub.y, 1);
+  });
 });
 
 describe("buildScene connectors", () => {
