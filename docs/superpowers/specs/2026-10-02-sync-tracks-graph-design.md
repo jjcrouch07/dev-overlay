@@ -146,6 +146,11 @@ visible by about 60px/day, starting at about 30px/day, tunable), at their exact 
   both. Nothing else encodes commit location. This is the only commit-level sync encoding.
 - A commit a branch attaches to (fork point or merge target) is thicker and taller.
 - The down half of a tick is dashed, matching the strand rule.
+- **Size.** Ticks are sized in screen pixels and do not scale with zoom: 15px each way (30px
+  tall) at 1.5px wide, and 22px each way (44px tall) at 3px wide for attach points. The first
+  mockup used 10px, 1.1px and 14px, 2.2px; the user found those too small, so they were
+  raised. Row height (50px) leaves room for the attach tick's full height. The pointer's
+  selection box is drawn around the larger tick.
 
 No bubbles, capsules, dots or clusters. The timeline never groups commits.
 
@@ -384,25 +389,30 @@ rebuilt on `main`.
   one day) are mostly connector. They read correctly when zoomed in.
 - Squash merges are not detected: a squashed branch looks unmerged.
 
-## Open questions
+## Decisions on the original open questions
 
-1. **The vertical line.** Defined here as the newest commit on your machine, made or pulled. The
-   alternatives considered: your local trunk tip (rejected, that is the strand's end), and the
-   time of the last fetch (rejected, a fetch changes only GitHub's copy). Confirm by looking at
-   the real graph.
-2. **Uncommitted changes.** `physical-notify-digest`'s worktree has 7 modified files; one change
-   (a "need review" toast in `StaffApp.html`) is saved on no branch. The graph cannot show it
-   because it draws commits. A mark on a track's end for "this worktree has uncommitted changes"
-   is the likely answer but needs a worktree status read; its own spec.
-3. **Where several names share the same commits** (everything up to Aug 21 belongs to `main`,
-   `jv-roster-promotion` and your local orange): the shared stretch takes the trunk's color, the
-   existing first-claim rule. Names that only point into it are stubs. Revisit if it confuses.
-4. **The attention banner** (`branch-attention.ts`) is kept as is. With the new drawing it may be
-   redundant; decide after living with it.
-5. **Tick thresholds** (30 and 60 px/day) and stub length (14px) were chosen by eye on a mockup.
-   Tune on the real view.
-6. **Rendered look.** None of the mockups were seen rendered by the author of this spec; spacing,
-   the pinch curve, and label collisions at fit zoom are unverified until the user's screenshot.
+1. **The vertical line** is the newest commit on your machine, made or pulled. Confirmed.
+2. **Uncommitted changes** are deferred, not decided. The graph draws commits, and unsaved work
+   in a worktree is not one. Today it is only visible by opening that worktree. The likely future
+   answer is a small mark at the end of a track when its worktree has uncommitted changes,
+   which needs a worktree status read and is its own spec. Nothing in this design blocks it.
+3. **Shared history takes the trunk's color.** Everything before a branch split off belongs to
+   `main` and to every branch that grew from it. It is drawn once, as `main` (the existing
+   first-claim rule: the trunk claims a commit first). Branches that only point into that
+   stretch are stubs. Example: the history up to Aug 21 is `main`'s, even though `jv-roster-promotion`
+   and your local `physical-expiry-tracking` also point at its end.
+4. **The attention banner is kept as it is.** It is the bar above the graph that lists branches
+   not merged into the trunk and branches with commits that are on no GitHub branch
+   (`branch-attention.ts`, `.cd-attention-*`). The new drawing shows the same facts only when
+   zoomed in (a tick that reaches down only, a track with no merge connector), so at whole-timeline
+   zoom the banner is the only summary of "work that exists only here" and "not merged". In
+   talon-hub today it has little to say because every branch is merged and nothing is unpublished.
+5. **Tick fade-in thresholds** (30 and 60 px/day) are accepted as drawn. **Tick size** was
+   raised (see Commits). The stub length (14px) stays; tune on the real view.
+6. **Rendered look** was reviewed by the user on the real-data mockup and accepted. It is a
+   browser mockup, not the Obsidian plugin, so Obsidian's own fonts, theme variables and
+   scrolling can still change spacing; final verification remains the user's screenshot of the
+   built plugin.
 
 ## References
 
