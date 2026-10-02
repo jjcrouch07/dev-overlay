@@ -121,6 +121,8 @@ export interface CommitGraph {
    * (e.g. it was fast-forwarded into the trunk and now sits on a trunk commit).
    */
   branchTags?: BranchTag[];
+  /** The latest commit among this machine's own branch tips (never GitHub's). Not set in the GitHub view. */
+  newestLocalHash?: string;
 }
 
 export interface FileTreeNode {

@@ -1685,6 +1685,43 @@ export function renderRepoDetail(
     const MARKER_RISE_PX = 13; // from the top of the commit to the marker's center
     const OFFSCREEN_EDGE_INSET_PX = 6;
     const capsuleMemberHashes = new Set(visibleCapsules.flatMap((c) => c.hashes));
+
+    // The newest commit on this machine: a ring round its dot and a tag under its labels, so the
+    // most up-to-date local copy can be found without reading hashes. Only drawn when that commit
+    // is on screen.
+    const newestLocal = data.graph.newestLocalHash ? graphCommitsByHash.get(data.graph.newestLocalHash) : undefined;
+    const newestLocalPoint = newestLocal ? pointsByHash.get(newestLocal.hash) : undefined;
+    if (newestLocal && newestLocalPoint) {
+      const ringRadius = (capsuleMemberHashes.has(newestLocal.hash) ? BUBBLE_RADIUS : NODE_RADIUS) + 4;
+      const tagY = newestLocalPoint.py + NODE_RADIUS + 16 + MESSAGE_LINE_HEIGHT_PX * 3 + 8;
+      const mark = document.createElementNS(SVG_NS, "g");
+      mark.setAttribute("class", "cd-newest-local");
+      mark.setAttribute("data-hash", newestLocal.hash);
+      const ring = document.createElementNS(SVG_NS, "circle");
+      ring.setAttribute("class", "cd-newest-local-ring");
+      ring.setAttribute("cx", String(newestLocalPoint.px));
+      ring.setAttribute("cy", String(newestLocalPoint.py));
+      ring.setAttribute("r", String(ringRadius));
+      const pill = document.createElementNS(SVG_NS, "rect");
+      pill.setAttribute("class", "cd-newest-local-pill");
+      pill.setAttribute("x", String(newestLocalPoint.px - 62));
+      pill.setAttribute("y", String(tagY - 10));
+      pill.setAttribute("width", "124");
+      pill.setAttribute("height", "18");
+      pill.setAttribute("rx", "3");
+      const words = document.createElementNS(SVG_NS, "text");
+      words.setAttribute("class", "cd-newest-local-text");
+      words.setAttribute("x", String(newestLocalPoint.px));
+      words.setAttribute("y", String(tagY + 3));
+      words.setAttribute("text-anchor", "middle");
+      words.textContent = "YOUR NEWEST LOCAL";
+      mark.append(ring, pill, words);
+      attachTooltip(
+        mark,
+        `The newest commit on your machine: ${routeCommitText(newestLocal)}. Commits only on GitHub are not counted.`
+      );
+      svg.appendChild(mark);
+    }
     const laneByName = new Map(data.graph.lanes.map((l) => [l.branchName, l]));
     // Branches with no lane of their own (fast-forwarded into the trunk, say), listed on the rail
     // row of the lane their tip sits on.

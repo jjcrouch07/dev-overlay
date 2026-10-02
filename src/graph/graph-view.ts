@@ -163,5 +163,23 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   const drawn = new Set(graph.commits.map((c) => c.hash));
   const trunkLabel =
     view === "mine" || !canUseRemote ? "your main" : view === "gh" ? "GitHub's main" : "main (yours or GitHub's)";
-  return { ...graph, lanes, trunkLabel, branchTags: tags.filter((tag) => drawn.has(tag.hash)) };
+  // The newest commit on this machine: the latest of your own branch tips. The GitHub view draws
+  // only GitHub's side, so it has none.
+  const showsYourSide = view !== "gh" || !canUseRemote;
+  const newestLocal = showsYourSide
+    ? localTips
+        .filter((tip) => drawn.has(tip.tipHash))
+        .reduce<BranchTip | undefined>(
+          (latest, tip) =>
+            !latest || (byHash.get(tip.tipHash)?.authorDate ?? "") > (byHash.get(latest.tipHash)?.authorDate ?? "") ? tip : latest,
+          undefined
+        )
+    : undefined;
+  return {
+    ...graph,
+    lanes,
+    trunkLabel,
+    branchTags: tags.filter((tag) => drawn.has(tag.hash)),
+    ...(newestLocal ? { newestLocalHash: newestLocal.tipHash } : {}),
+  };
 }
