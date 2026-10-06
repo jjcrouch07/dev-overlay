@@ -628,6 +628,8 @@ text.cd-rail-note { fill: var(--text-muted); font-size: 10px; font-family: var(-
 .cd-legend-machine { stroke: var(--text-normal); stroke-dasharray: 5 4; }
 .cd-legend-machine-b { stroke: var(--color-orange); stroke-dasharray: 5 4; }
 .cd-legend-newest { stroke: var(--text-normal); stroke-dasharray: 6 4; }
+.cd-legend-bar { stroke: var(--text-normal); stroke-width: 3.4 !important; }
+.cd-legend-bar-faint { stroke: var(--text-normal); stroke-width: 2 !important; opacity: 0.25; }
 .cd-legend-tick { stroke: var(--text-normal); stroke-width: 1.5 !important; }
 .cd-legend-tick-thick { stroke-width: 3 !important; }
 .cd-legend-tick-down { stroke-dasharray: 3 2; }
