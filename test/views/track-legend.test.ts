@@ -41,7 +41,7 @@ describe("track legend", () => {
   it("stays short: few entries, each a short phrase, so it takes two lines and not four", () => {
     for (const hasGithub of [true, false]) {
       const items = [...mount(hasGithub).parent.querySelectorAll(".cd-legend-out .cd-legend-item")];
-      expect(items.length).toBeLessThanOrEqual(8);
+      expect(items.length).toBeLessThanOrEqual(9);
       for (const item of items) expect(item.textContent!.length).toBeLessThanOrEqual(40);
     }
     for (const hasGithub of [true, false]) {

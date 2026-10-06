@@ -20,6 +20,18 @@ function sceneFor(
   return { graph, model, scene, xOfMs };
 }
 
+// A name pointing at a commit of another branch (not the trunk) is a stub with a row of its own.
+const branchStubFixture = () => {
+  const commits = [
+    commit("c1", [], "2026-01-01T00:00:00Z"),
+    commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+    commit("f1", ["c2"], "2026-01-03T00:00:00Z"),
+    commit("c3", ["c2"], "2026-01-04T00:00:00Z"),
+  ];
+  const tips = [{ name: "main", tipHash: "c3" }, { name: "work", tipHash: "f1" }, { name: "ptr", tipHash: "f1" }];
+  return modelFor(commits, tips, tips);
+};
+
 // main c1 c2 c3 m4; branch f from c2 merged by m4. Both sides everywhere. Days 0,1,2,3 and f1 at 1.5.
 const both = (name: string, tip: string) => [{ name, tipHash: tip }];
 const mergedFixture = () => {
@@ -105,15 +117,14 @@ describe("buildScene strands", () => {
   });
 
   it("draws a stub 14px long at the commit it points to", () => {
-    const f = talonShaped();
-    const { scene, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
-    const jv = scene.rows.find((r) => r.names[0].name === "feature/jv-roster-promotion")!;
-    expect(jv.stub).toBe(true);
-    expect(jv.strands).toHaveLength(1);
-    expect(jv.strands[0].x1 - jv.strands[0].x0).toBe(14);
+    const { scene, graph } = sceneFor(branchStubFixture());
+    const ptr = scene.rows.find((r) => r.names[0].name === "ptr")!;
+    expect(ptr.stub).toBe(true);
+    expect(ptr.strands).toHaveLength(2);
+    expect(ptr.strands[0].x1 - ptr.strands[0].x0).toBe(14);
     const start = Math.min(...graph.commits.map((c) => Date.parse(c.authorDate)));
     // the stub starts after the connector's 12px corner, so all 14px of it show
-    expect(jv.strands[0].x0).toBeCloseTo(100 + ((Date.parse("2026-08-21T12:00:00Z") - start) / DAY) * 10 + 12);
+    expect(ptr.strands[0].x0).toBeCloseTo(100 + ((Date.parse("2026-01-03T00:00:00Z") - start) / DAY) * 10 + 12);
   });
 
   it("pinches where a branch forks off and both strands exist, clipping the solid strand around the centre", () => {
@@ -195,11 +206,10 @@ describe("buildScene connectors", () => {
   });
 
   it("a stub gets a fork connector and no merge connector", () => {
-    const f = talonShaped();
-    const fixture = modelFor(f.commits, f.localTips, f.remoteTips);
+    const fixture = branchStubFixture();
     const { scene } = sceneFor(fixture);
-    const jvLane = trackNamed(fixture.model, "feature/jv-roster-promotion")!.laneIndex;
-    expect(scene.connectors.filter((c) => c.laneIndex === jvLane).map((c) => c.kind)).toEqual(["fork"]);
+    const lane = trackNamed(fixture.model, "ptr")!.laneIndex;
+    expect(scene.connectors.filter((c) => c.laneIndex === lane).map((c) => c.kind)).toEqual(["fork"]);
   });
 });
 

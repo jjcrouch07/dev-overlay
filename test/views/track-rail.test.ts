@@ -38,8 +38,17 @@ describe("rail", () => {
   it("has one row per track, level with it, trunk first", () => {
     const svg = draw(talon());
     const rows = [...svg.querySelectorAll(".cd-rail-row")];
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(5);
     expect(rows[0].getAttribute("data-branch")).toBe("main");
+  });
+
+  it("lists fast-forwarded names under the trunk, each marked with », and gives them no row", () => {
+    const svg = draw(talon());
+    const main = svg.querySelector('.cd-rail-row[data-branch="main"]')!;
+    const listed = [...main.querySelectorAll("text.cd-rail-ff")].map((n) => n.textContent);
+    // names over the rail's cap are shortened, leaving room for the "» "
+    expect(listed).toEqual([`» ${truncate("feature/jv-roster-promotion", 28)}`, `» ${truncate("feature/physical-notify-digest", 28)}`]);
+    expect(svg.querySelector('.cd-rail-row[data-branch="feature/jv-roster-promotion"]')).toBeNull();
   });
 
   it("lists both names of a two-name track, each in its own colour", () => {
@@ -126,8 +135,8 @@ describe("rail focus button", () => {
   it("is on every row but the stubs when focus is wired, and names the branch", () => {
     const svg = draw(talon(), { focus: () => {}, focusedLane: null });
     const buttons = [...svg.querySelectorAll("g.cd-rail-focus")];
-    expect(svg.querySelectorAll(".cd-rail-row")).toHaveLength(7);
-    expect(buttons).toHaveLength(5); // talon-hub has 7 tracks, 2 of them stubs
+    expect(svg.querySelectorAll(".cd-rail-row")).toHaveLength(5);
+    expect(buttons).toHaveLength(5); // talon-hub's 2 stubs are fast-forward pills now, so every row has commits
     expect(buttons[0].getAttribute("role")).toBe("button");
     expect(buttons[0].getAttribute("aria-label")).toMatch(/^Focus /);
   });
@@ -152,8 +161,12 @@ describe("rail focus button", () => {
   });
 
   it("is absent on a stub row, which has no commits to focus", () => {
-    const commits = [commit("c1", [], "2026-01-01T00:00:00Z"), commit("c2", ["c1"], "2026-01-02T00:00:00Z")];
-    const tips = [{ name: "main", tipHash: "c2" }, { name: "s", tipHash: "c1" }];
+    const commits = [
+      commit("c1", [], "2026-01-01T00:00:00Z"),
+      commit("c2", ["c1"], "2026-01-02T00:00:00Z"),
+      commit("w1", ["c1"], "2026-01-03T00:00:00Z"),
+    ];
+    const tips = [{ name: "main", tipHash: "c2" }, { name: "work", tipHash: "w1" }, { name: "s", tipHash: "w1" }];
     const svg = draw(modelFor(commits, tips, tips), { focus: () => {}, focusedLane: null });
     const rows = [...svg.querySelectorAll(".cd-rail-row")];
     const stubRow = rows.find((r) => r.getAttribute("data-branch") === "s")!;
