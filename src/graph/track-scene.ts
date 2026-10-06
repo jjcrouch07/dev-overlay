@@ -92,11 +92,12 @@ function sidesOf(strands: SceneStrand[]): ConnectorSides {
   return github && machine ? "both" : machine ? "machine" : "github";
 }
 
-/** One half of a mark, in px beyond its strand. */
+/** One half of a mark: `h` long, starting `gap` px clear of its strand (faint bars float off the strands far away). */
 export interface TickHalf {
   h: number;
   w: number;
   op: number;
+  gap: number;
 }
 
 /**
@@ -404,8 +405,20 @@ export function buildScene(input: SceneInput): Scene {
       const attach = single && attachHashes.has(g.hashes[0]);
       const baseH = attach ? ATTACH_TICK_HALF_PX : TICK_HALF_PX;
       const baseW = attach ? 3 : 1.5;
-      const faint: TickHalf = { h: lerp(Math.min(g.shared, 12) * 0.9 + 2, baseH, tickOpacity), w: lerp(2, baseW, tickOpacity), op: lerp(0.22, 1, tickOpacity) };
-      const strong = (count: number): TickHalf => ({ h: Math.min(38, Math.max(baseH, baseH + (count - 1) * 2.5)), w: lerp(3.4, baseW, tickOpacity), op: 1 });
+      // Faint bars (commits on both sides) stand clear of the double line far away so they read as bars
+      // and not as noise on it; the gap closes as they become ticks.
+      const faint: TickHalf = {
+        h: lerp(Math.min(g.shared, 12) * 1.5 + 4, baseH, tickOpacity),
+        w: lerp(2, baseW, tickOpacity),
+        op: lerp(0.4, 1, tickOpacity),
+        gap: lerp(3, 0, tickOpacity),
+      };
+      const strong = (count: number): TickHalf => ({
+        h: Math.min(38, Math.max(baseH, baseH + (count - 1) * 2.5)),
+        w: lerp(3.4, baseW, tickOpacity),
+        op: 1,
+        gap: 0,
+      });
       const tick: SceneTick = {
         hash: g.newest,
         hashes: g.hashes,

@@ -243,8 +243,25 @@ describe("bars when zoomed out", () => {
     expect((strong[0] as SVGLineElement).style.getPropertyValue("stroke-width")).toBe("3.4");
     const faint = [...svg.querySelectorAll("line.cd-tick-up:not(.cd-tick-strong)")];
     expect(faint.length).toBeGreaterThan(0);
-    expect(Number((faint[0] as SVGLineElement).style.getPropertyValue("stroke-opacity"))).toBeCloseTo(0.22, 2);
+    expect(Number((faint[0] as SVGLineElement).style.getPropertyValue("stroke-opacity"))).toBeCloseTo(0.4, 2);
     expect(svg.querySelectorAll("line.cd-tick-down.cd-tick-strong")).toHaveLength(0); // nothing only on your machine
+  });
+
+  it("draws faint bars starting clear of the strand, solid (not dashed) far away", () => {
+    const svg = draw(far());
+    const up = svg.querySelector("line.cd-tick-up:not(.cd-tick-strong)")!;
+    const down = svg.querySelector("line.cd-tick-down:not(.cd-tick-strong)") as SVGLineElement;
+    // the trunk row's centre is y 65; strands at 63 (GitHub) and 67 (machine); faint bars start 3px past them
+    expect(Number(up.getAttribute("y1"))).toBe(60);
+    expect(Number(down.getAttribute("y1"))).toBe(70);
+    expect(down.style.getPropertyValue("stroke-dasharray")).toBe("none");
+  });
+
+  it("brings the faint bars onto the strands and dashes the machine half once they are ticks", () => {
+    const svg = draw(fixture().scene); // 60 px/day
+    const down = svg.querySelector('g.cd-tick[data-hash="c1"] .cd-tick-down') as SVGLineElement;
+    expect(Number(down.getAttribute("y1"))).toBe(67);
+    expect(down.style.getPropertyValue("stroke-dasharray")).toBe("");
   });
 
   it("makes a taller bar for more commits", () => {

@@ -61,35 +61,28 @@ export function renderTrackLegend(parent: HTMLElement, opts: { hasGithub: boolea
   const bottomLine = (svg: SVGSVGElement): void => line(svg, 2, 17, 32, 17, "cd-legend-machine");
   const out: Entry[] = opts.hasGithub
     ? [
-        { swatch: topLine, text: "Top line: this branch is on GitHub" },
-        { swatch: bottomLine, text: "Bottom dashed line: this branch is on your machine" },
-        {
-          swatch: (s) => {
-            topLine(s);
-            bottomLine(s);
-          },
-          text: "Both lines: the name is on both",
-        },
+        { swatch: topLine, text: "Top line: on GitHub" },
+        { swatch: bottomLine, text: "Bottom dashed: on your machine" },
         {
           swatch: (s) => path(s, "M2 9 L10 9 C14 9 14 13 17 13 C20 13 20 9 24 9 L32 9 M2 17 L10 17 C14 17 14 13 17 13 C20 13 20 17 24 17 L32 17", "cd-legend-machine"),
-          text: "Lines pinch together where another branch attaches",
+          text: "Pinch: another branch attaches",
         },
         {
           swatch: (s) => {
             line(s, 2, 9, 32, 9, "cd-legend-github");
             line(s, 2, 17, 32, 17, "cd-legend-machine-b");
           },
-          text: "One track with two names: your name differs from GitHub's",
+          text: "Two names: yours differs from GitHub's",
         },
-        { swatch: (s) => line(s, 2, 13, 16, 13, "cd-legend-machine"), text: "Short stub: a branch name with no commits of its own" },
-        { swatch: (s) => line(s, 17, 2, 17, 24, "cd-legend-newest"), text: "Dashed vertical line: your newest commit" },
-        { swatch: (s) => line(s, 17, 13, 17, 3, "cd-legend-bar"), text: "Bar up: commits only on GitHub; taller means more commits" },
-        { swatch: faintBars, text: "Faint bars: commits on both sides" },
+        { swatch: (s) => line(s, 2, 13, 16, 13, "cd-legend-machine"), text: "Stub: name with no commits" },
+        { swatch: (s) => line(s, 17, 2, 17, 24, "cd-legend-newest"), text: "Dashed vertical: your newest commit" },
+        { swatch: (s) => line(s, 17, 13, 17, 3, "cd-legend-bar"), text: "Bar up: only on GitHub, taller = more" },
+        { swatch: faintBars, text: "Faint bars: on both sides" },
       ]
     : [
-        { swatch: bottomLine, text: "Dashed line: this branch is on your machine" },
-        { swatch: (s) => line(s, 2, 13, 16, 13, "cd-legend-machine"), text: "Short stub: a branch name with no commits of its own" },
-        { swatch: faintBars, text: "Bars: your commits; taller means more commits" },
+        { swatch: bottomLine, text: "Dashed line: on your machine" },
+        { swatch: (s) => line(s, 2, 13, 16, 13, "cd-legend-machine"), text: "Stub: name with no commits" },
+        { swatch: faintBars, text: "Bars: your commits, taller = more" },
       ];
   const tick =
     (up: boolean, down: boolean, thick = false) =>

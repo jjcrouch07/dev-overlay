@@ -54,10 +54,30 @@ describe("marks when zoomed out", () => {
     const scene = sceneAt(runFixture(), 2);
     const both = scene.ticks.find((t) => t.shared > 0 && t.github === 0)!;
     const gh = scene.ticks.find((t) => t.github > 0 && t.shared === 0)!;
-    expect(both.upFaint!.op).toBeCloseTo(0.22, 2);
+    expect(both.upFaint!.op).toBeCloseTo(0.4, 2);
     expect(both.upStrong).toBeUndefined();
     expect(gh.upStrong!.op).toBe(1);
     expect(gh.upFaint).toBeUndefined();
+  });
+
+  it("start faint bars clear of the strands so they do not blur into the double line, and strong bars on it", () => {
+    const scene = sceneAt(runFixture(), 2);
+    const both = scene.ticks.find((t) => t.shared > 0 && t.github === 0)!;
+    const gh = scene.ticks.find((t) => t.github > 0 && t.shared === 0)!;
+    expect(both.upFaint!.gap).toBe(3);
+    expect(both.downFaint!.gap).toBe(3);
+    expect(gh.upStrong!.gap).toBe(0);
+    // and the gap closes completely by the time they are ticks
+    const near = sceneAt(runFixture(), 60).ticks.find((t) => t.hash === "d1")!;
+    expect(near.upFaint!.gap).toBe(0);
+    expect(near.downFaint!.gap).toBe(0);
+  });
+
+  it("make faint bars tall enough to read: a busy stretch reaches well past the strands", () => {
+    const scene = sceneAt(runFixture(), 2);
+    const busiest = scene.ticks.filter((t) => t.shared > 0).reduce((a, b) => (b.shared > a.shared ? b : a));
+    expect(busiest.shared).toBeGreaterThan(1);
+    expect(busiest.upFaint!.h).toBeGreaterThanOrEqual(8);
   });
 
   it("report how far the bars have resolved into ticks", () => {

@@ -17,7 +17,9 @@ One kind of mark, always in the same place. A mark stands for the commits in a s
   into ticks". Under reduced motion it snaps at 30 px/day. When one branch is focused it is always 1.
 - Stretches are fixed in time (`floor(t / stretchMs)`), so panning never regroups commits.
 - **Halves.** Up speaks for GitHub, down for your machine, from the same strand each tick grows from today.
-  - Commits on both sides: faint up and down bars far away (22% opacity, short), full-strength ticks close up.
+  - Commits on both sides: faint up and down bars far away (40% opacity, `4 + 1.5 * count` long up to 22px,
+    solid not dashed), starting 3px clear of the strands so they do not blur into the double line. The gap
+    closes and they strengthen into full ticks close up.
   - Commits only on GitHub: strong up bar. Only on your machine: strong dashed down bar. Height is
     `14 + 2.5 * (count - 1)`, at most 38, so one commit is exactly today's tick at any zoom. Width is 3.4px
     far away and 1.5px (3px for attach ticks) close up.
