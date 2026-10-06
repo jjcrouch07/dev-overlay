@@ -103,20 +103,24 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
     // Each half grows out of the strand it speaks for: up from the GitHub strand, down from the machine one.
     const upFrom = tick.y - STRAND_OFFSET_PX;
     const downFrom = tick.y + STRAND_OFFSET_PX;
-    const half = (cls: string, from: number, dir: 1 | -1, part: TickHalf): void => {
-      const line = svgEl("line", { x1: tick.x, x2: tick.x, y1: from, y2: from + dir * part.h }, cls);
+    const half = (cls: string, from: number, dir: 1 | -1, part: TickHalf, faint = false): void => {
+      const start = from + dir * part.gap;
+      const line = svgEl("line", { x1: tick.x, x2: tick.x, y1: start, y2: start + dir * part.h }, cls);
       // Inline, not attributes: the stylesheet's own stroke-width would win over an attribute.
       line.style.setProperty("stroke-width", String(part.w));
       if (part.op < 1) line.style.setProperty("stroke-opacity", String(part.op));
+      // Far away a faint machine bar is solid: dashes on a short bar read as noise beside the dashed strand.
+      if (faint && dir === 1 && scene.tickOpacity < 0.5) line.style.setProperty("stroke-dasharray", "none");
       g.appendChild(line);
     };
     // Faint first so a strong bar in the same stretch paints over it.
-    if (tick.upFaint) half("cd-tick-up", upFrom, -1, tick.upFaint);
-    if (tick.downFaint) half("cd-tick-down", downFrom, 1, tick.downFaint);
+    if (tick.upFaint) half("cd-tick-up", upFrom, -1, tick.upFaint, true);
+    if (tick.downFaint) half("cd-tick-down", downFrom, 1, tick.downFaint, true);
     if (tick.upStrong) half("cd-tick-up cd-tick-strong", upFrom, -1, tick.upStrong);
     if (tick.downStrong) half("cd-tick-down cd-tick-strong", downFrom, 1, tick.downStrong);
-    const upH = Math.max(tick.upFaint?.h ?? 0, tick.upStrong?.h ?? 0, TICK_HALF_PX);
-    const downH = Math.max(tick.downFaint?.h ?? 0, tick.downStrong?.h ?? 0, TICK_HALF_PX);
+    const reach = (p?: TickHalf): number => (p ? p.h + p.gap : 0);
+    const upH = Math.max(reach(tick.upFaint), reach(tick.upStrong), TICK_HALF_PX);
+    const downH = Math.max(reach(tick.downFaint), reach(tick.downStrong), TICK_HALF_PX);
     const top = upFrom - upH;
     const hit = svgEl("rect", { x: tick.x - 6, y: top, width: 12, height: downFrom + downH - top }, "cd-tick-hit");
     hover(hit, env, () => (single || !env.groupText ? env.tickText(tick.hash) : env.groupText(tick.hashes)));

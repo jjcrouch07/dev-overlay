@@ -10,8 +10,8 @@ function mount(hasGithub: boolean) {
 describe("track legend", () => {
   it("has two groups written in plain words: zoomed out and zoomed in", () => {
     const { parent } = mount(true);
-    expect(parent.querySelector(".cd-legend-out")!.textContent).toContain("branch is on GitHub");
-    expect(parent.querySelector(".cd-legend-out")!.textContent).toContain("branch is on your machine");
+    expect(parent.querySelector(".cd-legend-out")!.textContent).toContain("on GitHub");
+    expect(parent.querySelector(".cd-legend-out")!.textContent).toContain("on your machine");
     expect(parent.querySelector(".cd-legend-in")!.textContent).toContain("commit is on GitHub");
   });
 
@@ -33,9 +33,21 @@ describe("track legend", () => {
 
   it("explains the bars: strong ones are commits only on GitHub, faint ones are on both, taller is more", () => {
     const text = mount(true).parent.querySelector(".cd-legend-out")!.textContent!.toLowerCase();
-    expect(text).toContain("bar up: commits only on github");
-    expect(text).toContain("faint bars: commits on both");
+    expect(text).toContain("bar up: only on github");
+    expect(text).toContain("faint bars: on both");
     expect(text).toContain("taller");
+  });
+
+  it("stays short: few entries, each a short phrase, so it takes two lines and not four", () => {
+    for (const hasGithub of [true, false]) {
+      const items = [...mount(hasGithub).parent.querySelectorAll(".cd-legend-out .cd-legend-item")];
+      expect(items.length).toBeLessThanOrEqual(8);
+      for (const item of items) expect(item.textContent!.length).toBeLessThanOrEqual(40);
+    }
+    for (const hasGithub of [true, false]) {
+      const items = [...mount(hasGithub).parent.querySelectorAll(".cd-legend-in .cd-legend-item")];
+      for (const item of items) expect(item.textContent!.length).toBeLessThanOrEqual(42);
+    }
   });
 
   it("explains faint bars without GitHub, and never mentions GitHub", () => {

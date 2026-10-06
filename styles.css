@@ -620,9 +620,9 @@
 text.cd-rail-note { fill: var(--text-muted); font-size: 10px; font-family: var(--font-monospace); pointer-events: none; }
 
 .cd-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; flex-shrink: 0; }
-.cd-legend-group { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-muted); }
-.cd-legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.cd-legend-swatch { flex: none; }
+.cd-legend-group { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 11px; line-height: 1.2; color: var(--text-muted); }
+.cd-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.cd-legend-swatch { flex: none; width: 24px; height: 18px; }
 .cd-legend-swatch line, .cd-legend-swatch path { stroke-width: 1.7; fill: none; }
 .cd-legend-github { stroke: var(--text-normal); }
 .cd-legend-machine { stroke: var(--text-normal); stroke-dasharray: 5 4; }
