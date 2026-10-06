@@ -3,7 +3,9 @@ import { trackNames, type TrackName } from "./build-tracks";
 import { formatCommitDate, shortHash, truncate } from "../format";
 import { focusLanes, FOCUS_ROW_PX, DIM_ROW_PX } from "./track-focus";
 import {
+  ATTACH_TICK_HALF_PX,
   CORNER_RADIUS_PX,
+  TICK_HALF_PX,
   STRAND_GAP_PX,
   STRAND_OFFSET_PX,
   STUB_LENGTH_PX,
@@ -21,6 +23,10 @@ export const ROW_TWO_NAMES_PX = 64;
 export const MIN_ROW_SCALE = 0.8;
 const TICK_CULL_MARGIN_PX = 30;
 const FOCUS_LABEL_GAP_PX = 150; // two labels on the same side of the focused row never sit closer than this
+const FAR_BUCKET_PX = 6; // how wide a stretch of commits is when zoomed far out
+const MIN_BUCKET_PX = 0.05; // narrower than this is one commit per mark
+const DAY_MS = 86_400_000;
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 export interface SceneInput {
   graph: CommitGraph;
@@ -86,16 +92,39 @@ function sidesOf(strands: SceneStrand[]): ConnectorSides {
   return github && machine ? "both" : machine ? "machine" : "github";
 }
 
+/** One half of a mark, in px beyond its strand. */
+export interface TickHalf {
+  h: number;
+  w: number;
+  op: number;
+}
+
+/**
+ * A mark on a track: one commit zoomed in (exactly a tick), a stretch of commits zoomed out (a bar).
+ * Up halves speak for GitHub, down halves for your machine. "Strong" halves are commits that differ
+ * between the two sides; "faint" halves are commits on both.
+ */
 export interface SceneTick {
+  /** The newest commit the mark stands for. */
   hash: string;
+  /** Every commit it stands for; one means it is a plain tick. */
+  hashes: string[];
   laneIndex: number;
   colorSlot: number;
   x: number;
   y: number;
   up: boolean;
   down: boolean;
-  /** A branch attaches here: drawn thicker and taller. */
+  /** A branch attaches here: drawn thicker and taller. Only on single-commit marks. */
   attach: boolean;
+  /** Commits on both sides, only on GitHub, only on your machine (all "shared" when there is no GitHub). */
+  shared: number;
+  github: number;
+  local: number;
+  upFaint?: TickHalf;
+  downFaint?: TickHalf;
+  upStrong?: TickHalf;
+  downStrong?: TickHalf;
   /** Focus only: short hash and the start of the message. */
   label?: string;
   labelUp?: boolean;
@@ -111,6 +140,7 @@ export interface Scene {
   rows: SceneRow[];
   connectors: SceneConnector[];
   ticks: SceneTick[];
+  /** How far the bars have resolved into single-commit ticks: 0 far away, 1 from 60 px/day (and always when focused). */
   tickOpacity: number;
   newestLine?: SceneNewestLine;
   /** Rows left out because a focus is showing only one track and its anchors. */
@@ -334,41 +364,79 @@ export function buildScene(input: SceneInput): Scene {
     }
   }
 
-  // Ticks: none at all below the fade threshold, so a repo with tens of thousands of commits does no per-commit work.
+  // Marks. Commits are grouped by stretch of time; the stretch is FAR_BUCKET_PX wide far away and shrinks
+  // to nothing as the bars resolve into ticks (30 to 60 px/day), where every commit is its own mark. The
+  // stretches are fixed in time, so panning never regroups commits. Work is bounded by the commits in view.
   const tickOpacity = focusLane !== undefined ? 1 : tickOpacityFor(pxPerDay, input.reducedMotion ?? false);
+  const bucketPx = FAR_BUCKET_PX * (1 - tickOpacity);
+  const bucketMs = bucketPx >= MIN_BUCKET_PX ? (bucketPx / pxPerDay) * DAY_MS : 0;
   const ticks: SceneTick[] = [];
-  if (tickOpacity > 0) {
-    for (const row of rows) {
-      if (focusLane !== undefined && row.laneIndex !== focusLane) continue;
-      const track = trackByLane.get(row.laneIndex)!;
-      const slot = row.strands[0]?.colorSlot ?? 0;
-      const lastLabelX = { up: -Infinity, down: -Infinity };
-      track.ticks.forEach((hash, i) => {
-        const x = xOfHash(hash);
-        if (x === undefined || x < left - TICK_CULL_MARGIN_PX || x > right + TICK_CULL_MARGIN_PX) return;
-        const side = commitByHash.get(hash)?.side;
-        const tick: SceneTick = {
-          hash,
-          laneIndex: row.laneIndex,
-          colorSlot: slot,
-          x,
-          y: row.y,
-          up: model.hasGithub ? side !== "local" : false,
-          down: model.hasGithub ? side !== "github" : true,
-          attach: attachHashes.has(hash),
-        };
-        if (focusLane !== undefined) {
-          // Room to read: a short hash and the start of the message, alternating above and below the row.
-          const labelUp = i % 2 === 0;
-          const edge = labelUp ? "up" : "down";
-          if (x - lastLabelX[edge] >= FOCUS_LABEL_GAP_PX) {
-            lastLabelX[edge] = x;
-            tick.label = `${shortHash(hash)} ${truncate(commitByHash.get(hash)?.message ?? "", 16)}`.trim();
-            tick.labelUp = labelUp;
-          }
+  for (const row of rows) {
+    if (focusLane !== undefined && row.laneIndex !== focusLane) continue;
+    const track = trackByLane.get(row.laneIndex)!;
+    const slot = row.strands[0]?.colorSlot ?? 0;
+    interface Group { index: number; sx: number; newest: string; newestT: number; hashes: string[]; shared: number; github: number; local: number }
+    const groups = new Map<number | string, Group>();
+    track.ticks.forEach((hash, i) => {
+      const commit = commitByHash.get(hash);
+      const x = xOfHash(hash);
+      if (!commit || x === undefined || x < left - TICK_CULL_MARGIN_PX || x > right + TICK_CULL_MARGIN_PX) return;
+      const t = Date.parse(commit.authorDate);
+      const key = bucketMs > 0 ? Math.floor(t / bucketMs) : hash;
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { index: i, sx: 0, newest: hash, newestT: -Infinity, hashes: [], shared: 0, github: 0, local: 0 }));
+      g.sx += x;
+      g.hashes.push(hash);
+      if (t > g.newestT) {
+        g.newestT = t;
+        g.newest = hash;
+      }
+      const side = model.hasGithub ? commit.side : "shared";
+      if (side === "github") g.github++;
+      else if (side === "local") g.local++;
+      else g.shared++;
+    });
+
+    const lastLabelX = { up: -Infinity, down: -Infinity };
+    for (const g of groups.values()) {
+      const x = g.sx / g.hashes.length;
+      const single = g.hashes.length === 1;
+      const attach = single && attachHashes.has(g.hashes[0]);
+      const baseH = attach ? ATTACH_TICK_HALF_PX : TICK_HALF_PX;
+      const baseW = attach ? 3 : 1.5;
+      const faint: TickHalf = { h: lerp(Math.min(g.shared, 12) * 0.9 + 2, baseH, tickOpacity), w: lerp(2, baseW, tickOpacity), op: lerp(0.22, 1, tickOpacity) };
+      const strong = (count: number): TickHalf => ({ h: Math.min(38, Math.max(baseH, baseH + (count - 1) * 2.5)), w: lerp(3.4, baseW, tickOpacity), op: 1 });
+      const tick: SceneTick = {
+        hash: g.newest,
+        hashes: g.hashes,
+        laneIndex: row.laneIndex,
+        colorSlot: slot,
+        x,
+        y: row.y,
+        up: false,
+        down: false,
+        attach,
+        shared: g.shared,
+        github: g.github,
+        local: g.local,
+      };
+      if (model.hasGithub && g.shared > 0) tick.upFaint = faint;
+      if (g.shared > 0) tick.downFaint = faint;
+      if (g.github > 0) tick.upStrong = strong(g.github);
+      if (g.local > 0) tick.downStrong = strong(g.local);
+      tick.up = tick.upFaint !== undefined || tick.upStrong !== undefined;
+      tick.down = tick.downFaint !== undefined || tick.downStrong !== undefined;
+      if (focusLane !== undefined) {
+        // Room to read: a short hash and the start of the message, alternating above and below the row.
+        const labelUp = g.index % 2 === 0;
+        const edge = labelUp ? "up" : "down";
+        if (x - lastLabelX[edge] >= FOCUS_LABEL_GAP_PX) {
+          lastLabelX[edge] = x;
+          tick.label = `${shortHash(g.newest)} ${truncate(commitByHash.get(g.newest)?.message ?? "", 16)}`.trim();
+          tick.labelUp = labelUp;
         }
-        ticks.push(tick);
-      });
+      }
+      ticks.push(tick);
     }
   }
 

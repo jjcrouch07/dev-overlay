@@ -1533,8 +1533,8 @@ describe("date-range filter", () => {
       { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
-    // two months at the width of the pane: too far out for ticks, the line is all there is
-    expect(container.querySelector('[data-hash="jan"]')).toBeNull();
+    // two months at the width of the pane: too far out for ticks, so commits are bars (here one per stretch)
+    expect(container.querySelector('[data-hash="jan"]')).not.toBeNull();
     expect(container.querySelectorAll("path.cd-strand").length).toBeGreaterThan(0);
     const startInput = container.querySelector(".cd-filter-date-start") as HTMLInputElement;
     startInput.value = "2026-03-01";

@@ -204,10 +204,10 @@ describe("buildScene connectors", () => {
 });
 
 describe("buildScene ticks", () => {
-  it("draws no ticks below 30 px/day", () => {
+  it("draws bars, not ticks, below 30 px/day: every commit is in a mark, and the marks are not yet ticks", () => {
     const { scene } = sceneFor(mergedFixture(), { pxPerDay: 10 });
-    expect(scene.ticks).toEqual([]);
     expect(scene.tickOpacity).toBe(0);
+    expect(scene.ticks.flatMap((t) => t.hashes).sort()).toEqual(["c1", "c2", "c3", "f1", "m4"]);
   });
 
   it("draws a tick per commit at full strength from 60 px/day, up and down for a commit on both sides", () => {

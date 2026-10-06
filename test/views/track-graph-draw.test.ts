@@ -112,8 +112,9 @@ describe("connector styling", () => {
 });
 
 describe("drawTrackScene ticks", () => {
-  it("draws nothing per commit when zoomed out", () => {
-    expect(draw(fixture({ pxPerDay: 10 }).scene).querySelectorAll(".cd-tick")).toHaveLength(0);
+  it("draws one tick per commit at close zoom, and no bar stands for several", () => {
+    const svg = draw(fixture().scene);
+    expect(svg.querySelectorAll(".cd-tick-strong")).toHaveLength(0); // everything in this fixture is on both sides
   });
 
   it("draws a tick per commit when zoomed in, up and down halves, attach ticks marked", () => {
@@ -213,6 +214,57 @@ describe("wireHairline", () => {
     wireHairline(svg);
     wireHairline(svg);
     expect(add.mock.calls.filter(([type]) => type === "mousemove")).toHaveLength(1);
+  });
+});
+
+describe("bars when zoomed out", () => {
+  // 20 daily commits on main; you have the first 10, GitHub has all 20.
+  function far(pxPerDay = 2) {
+    const commits = Array.from({ length: 20 }, (_, i) =>
+      commit(`d${i + 1}`, i === 0 ? [] : [`d${i}`], new Date(Date.UTC(2026, 0, 1) + i * DAY).toISOString(), `commit ${i + 1}`)
+    );
+    const { graph, model } = modelFor(commits, [{ name: "main", tipHash: "d10" }], [{ name: "main", tipHash: "d20" }]);
+    const start = Date.UTC(2026, 0, 1);
+    return buildScene({ graph, model, xOfMs: (ms) => 100 + ((ms - start) / DAY) * pxPerDay, pxPerDay, top: 40, left: 0, right: 2000 });
+  }
+
+  it("draws marks for stretches, visible (not faded out), fewer than the commits", () => {
+    const svg = draw(far());
+    const marks = [...svg.querySelectorAll("g.cd-tick")];
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.length).toBeLessThan(20);
+    expect(marks.every((m) => m.getAttribute("opacity") !== "0")).toBe(true);
+  });
+
+  it("draws commits only on GitHub as strong up bars with a thick stroke, and commits on both sides faint", () => {
+    const svg = draw(far());
+    const strong = [...svg.querySelectorAll("line.cd-tick-up.cd-tick-strong")];
+    expect(strong.length).toBeGreaterThan(0);
+    expect((strong[0] as SVGLineElement).style.getPropertyValue("stroke-width")).toBe("3.4");
+    const faint = [...svg.querySelectorAll("line.cd-tick-up:not(.cd-tick-strong)")];
+    expect(faint.length).toBeGreaterThan(0);
+    expect(Number((faint[0] as SVGLineElement).style.getPropertyValue("stroke-opacity"))).toBeCloseTo(0.22, 2);
+    expect(svg.querySelectorAll("line.cd-tick-down.cd-tick-strong")).toHaveLength(0); // nothing only on your machine
+  });
+
+  it("makes a taller bar for more commits", () => {
+    const svg = draw(far());
+    const heights = [...svg.querySelectorAll("line.cd-tick-up.cd-tick-strong")].map((l) => Math.abs(Number(l.getAttribute("y1")) - Number(l.getAttribute("y2"))));
+    expect(Math.max(...heights)).toBeGreaterThan(Math.min(...heights));
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(14);
+  });
+
+  it("hovering a bar for several commits asks for the group's words, and a single commit for its own", () => {
+    const show = vi.fn();
+    const svg = draw(far(), env({ showTooltip: show, groupText: (hashes) => `group of ${hashes.length}`, tickText: (h) => `tick ${h}` }));
+    svg.querySelector("g.cd-tick .cd-tick-hit")!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 1, clientY: 1 }));
+    expect(show.mock.calls[0][1]).toMatch(/^group of \d+$/);
+  });
+
+  it("fades a bar only when every commit in it is by someone else", () => {
+    const svg = draw(far(), env({ isDimmed: (h) => h === "d1" }));
+    const first = svg.querySelector('g.cd-tick[data-hash="d3"]') ?? svg.querySelector("g.cd-tick")!;
+    expect(first.classList.contains("cd-dimmed")).toBe(false); // d1 is dimmed but d2, d3 are not
   });
 });
 
