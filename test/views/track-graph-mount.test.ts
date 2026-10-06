@@ -30,9 +30,13 @@ describe("the tracks graph in the page", () => {
     }
   });
 
-  it("draws no commits at the whole-timeline zoom and shows the zoomed-out legend", () => {
+  it("draws bars, not ticks, at the whole-timeline zoom and shows the zoomed-out legend", () => {
     const c = render({ graph: talon() });
-    expect(c.querySelectorAll("g.cd-tick")).toHaveLength(0);
+    expect(c.querySelectorAll("g.cd-tick").length).toBeGreaterThan(0);
+    // ticks are 1.5px wide; far out the marks are still wider bars
+    const widths = [...c.querySelectorAll<SVGLineElement>("g.cd-tick line")].map((l) => l.style.getPropertyValue("stroke-width"));
+    expect(widths.length).toBeGreaterThan(0);
+    expect(widths.every((w) => w !== "1.5")).toBe(true);
     expect((c.querySelector(".cd-legend-out") as HTMLElement).hidden).toBe(false);
   });
 

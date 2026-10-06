@@ -715,10 +715,42 @@ export function renderRepoDetail(
     return parts.join(" · ");
   }
 
+  // A bar zoomed out stands for several commits: when, how many, which side has them, and the first few.
+  function groupText(hashes: string[]): string {
+    const commits = hashes
+      .flatMap((h) => {
+        const c = graphCommitsByHash.get(h);
+        return c ? [c] : [];
+      })
+      .sort((a, b) => Date.parse(b.authorDate) - Date.parse(a.authorDate));
+    if (commits.length === 0) return "";
+    const first = formatCommitDate(commits[commits.length - 1].authorDate);
+    const last = formatCommitDate(commits[0].authorDate);
+    const github = commits.filter((c) => c.side === "github").length;
+    const local = commits.filter((c) => c.side === "local").length;
+    const where = !model.hasGithub
+      ? "on your machine"
+      : github === commits.length
+        ? "only on GitHub"
+        : local === commits.length
+          ? "only on your machine"
+          : github > 0
+            ? `${github} only on GitHub, the rest on both`
+            : local > 0
+              ? `${local} only on your machine, the rest on both`
+              : "on both";
+    return [
+      `${first === last ? first : `${first} to ${last}`} · ${commits.length} commits · ${where}`,
+      ...commits.slice(0, 3).map((c) => `${shortHash(c.hash)} ${c.message}`),
+      ...(commits.length > 3 ? [`+ ${commits.length - 3} more`] : []),
+    ].join(" · ");
+  }
+
   const drawEnv: TrackDrawEnv = {
     showTooltip,
     hideTooltip,
     tickText,
+    groupText,
     rowText(laneIndex, event) {
       const row = currentScene?.rows.find((r) => r.laneIndex === laneIndex);
       const track = trackByLane.get(laneIndex);

@@ -51,6 +51,12 @@ export function renderTrackLegend(parent: HTMLElement, opts: { hasGithub: boolea
   const wrap = document.createElement("div");
   wrap.className = "cd-legend";
 
+  const faintBars = (svg: SVGSVGElement): void => {
+    for (const [x, h] of [[8, 5], [14, 9], [20, 4], [26, 7]]) {
+      line(svg, x, 12, x, 12 - h, "cd-legend-bar-faint");
+      line(svg, x, 14, x, 14 + h, "cd-legend-bar-faint");
+    }
+  };
   const topLine = (svg: SVGSVGElement): void => line(svg, 2, 9, 32, 9, "cd-legend-github");
   const bottomLine = (svg: SVGSVGElement): void => line(svg, 2, 17, 32, 17, "cd-legend-machine");
   const out: Entry[] = opts.hasGithub
@@ -77,10 +83,13 @@ export function renderTrackLegend(parent: HTMLElement, opts: { hasGithub: boolea
         },
         { swatch: (s) => line(s, 2, 13, 16, 13, "cd-legend-machine"), text: "Short stub: a branch name with no commits of its own" },
         { swatch: (s) => line(s, 17, 2, 17, 24, "cd-legend-newest"), text: "Dashed vertical line: your newest commit" },
+        { swatch: (s) => line(s, 17, 13, 17, 3, "cd-legend-bar"), text: "Bar up: commits only on GitHub; taller means more commits" },
+        { swatch: faintBars, text: "Faint bars: commits on both sides" },
       ]
     : [
         { swatch: bottomLine, text: "Dashed line: this branch is on your machine" },
         { swatch: (s) => line(s, 2, 13, 16, 13, "cd-legend-machine"), text: "Short stub: a branch name with no commits of its own" },
+        { swatch: faintBars, text: "Bars: your commits; taller means more commits" },
       ];
   const tick =
     (up: boolean, down: boolean, thick = false) =>

@@ -62,7 +62,7 @@ describe("graph keyboard", () => {
       { repoName: "r", repoPath: "/r", graph: modelFor(commits, tips, tips).graph, originHash: null, ahead: 0, fileTree: [], now: Date.parse("2026-07-20T00:00:00Z") },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (x) => x }
     );
-    expect(c.querySelectorAll("g.cd-tick")).toHaveLength(0);
+    expect(c.querySelector("g.cd-tick-focus")).toBeNull(); // far out the commits are bars, so there is no tick to ring yet
     const canvas = c.querySelector(".cd-graph-canvas")!;
     press(canvas, "ArrowLeft");
     expect(c.querySelector("g.cd-tick-focus")!.getAttribute("data-hash")).toBe("b");

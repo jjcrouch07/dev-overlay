@@ -31,6 +31,18 @@ describe("track legend", () => {
     expect(parent.textContent).toContain("your machine");
   });
 
+  it("explains the bars: strong ones are commits only on GitHub, faint ones are on both, taller is more", () => {
+    const text = mount(true).parent.querySelector(".cd-legend-out")!.textContent!.toLowerCase();
+    expect(text).toContain("bar up: commits only on github");
+    expect(text).toContain("faint bars: commits on both");
+    expect(text).toContain("taller");
+  });
+
+  it("explains faint bars without GitHub, and never mentions GitHub", () => {
+    const { parent } = mount(false);
+    expect(parent.querySelector(".cd-legend-out")!.textContent!.toLowerCase()).toContain("bar");
+  });
+
   it("explains pinch, two names on one track, stub and the vertical line", () => {
     const text = mount(true).parent.querySelector(".cd-legend-out")!.textContent!;
     for (const word of ["pinch", "two names", "stub", "newest commit"]) expect(text.toLowerCase()).toContain(word);

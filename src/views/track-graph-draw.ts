@@ -1,4 +1,4 @@
-import type { Scene, SceneRow } from "../graph/track-scene";
+import type { Scene, SceneRow, TickHalf } from "../graph/track-scene";
 import { svgUserScale } from "./magnify";
 import { ATTACH_TICK_HALF_PX, STRAND_OFFSET_PX, TICK_HALF_PX } from "../graph/track-geometry";
 
@@ -9,6 +9,8 @@ export interface TrackDrawEnv {
   hideTooltip(): void;
   /** Hover text for a commit tick. */
   tickText(hash: string): string;
+  /** Hover text for a bar that stands for several commits (zoomed out). Falls back to the newest commit's text. */
+  groupText?(hashes: string[]): string;
   /** Hover text for a track at the pointer (zoomed out). */
   rowText(laneIndex: number, event: MouseEvent): string;
   /** Hover text for a connector; only merge connectors carry words today. */
@@ -90,21 +92,36 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
 
   for (const tick of scene.ticks) {
     const h = tick.attach ? ATTACH_TICK_HALF_PX : TICK_HALF_PX;
+    const single = tick.hashes.length === 1;
+    // A bar for several commits fades only when every one of them is by someone else.
+    const dimmed = tick.hashes.every((hash) => env.isDimmed(hash));
     const g = svgEl(
       "g",
-      { "data-hash": tick.hash, "data-lane": tick.laneIndex, opacity: scene.tickOpacity },
-      `cd-tick cd-lane-${tick.colorSlot}${tick.attach ? " cd-tick-attach" : ""}${env.isDimmed(tick.hash) ? " cd-dimmed" : ""}`
+      { "data-hash": tick.hash, "data-lane": tick.laneIndex },
+      `cd-tick cd-lane-${tick.colorSlot}${tick.attach ? " cd-tick-attach" : ""}${dimmed ? " cd-dimmed" : ""}`
     );
     // Each half grows out of the strand it speaks for: up from the GitHub strand, down from the machine one.
     const upFrom = tick.y - STRAND_OFFSET_PX;
     const downFrom = tick.y + STRAND_OFFSET_PX;
-    if (tick.up) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: upFrom, y2: upFrom - h }, "cd-tick-up"));
-    if (tick.down) g.appendChild(svgEl("line", { x1: tick.x, x2: tick.x, y1: downFrom, y2: downFrom + h }, "cd-tick-down"));
-    const top = upFrom - h;
-    const hit = svgEl("rect", { x: tick.x - 6, y: top, width: 12, height: downFrom + h - top }, "cd-tick-hit");
-    hover(hit, env, () => env.tickText(tick.hash));
+    const half = (cls: string, from: number, dir: 1 | -1, part: TickHalf): void => {
+      const line = svgEl("line", { x1: tick.x, x2: tick.x, y1: from, y2: from + dir * part.h }, cls);
+      // Inline, not attributes: the stylesheet's own stroke-width would win over an attribute.
+      line.style.setProperty("stroke-width", String(part.w));
+      if (part.op < 1) line.style.setProperty("stroke-opacity", String(part.op));
+      g.appendChild(line);
+    };
+    // Faint first so a strong bar in the same stretch paints over it.
+    if (tick.upFaint) half("cd-tick-up", upFrom, -1, tick.upFaint);
+    if (tick.downFaint) half("cd-tick-down", downFrom, 1, tick.downFaint);
+    if (tick.upStrong) half("cd-tick-up cd-tick-strong", upFrom, -1, tick.upStrong);
+    if (tick.downStrong) half("cd-tick-down cd-tick-strong", downFrom, 1, tick.downStrong);
+    const upH = Math.max(tick.upFaint?.h ?? 0, tick.upStrong?.h ?? 0, TICK_HALF_PX);
+    const downH = Math.max(tick.downFaint?.h ?? 0, tick.downStrong?.h ?? 0, TICK_HALF_PX);
+    const top = upFrom - upH;
+    const hit = svgEl("rect", { x: tick.x - 6, y: top, width: 12, height: downFrom + downH - top }, "cd-tick-hit");
+    hover(hit, env, () => (single || !env.groupText ? env.tickText(tick.hash) : env.groupText(tick.hashes)));
     g.appendChild(hit);
-    if (env.isWorktreeTip(tick.hash)) {
+    if (single && env.isWorktreeTip(tick.hash)) {
       const side = 8;
       const cx = tick.x + 9;
       const cy = upFrom - h + 3;
@@ -112,7 +129,7 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
         svgEl("rect", { x: cx - side / 2, y: cy - side / 2, width: side, height: side, transform: `rotate(45 ${cx} ${cy})` }, "cd-tick-worktree")
       );
     }
-    const status = env.status(tick.hash);
+    const status = single ? env.status(tick.hash) : undefined;
     if (status?.ci) g.appendChild(textAt("cd-node-ci", tick.x, downFrom + h + 12, status.ci));
     if (status?.pr !== undefined) g.appendChild(textAt("cd-node-pr", tick.x, upFrom - h - 4,`#${status.pr}`));
     if (tick.label) {
