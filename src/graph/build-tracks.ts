@@ -1,4 +1,4 @@
-import type { BranchTip, CommitGraph, GraphCommit, GraphLane, Track, TrackModel, TrackStrand } from "../types";
+import type { BranchTip, CommitGraph, FastForward, GraphCommit, GraphLane, Track, TrackModel, TrackStrand } from "../types";
 
 export interface BuildTracksInput {
   graph: CommitGraph;
@@ -15,6 +15,9 @@ function mergePointHash(lane: GraphLane, drawn: Map<string, GraphCommit>): strin
   const hash = lane.mergedInto && drawn.has(lane.mergedInto.hash) ? lane.mergedInto.hash : lane.mergeCommitHash;
   return hash && drawn.has(hash) ? hash : null;
 }
+
+const ESTIMATE_MAX_DAYS = 21;
+const DAY_MS = 86_400_000;
 
 const byDate = (a: GraphCommit, b: GraphCommit): number => a.authorDate.localeCompare(b.authorDate) || a.x - b.x;
 
@@ -105,7 +108,9 @@ export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTr
     });
   }
 
-  const rowOrder = orderRows(tracks, laneMeta, commitByHash, laneRemap);
+  const fastForwards = findFastForwards(tracks, graph, commitByHash, laneRemap, hasGithub);
+  const gone = new Set(tracks.filter((t) => t.fastForward).map((t) => t.laneIndex));
+  const rowOrder = orderRows(tracks, laneMeta, commitByHash, laneRemap).filter((lane) => !gone.has(lane));
 
   const newest = (include: (c: GraphCommit) => boolean): string | undefined =>
     graph.commits
@@ -118,9 +123,51 @@ export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTr
     tracks,
     rowOrder,
     hasGithub,
+    ...(fastForwards.length > 0 ? { fastForwards } : {}),
     ...(newestLocalHash ? { newestLocalHash } : {}),
     ...(githubNewestHash ? { githubNewestHash } : {}),
   };
+}
+
+/**
+ * Marks stubs whose tip is a trunk commit (and that have no stale local copy) as fast-forwards and returns one
+ * entry per name and commit, oldest commit first. The estimate for each commit is the trunk commits since the
+ * previous fast-forward commit, going back no more than ESTIMATE_MAX_DAYS.
+ */
+function findFastForwards(
+  tracks: Track[],
+  graph: CommitGraph,
+  commitByHash: Map<string, GraphCommit>,
+  laneRemap: Map<number, number>,
+  hasGithub: boolean
+): FastForward[] {
+  const trunk = graph.commits.filter((c) => (laneRemap.get(c.lane) ?? c.lane) === 0).sort(byDate);
+  const indexOf = new Map(trunk.map((c, i) => [c.hash, i]));
+  const found: Array<{ name: string; colorSlot: number; hash: string; side: FastForward["side"] }> = [];
+  for (const track of tracks) {
+    if (track.laneIndex === 0 || !track.stub || track.staleLocal) continue;
+    if (!track.strands.every((s) => indexOf.has(s.tipHash))) continue;
+    track.fastForward = true;
+    const entries = new Map<string, { name: string; colorSlot: number; hash: string; github: boolean; machine: boolean }>();
+    for (const s of track.strands) {
+      const key = `${s.name}\u0000${s.tipHash}`;
+      const entry = entries.get(key) ?? { name: s.name, colorSlot: s.colorSlot, hash: s.tipHash, github: false, machine: false };
+      entry[s.side] = true;
+      entries.set(key, entry);
+    }
+    for (const e of entries.values()) {
+      found.push({ name: e.name, colorSlot: e.colorSlot, hash: e.hash, side: !hasGithub || (e.github && e.machine) ? "both" : e.github ? "github" : "machine" });
+    }
+  }
+  found.sort((a, b) => indexOf.get(a.hash)! - indexOf.get(b.hash)! || a.name.localeCompare(b.name));
+  const hashIndexes = [...new Set(found.map((f) => indexOf.get(f.hash)!))];
+  return found.map((f) => {
+    const at = indexOf.get(f.hash)!;
+    const previous = hashIndexes.filter((i) => i < at).pop() ?? -1;
+    const oldest = Date.parse(commitByHash.get(f.hash)!.authorDate) - ESTIMATE_MAX_DAYS * DAY_MS;
+    const estimate = trunk.slice(previous + 1, at + 1).filter((c) => Date.parse(c.authorDate) >= oldest).map((c) => c.hash);
+    return { ...f, estimate };
+  });
 }
 
 /**

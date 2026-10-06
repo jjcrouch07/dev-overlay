@@ -151,6 +151,22 @@ export interface Track {
   mergeHash: string | null;
   /** Your copy of this track's GitHub name, when it points somewhere else (alias pairs only). */
   staleLocal?: { name: string; tipHash: string };
+  /** A stub whose tip is on the trunk: the name was fast-forwarded in. It has no row; the model's `fastForwards` carry it. */
+  fastForward?: true;
+}
+
+/** A fast-forwarded branch name, drawn as a pill on the trunk at the commit it points to. */
+export interface FastForward {
+  name: string;
+  colorSlot: number;
+  /** The trunk commit the name points at. */
+  hash: string;
+  side: "both" | "github" | "machine";
+  /**
+   * An estimate of the trunk commits that came in with the name, oldest first. Git does not record where a
+   * fast-forwarded branch started: these are the trunk commits since the previous fast-forward name, at most 21 days back.
+   */
+  estimate: string[];
 }
 
 export interface TrackModel {
@@ -163,6 +179,8 @@ export interface TrackModel {
   newestLocalHash?: string;
   /** Newest commit on GitHub (author date) among commits not only on your machine. */
   githubNewestHash?: string;
+  /** Fast-forwarded names, oldest commit first. Their tracks stay in `tracks` but have no row. */
+  fastForwards?: FastForward[];
 }
 
 export interface FileTreeNode {

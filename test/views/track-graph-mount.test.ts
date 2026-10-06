@@ -17,9 +17,11 @@ const talon = () => {
 describe("the tracks graph in the page", () => {
   it("draws one strand per name per track and one rail row per track", () => {
     const c = render({ graph: talon() });
-    // main 2, jv 1, notify 1, newest 1, the alias pair 2, standings 1, tryout 1 (the stale stub is excluded)
-    expect(c.querySelectorAll("path.cd-strand:not(.cd-strand-stale)")).toHaveLength(9);
-    expect(c.querySelectorAll(".cd-rail-row")).toHaveLength(7);
+    // main 2, newest 1, the alias pair 2, standings 1, tryout 1 (the stale stub is excluded; jv and notify
+    // point at main commits, so they are fast-forward pills with no row)
+    expect(c.querySelectorAll("path.cd-strand:not(.cd-strand-stale)")).toHaveLength(7);
+    expect(c.querySelectorAll(".cd-rail-row")).toHaveLength(5);
+    expect(c.querySelectorAll("g.cd-ff").length).toBeGreaterThan(0);
   });
 
   it("draws the vertical newest-commit line and no sync bands, bubbles or view switch", () => {

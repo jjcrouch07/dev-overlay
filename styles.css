@@ -596,6 +596,18 @@
 
 .cd-graph-svg g.cd-tick line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
 .cd-graph-svg g.cd-tick.cd-tick-attach line { stroke-width: 3; }
+/* Fast-forwarded names: a pill over the commit, and an estimate of what came in with it. */
+.cd-graph-svg g.cd-ff rect.cd-ff-pill { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
+.cd-graph-svg g.cd-ff text.cd-ff-text { fill: var(--cd-lane-color, var(--text-normal)); font-size: 10px; font-family: var(--font-monospace); }
+.cd-graph-svg g.cd-ff line.cd-ff-stem { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1; stroke-opacity: 0.6; }
+.cd-graph-svg g.cd-ff { cursor: default; }
+.cd-graph-svg g.cd-estimate line.cd-estimate-line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 3; stroke-opacity: 0.55; stroke-linecap: round; }
+.cd-graph-svg g.cd-estimate circle.cd-estimate-dot { fill: var(--cd-lane-color, var(--text-normal)); fill-opacity: 0.8; }
+.cd-graph-svg g.cd-estimate rect.cd-estimate-hit { fill: transparent; pointer-events: all; }
+.cd-rail-name.cd-rail-ff { font-size: 11px; }
+.cd-legend-pill { fill: none; stroke: var(--text-normal); stroke-width: 1.5; }
+.cd-legend-estimate { stroke: var(--text-normal); stroke-width: 3; stroke-opacity: 0.55; stroke-linecap: round; }
+.cd-legend-estimate-dot { fill: var(--text-normal); fill-opacity: 0.8; }
 /* The down half is dashed (on your machine), with a gap wide enough to tell from solid at a glance. */
 .cd-graph-svg g.cd-tick line.cd-tick-down { stroke-dasharray: 3 3; }
 .cd-graph-svg g.cd-tick rect.cd-tick-hit { fill: transparent; pointer-events: all; }
