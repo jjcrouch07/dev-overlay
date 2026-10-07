@@ -97,6 +97,8 @@ export interface GraphCommit {
   lane: number;
   x: number;
   isMerge: boolean;
+  /** The commit's parents, so what a branch contains can be worked out from the graph alone. Optional only for hand-built test graphs. */
+  parents?: string[];
   /** Set only on a graph built to compare local with GitHub. */
   side?: CommitSide;
 }

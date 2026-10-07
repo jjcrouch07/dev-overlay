@@ -126,3 +126,13 @@ describe("buildCommitGraph", () => {
     sorted.forEach((c, i) => expect(c.x).toBe(i));
   });
 });
+
+describe("buildCommitGraph parent links", () => {
+  it("every graph commit lists its parents, a merge commit both", () => {
+    const graph = buildCommitGraph(commits, branchTips, "main");
+    const byHash = new Map(graph.commits.map((c) => [c.hash, c]));
+    expect(byHash.get("c1")!.parents).toEqual([]);
+    expect(byHash.get("f1")!.parents).toEqual(["c2"]);
+    expect(byHash.get("m1")!.parents).toEqual(["c3", "f2"]);
+  });
+});

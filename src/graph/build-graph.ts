@@ -253,6 +253,7 @@ export function buildCommitGraph(
         lane: laneIndex,
         x: 0, // placeholder, replaced below with a global chronological index
         isMerge: commit.parents.length > 1,
+        parents: [...commit.parents],
       });
     }
   }
