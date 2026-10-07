@@ -257,9 +257,9 @@ describe("buildTracks: row order", () => {
     const { model } = modelFor(commits, tips, tips);
     const names = model.rowOrder.map((i) => model.tracks.find((t) => t.laneIndex === i)!.strands[0].name);
     expect(names[0]).toBe("main");
-    // pointer sits on a main commit: a fast-forwarded name, so it has no row
+    // pointer sits on a main commit: a name on a trunk commit, so it has no row
     expect(new Set(names)).toEqual(new Set(["main", "alpha", "beta"]));
-    expect(model.fastForwards!.map((f) => f.name)).toEqual(["pointer"]);
+    expect(model.namesOnTrunk!.map((f) => f.name)).toEqual(["pointer"]);
     // beta's work went into main through alpha's merge, so it sits right under alpha
     expect(names.indexOf("beta")).toBe(names.indexOf("alpha") + 1);
   });

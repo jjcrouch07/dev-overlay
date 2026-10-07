@@ -1,5 +1,5 @@
 import { trackNames } from "../graph/build-tracks";
-import { FF_LINE_PX, type Scene } from "../graph/track-scene";
+import { TRUNK_NAME_LINE_PX, type Scene } from "../graph/track-scene";
 import type { TrackModel } from "../types";
 import { truncate } from "../format";
 
@@ -34,8 +34,7 @@ export function railWidthFor(model: TrackModel): number {
   const widest = Math.max(
     ...names.map((n) => Math.max(Math.min(n.name.length, RAIL_NAME_MAX_CHARS) * RAIL_CHAR_PX, (n.note?.length ?? 0) * RAIL_NOTE_CHAR_PX))
   );
-  const arrows = model.fastForwards?.length ? 2 * RAIL_CHAR_PX : 0; // the "» " in front of fast-forwarded names
-  return Math.ceil(22 + widest + arrows + 28);
+  return Math.ceil(22 + widest + 28);
 }
 
 function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, className?: string): SVGElementTagNameMap[K] {
@@ -105,17 +104,17 @@ export function drawTrackRail(svg: SVGSVGElement, scene: Scene, env: RailEnv): v
       }
       cursor += entryHeights[i];
     });
-    // Names fast-forwarded into the trunk have no row of their own: listed under it, marked with ».
-    if (row.fastForwards) {
-      const { entries, more } = row.fastForwards;
+    // Names that sit on trunk commits have no row of their own: listed under the trunk, a little smaller.
+    if (row.namesOnTrunk) {
+      const { entries, more } = row.namesOnTrunk;
       const block = entryHeights.reduce((a, b) => a + b, 0);
       let baseline = row.y + block / 2 + 12;
       for (const entry of entries) {
-        g.appendChild(svgEl("circle", { cx: 10, cy: baseline - 4, r: 3 }, `cd-rail-dot cd-rail-ff-dot cd-lane-${entry.colorSlot}`));
-        const name = svgEl("text", { x: 22, y: baseline }, `cd-rail-name cd-rail-ff cd-lane-${entry.colorSlot}`);
-        name.textContent = `» ${truncate(entry.name, RAIL_NAME_MAX_CHARS - 2)}`;
+        g.appendChild(svgEl("circle", { cx: 10, cy: baseline - 4, r: 3 }, `cd-rail-dot cd-rail-trunk-name-dot cd-lane-${entry.colorSlot}`));
+        const name = svgEl("text", { x: 22, y: baseline }, `cd-rail-name cd-rail-trunk-name cd-lane-${entry.colorSlot}`);
+        name.textContent = truncate(entry.name, RAIL_NAME_MAX_CHARS);
         g.appendChild(name);
-        baseline += FF_LINE_PX;
+        baseline += TRUNK_NAME_LINE_PX;
       }
       if (more > 0) {
         const note = svgEl("text", { x: 22, y: baseline }, "cd-rail-note");

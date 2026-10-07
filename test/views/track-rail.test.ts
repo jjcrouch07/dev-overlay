@@ -42,12 +42,11 @@ describe("rail", () => {
     expect(rows[0].getAttribute("data-branch")).toBe("main");
   });
 
-  it("lists fast-forwarded names under the trunk, each marked with », and gives them no row", () => {
+  it("lists names on trunk commits under the trunk, and gives them no row", () => {
     const svg = draw(talon());
     const main = svg.querySelector('.cd-rail-row[data-branch="main"]')!;
-    const listed = [...main.querySelectorAll("text.cd-rail-ff")].map((n) => n.textContent);
-    // names over the rail's cap are shortened, leaving room for the "» "
-    expect(listed).toEqual([`» ${truncate("feature/jv-roster-promotion", 28)}`, `» ${truncate("feature/physical-notify-digest", 28)}`]);
+    const listed = [...main.querySelectorAll("text.cd-rail-trunk-name")].map((n) => n.textContent);
+    expect(listed).toEqual([truncate("feature/jv-roster-promotion", 30), truncate("feature/physical-notify-digest", 30)]);
     expect(svg.querySelector('.cd-rail-row[data-branch="feature/jv-roster-promotion"]')).toBeNull();
   });
 
@@ -136,7 +135,7 @@ describe("rail focus button", () => {
     const svg = draw(talon(), { focus: () => {}, focusedLane: null });
     const buttons = [...svg.querySelectorAll("g.cd-rail-focus")];
     expect(svg.querySelectorAll(".cd-rail-row")).toHaveLength(5);
-    expect(buttons).toHaveLength(5); // talon-hub's 2 stubs are fast-forward pills now, so every row has commits
+    expect(buttons).toHaveLength(5); // talon-hub's 2 stubs are name pills now, so every row has commits
     expect(buttons[0].getAttribute("role")).toBe("button");
     expect(buttons[0].getAttribute("aria-label")).toMatch(/^Focus /);
   });
