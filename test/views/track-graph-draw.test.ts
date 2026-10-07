@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { buildScene } from "../../src/graph/track-scene";
-import { drawTrackScene, wireHairline, type TrackDrawEnv } from "../../src/views/track-graph-draw";
+import { drawTicks, drawTrackScene, wireHairline, type TrackDrawEnv } from "../../src/views/track-graph-draw";
 import { commit, modelFor } from "../graph/track-fixtures";
 
 const DAY = 86_400_000;
@@ -321,5 +321,25 @@ describe("focus drawing", () => {
 
   it("writes no note when nothing is hidden", () => {
     expect(draw(fixture().scene).querySelector("text.cd-focus-note")).toBeNull();
+  });
+});
+
+describe("drawTicks", () => {
+  it("every tick lists all the commits it stands for, so a highlight can find it", () => {
+    const svg = draw(fixture({ pxPerDay: 0.5 }).scene);
+    const ticks = [...svg.querySelectorAll("g.cd-tick")];
+    expect(ticks.length).toBeGreaterThan(0);
+    for (const t of ticks) expect(t.getAttribute("data-hashes")!.split(" ")).toContain(t.getAttribute("data-hash"));
+    expect(ticks.some((t) => t.getAttribute("data-hashes")!.includes(" "))).toBe(true); // a bar for several commits
+  });
+
+  it("draws only the ticks into any group, with the same markup drawTrackScene gives them", () => {
+    const { scene } = fixture();
+    const g = document.createElementNS(SVG_NS, "g") as SVGGElement;
+    drawTicks(g, scene, env());
+    expect(g.querySelector("path.cd-strand")).toBeNull();
+    expect(g.querySelectorAll("g.cd-tick")).toHaveLength(scene.ticks.length);
+    const full = draw(scene);
+    expect(g.querySelector("g.cd-tick")!.outerHTML).toBe(full.querySelector("g.cd-tick")!.outerHTML);
   });
 });
