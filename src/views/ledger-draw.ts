@@ -2,6 +2,7 @@ import type { Highlight } from "../graph/ledger-highlight";
 import type { Ledger, LedgerBranchRow, LedgerNameRow } from "../graph/ledger-model";
 import type { LedgerScene } from "../graph/ledger-scene";
 import { truncate } from "../format";
+import { drawTicks, type TrackDrawEnv } from "./track-graph-draw";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const BRANCH_COL_PX = 220;
@@ -15,9 +16,6 @@ const ENDED_MAX = 26;
 const WHERE_MAX = 24;
 const INDENT_PX = 14;
 const TICK_HALF_PX = 8;
-const ADDED_HALF_PX = 12;
-const LIT_HALF_PX = 9;
-const CULL_MARGIN_PX = 30;
 
 export interface ColumnLayout {
   left: number;
@@ -105,8 +103,10 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   for (const geom of scene.rows) {
     if (geom.kind === "main") continue;
     const g = el(svg, "g", { "data-row-id": geom.id }, "cd-ledger-row");
-    el(g, "rect", { x: timelineLeft, y: geom.top, width: Math.max(timelineRight - timelineLeft, 0), height: geom.height }, "cd-ledger-hit");
-    el(g, "line", { x1: timelineLeft, x2: timelineRight, y1: geom.y, y2: geom.y }, "cd-ledger-baseline");
+    const from = columns.left;
+    const to = width - columns.right;
+    el(g, "rect", { x: from, y: geom.top, width: Math.max(to - from, 0), height: geom.height }, "cd-ledger-hit");
+    el(g, "line", { x1: from, x2: to, y1: geom.y, y2: geom.y }, "cd-ledger-baseline");
     timelineRows.set(geom.id, g);
   }
   for (const bar of scene.bars) {
@@ -144,7 +144,21 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   // ---- the highlight layer, refilled on every hover
   const layer = el(svg, "g", { "pointer-events": "none" }, "cd-ledger-highlight");
   const colorSlotOf = (rowId: string): number => branchById.get(rowId)?.colorSlot ?? nameById.get(rowId)?.colorSlot ?? 0;
-  const inView = (x: number): boolean => x >= timelineLeft - CULL_MARGIN_PX && x <= timelineRight + CULL_MARGIN_PX;
+  // The time axis runs from the left column's edge to the right column's: bands and hover areas fill all of it.
+  const edgeLeft = columns.left;
+  const edgeRight = width - columns.right;
+  // Main's own ticks, drawn by the page before the ledger: the highlight restyles these rather than drawing over them.
+  const mainTicks = Array.from(svg.querySelectorAll<SVGGElement>('g.cd-tick[data-lane="0"]')).map((g) => ({ g, hashes: (g.getAttribute("data-hashes") ?? g.getAttribute("data-hash") ?? "").split(" ") }));
+  const tickEnv: TrackDrawEnv = {
+    showTooltip: env.showTooltip,
+    hideTooltip: env.hideTooltip,
+    tickText: env.tickText,
+    rowText: () => "",
+    connectorText: () => undefined,
+    isDimmed: env.isDimmed,
+    isWorktreeTip: () => false,
+    status: () => undefined,
+  };
 
   // ---- pinned columns
   const left = el(svg, "g", {}, "cd-ledger-left");
@@ -240,24 +254,31 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     svg.classList.toggle("cd-ledger-dim", rowId !== null);
     for (const [id, groups] of rowGroups) for (const g of groups) g.classList.toggle("cd-ledger-row-on", id === rowId);
     while (layer.firstChild) layer.removeChild(layer.firstChild);
-    if (rowId === null) return;
+    if (rowId === null) {
+      for (const { g } of mainTicks) g.classList.remove("cd-lit");
+      return;
+    }
     const h = env.highlightOf(rowId);
     const slot = colorSlotOf(rowId);
     const y = mainRow.y;
     if (h.bandEndHash) {
       const endX = scene.xOfHash(h.bandEndHash);
       if (endX !== undefined) {
-        const to = Math.min(endX, timelineRight);
-        el(layer, "rect", { x: timelineLeft, y: mainRow.top + 2, width: Math.max(to - timelineLeft, 0), height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-band");
+        const to = Math.min(endX, edgeRight);
+        el(layer, "rect", { x: edgeLeft, y: mainRow.top + 2, width: Math.max(to - edgeLeft, 0), height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-band");
       }
     }
-    for (const hash of h.neutral) {
-      const x = scene.xOfHash(hash);
-      if (x !== undefined && inView(x)) el(layer, "line", { x1: x, x2: x, y1: y - LIT_HALF_PX, y2: y + LIT_HALF_PX }, "cd-ledger-lit");
-    }
-    for (const hash of h.added) {
-      const x = scene.xOfHash(hash);
-      if (x !== undefined && inView(x)) el(layer, "line", { x1: x, x2: x, y1: y - ADDED_HALF_PX, y2: y + ADDED_HALF_PX }, `cd-ledger-added cd-lane-${slot}`);
+    // Main's own ticks that are on the branch stay as they are (the rest step back, by the stylesheet): same ticks, no overlay.
+    for (const { g, hashes } of mainTicks) g.classList.toggle("cd-lit", hashes.some((hash) => h.neutral.has(hash) || h.added.has(hash)));
+    // What the branch added is not on main's row (each commit is drawn once, on its own branch), so it is drawn there
+    // by the same code as main's ticks, in the branch's colour: the GitHub half up, your machine's half down.
+    if (h.added.size > 0) {
+      const before = layer.childNodes.length;
+      drawTicks(layer, scene.ghost([...h.added]), tickEnv);
+      for (const g of Array.from(layer.childNodes).slice(before) as Element[]) {
+        g.classList.remove("cd-lane-0");
+        g.classList.add(`cd-lane-${slot}`);
+      }
     }
     if (h.ring) {
       const x = scene.xOfHash(h.ring);

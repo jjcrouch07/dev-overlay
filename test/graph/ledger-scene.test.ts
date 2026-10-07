@@ -98,6 +98,23 @@ describe("buildLedgerScene branch rows", () => {
   });
 });
 
+describe("buildLedgerScene ghost ticks", () => {
+  it("draws commits that are not on main's row as main's own kind of tick, on main's row", () => {
+    const { scene, xOfMs, graph } = talon();
+    const ghost = scene.ghost(["s1", "t1"]);
+    expect(ghost.rows).toHaveLength(1);
+    expect(ghost.rows[0].y).toBe(scene.rows[0].y);
+    expect(ghost.ticks.flatMap((t) => t.hashes).sort()).toEqual(["s1", "t1"]);
+    const s1 = ghost.ticks.find((t) => t.hashes.includes("s1"))!;
+    expect(s1.laneIndex).toBe(0);
+    expect(s1.x).toBeCloseTo(xOfMs(Date.parse(graph.commits.find((c) => c.hash === "s1")!.authorDate)));
+  });
+
+  it("is empty for nothing", () => {
+    expect(talon().scene.ghost([]).ticks).toEqual([]);
+  });
+});
+
 describe("buildLedgerScene far off screen", () => {
   it("builds ticks only near the visible window for a branch with hundreds of commits", () => {
     const base = [commit("c1", [], "2026-01-01T00:00:00Z")];

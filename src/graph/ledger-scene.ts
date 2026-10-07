@@ -43,6 +43,8 @@ export interface LedgerScene {
   top: number;
   bottom: number;
   xOfHash: (hash: string) => number | undefined;
+  /** Main's row built for these commits instead of main's own: what a branch added, drawn on main. */
+  ghost: (hashes: string[]) => Scene;
 }
 
 export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
@@ -63,17 +65,22 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
     ...(model.githubNewestHash ? { githubNewestHash: model.githubNewestHash } : {}),
   };
   const mainTop = top + LEDGER_HEADER_PX;
-  const trunk = buildScene({
-    graph,
-    model: trunkModel,
-    xOfMs,
-    pxPerDay,
-    top: mainTop,
-    left,
-    right,
-    rowScale: 1,
-    ...(input.reducedMotion !== undefined ? { reducedMotion: input.reducedMotion } : {}),
-  });
+  const sceneOf = (m: TrackModel): Scene =>
+    buildScene({
+      graph,
+      model: m,
+      xOfMs,
+      pxPerDay,
+      top: mainTop,
+      left,
+      right,
+      rowScale: 1,
+      ...(input.reducedMotion !== undefined ? { reducedMotion: input.reducedMotion } : {}),
+    });
+  const trunk = sceneOf(trunkModel);
+  // Commits drawn on other rows, drawn again as main's own kind of tick on main's row (same code, so the same GitHub and machine halves).
+  const ghost = (hashes: string[]): Scene =>
+    sceneOf({ ...trunkModel, tracks: trunkTrack ? [{ ...trunkTrack, ticks: [...hashes] }] : [] });
   const mainRow = trunk.rows[0];
   const mainHeight = mainRow?.height ?? MAIN_ROW_FALLBACK_PX;
   const rows: LedgerRowGeom[] = [{ id: "main", kind: "main", top: mainTop, height: mainHeight, y: mainRow?.y ?? mainTop + mainHeight / 2 }];
@@ -130,5 +137,6 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
     top,
     bottom: cursor,
     xOfHash: (hash) => xOfHash(hash),
+    ghost,
   };
 }
