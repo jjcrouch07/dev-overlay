@@ -1,77 +1,62 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
-import { commit, modelFor } from "../graph/track-fixtures";
+import { modelFor, talonShaped } from "../graph/track-fixtures";
 
-function mount() {
-  const commits = [
-    commit("c1", [], "2026-09-27T00:00:00Z"),
-    commit("c2", ["c1"], "2026-09-28T00:00:00Z"),
-    commit("c3", ["c2"], "2026-09-29T00:00:00Z"),
-  ];
-  const tips = [{ name: "main", tipHash: "c3" }];
+const callbacks = { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c: string) => c };
+function render(): HTMLElement {
+  const t = talonShaped();
   const container = document.createElement("div");
   document.body.appendChild(container);
-  renderRepoDetail(
-    container,
-    { repoName: "r", repoPath: "/r", graph: modelFor(commits, tips, tips).graph, originHash: null, ahead: 0, fileTree: [], now: Date.parse("2026-09-30T00:00:00Z") },
-    { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
-  );
+  renderRepoDetail(container, { repoName: "r", repoPath: "/r", originHash: null, ahead: 0, fileTree: [], graph: modelFor(t.commits, t.localTips, t.remoteTips).graph, now: Date.parse("2026-09-30T00:00:00Z") }, callbacks);
   return container;
 }
-const press = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
 
-describe("graph keyboard", () => {
-  it("the graph canvas is focusable and named", () => {
-    const canvas = mount().querySelector(".cd-graph-canvas")!;
-    expect(canvas.getAttribute("tabindex")).toBe("0");
-    expect(canvas.getAttribute("aria-label")).toMatch(/commit graph/i);
-  });
-
-  it("arrow keys step through commits and mark the focused tick", () => {
-    const c = mount();
+describe("keyboard", () => {
+  it("arrow down moves focus to the first branch row, then the next", () => {
+    const c = render();
+    const cells = [...c.querySelectorAll<SVGGElement>("g.cd-ledger-name")];
+    const spies = cells.map((cell) => {
+      const spy = vi.fn();
+      (cell as unknown as { focus: () => void }).focus = spy;
+      return spy;
+    });
     const canvas = c.querySelector(".cd-graph-canvas")!;
-    press(canvas, "ArrowLeft");
-    expect(c.querySelector("g.cd-tick-focus")!.getAttribute("data-hash")).toBe("c3");
-    press(canvas, "ArrowLeft");
-    expect(c.querySelector("g.cd-tick-focus")!.getAttribute("data-hash")).toBe("c2");
+    key(canvas, "ArrowDown");
+    expect(spies[0]).toHaveBeenCalledTimes(1);
   });
 
-  it("+ zooms in and - zooms back out", () => {
-    const c = mount();
+  it("keeps keyboard focus on the same branch row after a redraw (arrow right redraws the whole svg)", () => {
+    const focused: Array<string | null> = [];
+    const proto = (window as unknown as { SVGElement: { prototype: { focus?: () => void } } }).SVGElement.prototype;
+    const original = proto.focus;
+    proto.focus = function (this: Element) {
+      focused.push(this.getAttribute("data-row-id"));
+    };
+    try {
+      const c = render();
+      const canvas = c.querySelector(".cd-graph-canvas")!;
+      key(canvas, "ArrowDown");
+      expect(focused).toHaveLength(1);
+      key(canvas, "ArrowRight");
+      expect(focused).toHaveLength(2);
+      expect(focused[1]).toBe(focused[0]);
+    } finally {
+      if (original) proto.focus = original;
+      else delete proto.focus;
+    }
+  });
+
+  it("arrow right moves the time window later; plus zooms in", () => {
+    const c = render();
     const canvas = c.querySelector(".cd-graph-canvas")!;
-    const labels = () => Array.from(c.querySelectorAll(".cd-ruler-label")).map((l) => l.textContent).join("|");
-    const before = labels();
-    press(canvas, "+");
-    press(canvas, "+");
-    const zoomedIn = labels();
-    expect(zoomedIn).not.toBe(before);
-    press(canvas, "-");
-    expect(labels()).not.toBe(zoomedIn); // one step out widens the range again
-    for (let i = 0; i < 4; i++) press(canvas, "-"); // zooming out stops at the full history
-    expect(labels()).toBe(before);
+    const before = c.querySelector("svg.cd-graph-svg")!.innerHTML;
+    key(canvas, "+");
+    expect(c.querySelector("svg.cd-graph-svg")!.innerHTML).not.toBe(before);
   });
 
-  it("zoomed out, an arrow key brings the commit into view with a visible focus ring instead of doing nothing", () => {
-    // 200 days of history: far below the zoom where ticks are drawn
-    const commits = [commit("a", [], "2026-01-01T00:00:00Z"), commit("b", ["a"], "2026-07-19T00:00:00Z")];
-    const tips = [{ name: "main", tipHash: "b" }];
-    const c = document.createElement("div");
-    document.body.appendChild(c);
-    renderRepoDetail(
-      c,
-      { repoName: "r", repoPath: "/r", graph: modelFor(commits, tips, tips).graph, originHash: null, ahead: 0, fileTree: [], now: Date.parse("2026-07-20T00:00:00Z") },
-      { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (x) => x }
-    );
-    expect(c.querySelector("g.cd-tick-focus")).toBeNull(); // far out the commits are bars, so there is no tick to ring yet
-    const canvas = c.querySelector(".cd-graph-canvas")!;
-    press(canvas, "ArrowLeft");
-    expect(c.querySelector("g.cd-tick-focus")!.getAttribute("data-hash")).toBe("b");
-    expect(canvas.getAttribute("aria-description")).toContain("b");
-  });
-
-  it("ignores keys it does not own", () => {
-    const c = mount();
-    press(c.querySelector(".cd-graph-canvas")!, "a");
-    expect(c.querySelector("g.cd-tick-focus")).toBeNull();
+  it("describes itself as a branch ledger for screen readers", () => {
+    const c = render();
+    expect(c.querySelector(".cd-graph-canvas")!.getAttribute("aria-label")).toMatch(/^Branch ledger/);
   });
 });

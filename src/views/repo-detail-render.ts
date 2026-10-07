@@ -1,17 +1,17 @@
 import { layoutTimeline, type LaidOutCommit } from "../graph/layout-graph";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { computeBranchAttention } from "../graph/branch-attention";
-import { trackNames, tracksFromGraph } from "../graph/build-tracks";
-import { fitRangeToFilter, focusRange, focusRowsHeight } from "../graph/track-focus";
-import { stepFocus, type NavFocus, type NavKey } from "../graph/track-nav";
-import { buildScene, naturalRowsHeight, describeTrackAt, MIN_ROW_SCALE, type Scene } from "../graph/track-scene";
+import { tracksFromGraph } from "../graph/build-tracks";
+import { buildLedger } from "../graph/ledger-model";
+import { highlightFor } from "../graph/ledger-highlight";
+import { buildLedgerScene } from "../graph/ledger-scene";
+import { makeReach } from "../graph/reach";
 import { TICK_FADE_FULL_PX_PER_DAY, TICK_FADE_START_PX_PER_DAY } from "../graph/track-geometry";
 import type { BranchSync } from "../scanner/git-log";
 import { renderGraphFilter } from "./graph-filter";
 import { drawTrackScene, wireHairline, type TrackDrawEnv } from "./track-graph-draw";
-import { drawTrackRail, railWidthFor } from "./track-rail";
-import { nextMagnify, railTransform, scaleSceneRows, scrollForAnchor, svgUserScale } from "./magnify";
-import { renderTrackLegend } from "./track-legend";
+import { columnLayout, drawLedger } from "./ledger-draw";
+import { nextMagnify, railTransform, rightColumnsTransform, scrollForAnchor, svgUserScale } from "./magnify";
 import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, shortHash } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
@@ -123,7 +123,9 @@ export function renderRepoDetail(
   const trackByLane = new Map(model.tracks.map((t) => [t.laneIndex, t]));
   const reducedMotion = (): boolean =>
     typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let currentScene: Scene | undefined;
+  const ledger = buildLedger(data.graph, model);
+  const reach = makeReach(data.graph);
+  const highlightOf = (rowId: string) => highlightFor(data.graph, model, ledger, rowId, reach);
 
   // Groups the header + graph as their own flex column, exactly as tall as the view itself
   // (height: 100% of `container`, which Obsidian already gives a real, non-auto height) — the
@@ -335,14 +337,9 @@ export function renderRepoDetail(
   // The graph is operable from the keyboard: arrows step between commits and tracks, +/- zoom.
   graphCanvas.tabIndex = 0;
   graphCanvas.setAttribute("role", "application");
-  graphCanvas.setAttribute("aria-label", "Commit graph. Arrow keys move between commits and branches, plus and minus zoom.");
-  let keyboardFocus: NavFocus | null = null;
-  // One branch shown big. View state only, like pan/zoom: a data refresh rebuilds the page and drops it.
-  let focusedLane: number | null = null;
-  let savedRange: { startMs: number; endMs: number } | null = null;
-  const focusBar = document.createElement("div");
-  focusBar.className = "cd-focus-bar";
-  focusBar.hidden = true;
+  graphCanvas.setAttribute("aria-label", "Branch ledger. Arrow up and down move between branches, arrow left and right move through time, plus and minus zoom.");
+  // The branch row the keyboard is on. Every redraw rebuilds the svg and drops browser focus, so it is put back after drawing.
+  let focusedRowId: string | null = null;
   // Cmd + scroll magnifies the drawing like an image (the time range is untouched). View state only.
   let magnify = 1;
   const magnifyBar = document.createElement("div");
@@ -364,46 +361,24 @@ export function renderRepoDetail(
       zoomByFactor(1 + ZOOM_STEP_FACTOR);
       return;
     }
-    if (event.key === "Escape") {
-      if (focusedLane === null) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
-      leaveFocus();
+      const step = (visibleEndMs - visibleStartMs) * 0.1 * (event.key === "ArrowRight" ? 1 : -1);
+      setVisibleRange(visibleStartMs + step, visibleEndMs + step);
       return;
     }
-    if ((event.key === "f" || event.key === "F") && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      if (focusedLane !== null || !keyboardFocus) return;
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      const cells = Array.from(svg.querySelectorAll<SVGGElement>("g.cd-ledger-name"));
+      if (cells.length === 0) return;
       event.preventDefault();
-      enterFocus(keyboardFocus.laneIndex);
-      return;
-    }
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-    event.preventDefault();
-    if (focusedLane !== null && (event.key === "ArrowUp" || event.key === "ArrowDown")) return;
-    const from = keyboardFocus ?? (focusedLane !== null ? { laneIndex: focusedLane, hash: null } : null);
-    const next = stepFocus(model, data.graph, from, event.key as NavKey);
-    if (!next) return;
-    keyboardFocus = next;
-    const ms = next.hash ? Date.parse(graphCommitsByHash.get(next.hash)?.authorDate ?? "") : NaN;
-    const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
-    const ticksShown = focusedLane !== null || (rangeMinutes > 0 && (currentEffectiveWidth() / rangeMinutes) * 1440 >= TICK_FADE_START_PX_PER_DAY);
-    if (next.hash && !ticksShown) {
-      // Zoomed out no commit is drawn, so there would be nothing to focus: zoom to the commit.
-      jumpToCommitHash(next.hash);
-    } else if (next.hash && Number.isFinite(ms) && (ms < visibleStartMs || ms > visibleEndMs)) {
-      // A commit off screen is brought into view at the current zoom.
-      panToCommitHash(next.hash);
-    } else {
-      renderGraphContent();
+      const at = cells.findIndex((c) => c === document.activeElement);
+      const next = event.key === "ArrowDown" ? Math.min(at + 1, cells.length - 1) : Math.max(at < 0 ? 0 : at - 1, 0);
+      focusedRowId = cells[next].getAttribute("data-row-id");
+      (cells[next] as unknown as HTMLElement).focus();
     }
   });
-  graphContainer.appendChild(focusBar);
   graphContainer.appendChild(magnifyBar);
   graphContainer.appendChild(graphCanvas);
-
-  // Under the graph, in plain words: what the lines mean zoomed out, what the ticks mean zoomed in.
-  const legendHost = document.createElement("div");
-  graphContainer.appendChild(legendHost);
-  const legend = renderTrackLegend(legendHost, { hasGithub: model.hasGithub });
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
@@ -418,19 +393,11 @@ export function renderRepoDetail(
   const DEFAULT_GRAPH_WIDTH_PX = 800; // fallback when the container has no real layout yet (e.g. tests, first paint)
   const ZOOM_STEP_FACTOR = 0.2; // 20% of current range per +/- button click
   const RULER_HEIGHT = 28; // date ruler band below the graph content
-  // Blank margin reserved on each side of the time-to-pixel mapping so a node sitting exactly at
-  // visibleStartMs/visibleEndMs (e.g. the very first/last commit at full-history zoom, or the
-  // "Start" marker) draws fully on screen instead of being clipped by the viewBox edge. Sized for
-  // the node's text label, not just its circle — the message/meta label is centered under the
-  // node (text-anchor: middle) and can run ~120px wide at MAX_MESSAGE_CHARS, so an edge-most
-  // node's label needs roughly half that on each side to avoid getting clipped itself.
-  const GRAPH_EDGE_PADDING_PX = 70;
 
-  // Branch name rail: a column at the left of the drawing, one row per track, so names never sit
-  // on top of the graph. The time axis starts to its right. Without tracks there is no rail and
-  // the left margin stays the plain edge padding.
-  const railWidth = railWidthFor(model);
-  const graphLeftPx = railWidth > 0 ? railWidth + 24 : GRAPH_EDGE_PADDING_PX;
+  // Ledger columns: names and start on the left, where it ended and who has it on the right, the time axis between.
+  let columns = columnLayout(DEFAULT_GRAPH_WIDTH_PX);
+  let graphLeftPx = columns.left + 24;
+  let graphRightPx = columns.right + 24;
 
   // Empty repo / single commit: epochEndMs - epochStartMs is 0. Clamp to a ±1 day window around
   // the single timestamp so pxPerMinute never divides by zero.
@@ -464,7 +431,7 @@ export function renderRepoDetail(
   // a final screen x — otherwise the padding would just shrink the drawing without actually
   // moving it off the edges.
   function currentEffectiveWidth(): number {
-    return Math.max(currentContainerWidth() - graphLeftPx - GRAPH_EDGE_PADDING_PX, 1);
+    return Math.max(currentContainerWidth() - graphLeftPx - graphRightPx, 1);
   }
 
   function setVisibleRange(startMs: number, endMs: number): void {
@@ -493,36 +460,6 @@ export function renderRepoDetail(
     visibleStartMs = s;
     visibleEndMs = e;
     renderGraphContent();
-  }
-
-  function updateFocusBar(): void {
-    focusBar.replaceChildren();
-    const track = focusedLane === null ? undefined : trackByLane.get(focusedLane);
-    focusBar.hidden = !track;
-    if (!track) return;
-    const names = trackNames(track, model.hasGithub).map((n) => n.name).join(" / ");
-    const range = focusRange(data.graph, model, track.laneIndex);
-    const sides = new Set(track.strands.map((s) => s.side));
-    const where = !model.hasGithub
-      ? "on your machine"
-      : sides.has("github") && sides.has("machine")
-        ? "on GitHub and your machine"
-        : sides.has("github")
-          ? "only on GitHub"
-          : "only on your machine";
-    const when = range ? `${formatCommitDate(new Date(range.startMs).toISOString())} to ${formatCommitDate(new Date(range.endMs).toISOString())}` : "";
-    const title = document.createElement("span");
-    title.className = "cd-focus-title";
-    title.textContent = `Focus: ${names}`;
-    const detail = document.createElement("span");
-    detail.className = "cd-focus-detail";
-    detail.textContent = [`${track.ticks.length} commit${track.ticks.length === 1 ? "" : "s"}`, when, where].filter(Boolean).join(" · ");
-    const close = document.createElement("button");
-    close.className = "cd-focus-close";
-    close.type = "button";
-    close.textContent = "Leave focus (Esc)";
-    close.addEventListener("click", leaveFocus);
-    focusBar.append(title, detail, close);
   }
 
   function updateMagnifyBar(): void {
@@ -555,43 +492,25 @@ export function renderRepoDetail(
     renderGraphContent();
     graphCanvas.scrollLeft = left;
     graphCanvas.scrollTop = top;
-    pinRail();
+    pinColumns();
   }
 
-  // The rail is drawn inside the magnified svg, so it is shifted by the scroll and shrunk back to 1x
-  // to stay on the left edge at normal size.
-  function pinRail(): void {
-    const rail = svg.querySelector("g.cd-rail");
-    if (!rail) return;
-    if (magnify > 1) rail.setAttribute("transform", railTransform(graphCanvas.scrollLeft, magnify));
-    else rail.removeAttribute("transform");
+  // The ledger's two column groups are drawn inside the magnified svg, so each is shifted by the scroll and shrunk
+  // back to 1x to stay on its edge at normal size.
+  function pinColumns(): void {
+    const left = svg.querySelector("g.cd-ledger-left");
+    const right = svg.querySelector("g.cd-ledger-right");
+    if (magnify > 1) {
+      left?.setAttribute("transform", railTransform(graphCanvas.scrollLeft, magnify));
+      right?.setAttribute("transform", rightColumnsTransform(graphCanvas.scrollLeft, magnify, graphCanvas.clientWidth || currentContainerWidth(), currentContainerWidth()));
+    } else {
+      left?.removeAttribute("transform");
+      right?.removeAttribute("transform");
+    }
   }
   graphCanvas.addEventListener("scroll", () => {
-    if (magnify > 1) pinRail();
+    if (magnify > 1) pinColumns();
   });
-
-  function enterFocus(laneIndex: number): void {
-    const whole = focusRange(data.graph, model, laneIndex);
-    // The date filter bounds what can be shown: a branch entirely outside it has nothing to blow up.
-    const range = whole ? fitRangeToFilter(whole, filterStartMs, filterEndMs) : null;
-    if (!range) return;
-    if (focusedLane === null) savedRange = { startMs: visibleStartMs, endMs: visibleEndMs };
-    focusedLane = laneIndex;
-    keyboardFocus = null;
-    updateFocusBar();
-    setVisibleRange(range.startMs, range.endMs);
-  }
-
-  function leaveFocus(): void {
-    if (focusedLane === null) return;
-    focusedLane = null;
-    keyboardFocus = null;
-    updateFocusBar();
-    const back = savedRange;
-    savedRange = null;
-    if (back) setVisibleRange(back.startMs, back.endMs);
-    else renderGraphContent();
-  }
 
   function zoomByFactor(factor: number): void {
     const mid = (visibleStartMs + visibleEndMs) / 2;
@@ -607,9 +526,9 @@ export function renderRepoDetail(
 
   function dateAtClientX(clientX: number): number {
     const rect = svg.getBoundingClientRect();
-    const width = rect.width || currentContainerWidth();
-    const fraction = width > 0 ? (clientX - rect.left) / width : 0.5;
-    return visibleStartMs + fraction * (visibleEndMs - visibleStartMs);
+    const x = (clientX - (rect.left || 0)) / svgUserScale(svg);
+    const fraction = (x - graphLeftPx) / currentEffectiveWidth();
+    return visibleStartMs + Math.min(1, Math.max(0, fraction)) * (visibleEndMs - visibleStartMs);
   }
 
   // Trackpad pinch reaches the page as a `wheel` event with ctrlKey set (the Chromium/Electron
@@ -668,6 +587,7 @@ export function renderRepoDetail(
   let dragStartVisibleEnd = 0;
   svg.addEventListener("mousedown", (event: MouseEvent) => {
     if (event.button !== 0) return;
+    focusedRowId = null; // a click moves the user off the keyboard's row
     dragStartClientX = event.clientX;
     dragStartVisibleStart = visibleStartMs;
     dragStartVisibleEnd = visibleEndMs;
@@ -715,6 +635,30 @@ export function renderRepoDetail(
     return parts.join(" · ");
   }
 
+  function rowTooltip(rowId: string): string {
+    const branch = ledger.branches.find((r) => r.id === rowId);
+    if (branch) {
+      const lane = laneByIndex.get(branch.laneIndex);
+      const at = branch.mergeHash ? graphCommitsByHash.get(branch.mergeHash) : undefined;
+      const sentence = lane
+        ? laneMergeSentence({
+            lane,
+            mainLabel,
+            ...(at ? { mergeDate: formatCommitDate(at.authorDate) } : {}),
+            ...(lane.mergedInto && lane.mergedInto.hash === branch.mergeHash ? { mergedHereInto: lane.mergedInto.branchName } : {}),
+            unmerged: attention.get(branch.laneIndex)?.unmerged ?? false,
+          })
+        : "";
+      const hasWorktree = branch.names.some((n) => worktreeBranches.has(n.name));
+      return [branch.names.map((n) => n.name).join(" / "), sentence, branch.where, hasWorktree ? "has an active worktree" : ""].filter(Boolean).join(" · ");
+    }
+    const name = ledger.names.find((r) => r.id === rowId);
+    if (name) {
+      return `${name.name} is a branch name on a ${name.onMain ? mainLabel : "branch"} commit from ${name.dateText}, ${name.where}. No commits of its own: it was fast-forwarded in, never committed to, or left behind as the trunk moved on. Git does not record which.`;
+    }
+    return "";
+  }
+
   // A bar zoomed out stands for several commits: when, how many, which side has them, and the first few.
   function groupText(hashes: string[]): string {
     const commits = hashes
@@ -751,30 +695,8 @@ export function renderRepoDetail(
     hideTooltip,
     tickText,
     groupText,
-    rowText(laneIndex, event) {
-      const row = currentScene?.rows.find((r) => r.laneIndex === laneIndex);
-      const track = trackByLane.get(laneIndex);
-      if (!row || !track) return "";
-      const names = row.names.map((n) => n.name).join(" / ");
-      if (row.stub) {
-        const c = graphCommitsByHash.get(track.strands[0].tipHash);
-        return `${names} points at ${shortHash(track.strands[0].tipHash)}${c ? ` (${formatCommitDate(c.authorDate)})` : ""}. It has no commits of its own.`;
-      }
-      const x = (event.clientX - svg.getBoundingClientRect().left) / svgUserScale(svg);
-      const date = new Date(visibleStartMs + ((x - graphLeftPx) / currentEffectiveWidth()) * (visibleEndMs - visibleStartMs));
-      return [
-        Number.isFinite(date.getTime()) ? formatCommitDate(date.toISOString()) : "",
-        names,
-        describeTrackAt(row, x, model.hasGithub),
-        ...row.names.flatMap((n) => (n.note ? [n.note] : [])),
-      ]
-        .filter(Boolean)
-        .join(" · ");
-    },
-    connectorText(laneIndex, kind) {
-      const lane = laneByIndex.get(laneIndex);
-      return kind === "merge" && lane?.route ? describeMergeRoute(lane.branchName, mainLabel, lane.route, lane.mergedInto) : undefined;
-    },
+    rowText: () => "",
+    connectorText: () => undefined,
     isDimmed: (hash) => selectedAuthor !== null && graphCommitsByHash.get(hash)?.authorName !== selectedAuthor,
     isWorktreeTip: (hash) => worktreeTipsByHash.has(hash),
     status(hash) {
@@ -836,6 +758,9 @@ export function renderRepoDetail(
     // the tooltip showing for a node that no longer exists.
     hideTooltip();
 
+    columns = columnLayout(currentContainerWidth());
+    graphLeftPx = columns.left + 24;
+    graphRightPx = columns.right + 24;
     const containerWidth = currentContainerWidth();
     const effectiveWidth = currentEffectiveWidth();
     const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
@@ -870,16 +795,18 @@ export function renderRepoDetail(
     const TOP_MARGIN_PX = 44;
     const BOTTOM_PAD_PX = 12;
     const availableHeight = currentContainerHeight();
-    const naturalRows = naturalRowsHeight(model);
-    const fixedChrome = TOP_MARGIN_PX + BOTTOM_PAD_PX + RULER_HEIGHT;
-    // Squeeze rows together (never below 80%) when they would not fit; past that the graph scrolls.
-    const rowScale =
-      availableHeight > 0 && naturalRows > 0
-        ? Math.min(1, Math.max(MIN_ROW_SCALE, (availableHeight - fixedChrome) / naturalRows))
-        : 1;
-    const focusing = focusedLane !== null && trackByLane.has(focusedLane);
-    const rowsHeight = focusing ? focusRowsHeight(data.graph, model, focusedLane!) : naturalRows * rowScale;
-    const totalHeight = Math.max(TOP_MARGIN_PX + rowsHeight + BOTTOM_PAD_PX + RULER_HEIGHT, availableHeight);
+    const ledgerScene = buildLedgerScene({
+      graph: data.graph,
+      model,
+      ledger,
+      xOfMs,
+      pxPerDay,
+      top: TOP_MARGIN_PX,
+      left: graphLeftPx,
+      right: containerWidth - graphRightPx,
+      reducedMotion: reducedMotion(),
+    });
+    const totalHeight = Math.max(ledgerScene.bottom + BOTTOM_PAD_PX + RULER_HEIGHT, availableHeight);
     const minX = 0;
     const minY = 0;
     const maxX = containerWidth;
@@ -988,21 +915,21 @@ export function renderRepoDetail(
       }
     }
 
-    currentScene = buildScene({
-      graph: data.graph,
-      model,
-      xOfMs,
-      pxPerDay,
-      top: TOP_MARGIN_PX,
-      left: graphLeftPx,
-      right: maxX,
-      rowScale,
-      reducedMotion: reducedMotion(),
-      ...(focusing ? { focusLane: focusedLane! } : {}),
-    });
-    drawTrackScene(svg, currentScene, drawEnv);
+    // Main's row is drawn as the trunk scene, but its newest-commit line and the hairline run the whole height of the ledger.
+    drawTrackScene(svg, { ...ledgerScene.trunk, top: ledgerScene.top, bottom: ledgerScene.bottom }, drawEnv);
     wireHairline(svg);
-    legend.setZoomedIn(focusing || pxPerDay >= TICK_FADE_START_PX_PER_DAY);
+    drawLedger(
+      svg,
+      ledgerScene,
+      ledger,
+      { width: containerWidth, columns, timelineLeft: graphLeftPx, timelineRight: containerWidth - graphRightPx, yScale: magnify },
+      { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf }
+    );
+    pinColumns();
+    if (focusedRowId) {
+      const cell = Array.from(svg.querySelectorAll<SVGGElement>("g.cd-ledger-name")).find((c) => c.getAttribute("data-row-id") === focusedRowId);
+      (cell as unknown as { focus?: () => void } | undefined)?.focus?.();
+    }
 
     // The nav arrows show when the window holds no commit at all but the filter still has some elsewhere.
     const anyInWindow = layout.commits.some((c) => {
@@ -1011,54 +938,6 @@ export function renderRepoDetail(
     });
     setHidden(navArrowLeft, anyInWindow || !findNearestOutsideView("prev"));
     setHidden(navArrowRight, anyInWindow || !findNearestOutsideView("next"));
-
-    // The rail is drawn last so it also hides anything panned underneath it.
-    const mergeTarget = (laneIndex: number): string | null => trackByLane.get(laneIndex)?.mergeHash ?? null;
-    // Magnified, the rail's rows are spread out to meet the rows they name, but its text stays 1x (see pinRail).
-    drawTrackRail(svg, magnify > 1 ? scaleSceneRows(currentScene, magnify) : currentScene, {
-      width: railWidth,
-      top: minY * magnify,
-      bottom: rulerTop * magnify,
-      worktreeBranches,
-      showTooltip,
-      hideTooltip,
-      focusedLane,
-      focus: enterFocus,
-      rowText(laneIndex) {
-        const lane = laneByIndex.get(laneIndex);
-        if (!lane) return "";
-        const mergeHash = mergeTarget(laneIndex);
-        const at = mergeHash ? graphCommitsByHash.get(mergeHash) : undefined;
-        const sentence = laneMergeSentence({
-          lane,
-          mainLabel,
-          ...(at ? { mergeDate: formatCommitDate(at.authorDate) } : {}),
-          ...(lane.mergedInto && lane.mergedInto.hash === mergeHash ? { mergedHereInto: lane.mergedInto.branchName } : {}),
-          unmerged: attention.get(laneIndex)?.unmerged ?? false,
-        });
-        const names = currentScene?.rows.find((r) => r.laneIndex === laneIndex)?.names.map((n) => n.name) ?? [lane.branchName];
-        const hasWorktree = names.some((n) => worktreeBranches.has(n));
-        return [names.join(" / "), sentence, hasWorktree ? "has an active worktree" : ""].filter(Boolean).join(" · ");
-      },
-      focusLane(laneIndex, on) {
-        svg.querySelectorAll(`[data-lane='${laneIndex}'].cd-connector`).forEach((el) => el.classList.toggle("cd-connector-focus", on));
-      },
-      canGoTo: (laneIndex) => mergeTarget(laneIndex) !== null,
-      goTo(laneIndex) {
-        const hash = mergeTarget(laneIndex);
-        if (hash) panToCommitHash(hash);
-      },
-    });
-
-    pinRail();
-
-    // The keyboard-focused commit gets an outline, and its words for screen readers.
-    if (keyboardFocus) {
-      const { hash, laneIndex } = keyboardFocus;
-      if (hash) svg.querySelector(`g.cd-tick[data-hash="${hash}"]`)?.classList.add("cd-tick-focus");
-      const names = currentScene?.rows.find((r) => r.laneIndex === laneIndex)?.names.map((n) => n.name).join(" / ") ?? "branch";
-      graphCanvas.setAttribute("aria-description", hash ? tickText(hash) : `${names}: no commits of its own`);
-    }
   }
 
   renderGraphFilter(

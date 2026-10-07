@@ -106,21 +106,22 @@ describe("magnify", () => {
     expect(rulerLabels(c)).not.toBe(labels);
   });
 
-  it("the rail stays normal size and pinned: counter-scaled, with its rows stretched to match", () => {
+  it("the left columns stay normal size and pinned: counter-scaled, with their rows stretched to match", () => {
     const c = mount();
-    const hit = () => Number(c.querySelector(".cd-rail-hit")!.getAttribute("height"));
+    const hit = () => Number(c.querySelector("g.cd-ledger-left rect.cd-ledger-hit")!.getAttribute("height"));
     const before = hit();
-    expect(c.querySelector("g.cd-rail")!.getAttribute("transform")).toBeNull();
+    expect(c.querySelector("g.cd-ledger-left")!.getAttribute("transform")).toBeNull();
     svgOf(c).dispatchEvent(wheel(-100, { metaKey: true }));
-    const rail = c.querySelector("g.cd-rail")!;
-    expect(rail.getAttribute("transform")).toMatch(/scale\(0\.5\)$/);
+    const left = c.querySelector("g.cd-ledger-left")!;
+    expect(left.getAttribute("transform")).toMatch(/scale\(0\.5\)$/);
     expect(hit()).toBe(before * 2);
   });
 
-  it("the legend under the graph is outside the drawing, so it is not magnified", () => {
+  it("pins the right columns as well as the left ones while magnified", () => {
     const c = mount();
+    expect(c.querySelector("g.cd-ledger-right")!.getAttribute("transform")).toBeNull();
     svgOf(c).dispatchEvent(wheel(-100, { metaKey: true }));
-    expect(c.querySelector(".cd-legend")).not.toBeNull();
-    expect(svgOf(c).querySelector(".cd-legend")).toBeNull();
+    expect(c.querySelector("g.cd-ledger-right")!.getAttribute("transform")).toMatch(/^translate\(.+\) scale\(0\.5\)$/);
+    expect(c.querySelector("g.cd-ledger-left")!.getAttribute("transform")).toMatch(/^translate\(.+\) scale\(0\.5\)$/);
   });
 });

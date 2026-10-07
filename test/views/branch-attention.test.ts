@@ -32,10 +32,10 @@ const unpublishedSync = [
   { name: "open-work", state: "noUpstream" as const, ahead: 0, behind: 0, notOnGithub: 3, originHash: null, baseHash: null },
 ];
 
-describe("what a branch's rail row says about merging", () => {
+describe("what a branch's ledger row says about merging", () => {
   const rowTip = (c: HTMLElement, name: string): string => {
-    const row = Array.from(c.querySelectorAll(".cd-rail-row")).find((r) => r.getAttribute("data-branch") === name)!;
-    row.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    const cell = Array.from(c.querySelectorAll("g.cd-ledger-name")).find((r) => r.textContent!.includes(name))!;
+    cell.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
     return (c.querySelector(".cd-tooltip") as HTMLElement).textContent ?? "";
   };
 
@@ -43,8 +43,12 @@ describe("what a branch's rail row says about merging", () => {
     expect(rowTip(render(), "open-work")).toContain("not merged into main");
   });
 
-  it("says nothing about merging on the trunk", () => {
-    expect(rowTip(render(), "main")).not.toContain("merged");
+  it("says in the Ended column that an unmerged branch is not in main, and that a merged one is", () => {
+    const c = render();
+    const ended = (lane: number) => c.querySelector(`g.cd-ledger-rightrow[data-row-id="lane:${lane}"]`)!.textContent;
+    expect(ended(1)).toContain("not in main");
+    expect(ended(2)).toContain("in main");
+    expect(ended(2)).not.toContain("not in main");
   });
 });
 

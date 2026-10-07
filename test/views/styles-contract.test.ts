@@ -9,7 +9,8 @@ describe("styles.css", () => {
     for (const dead of [
       ".cd-sync-", ".cd-side-", ".cd-capsule", ".cd-newest-local", ".cd-cluster-popup", ".cd-view-switch",
       ".cd-edge", ".cd-branch-edge", ".cd-merge-edge", ".cd-merge-marker", ".cd-flag-leader", ".cd-flag-offscreen",
-      ".cd-origin-tick", ".cd-ahead-edge", ".cd-rail-sync", ".cd-rail-stripe", ".cd-rail-flag", ".cd-node-message", ".cd-node-meta",
+      ".cd-origin-tick", ".cd-ahead-edge", ".cd-node-message", ".cd-node-meta",
+      ".cd-rail", ".cd-legend", ".cd-focus-bar", ".cd-focus-title", ".cd-focus-detail", ".cd-focus-close", ".cd-focus-note",
     ]) {
       expect(css, dead).not.toContain(dead);
     }
@@ -19,7 +20,7 @@ describe("styles.css", () => {
     for (const live of [
       "cd-strand", "cd-strand-machine", "cd-connector", "cd-connector-hit", "cd-tick", "cd-tick-attach", "cd-tick-hit",
       "cd-tick-flash", "cd-tick-focus", "cd-newest-line", "cd-newest-label", "cd-hairline", "cd-track-hit",
-      "cd-rail-note", "cd-rail-dot", "cd-legend", "cd-lane-7",
+      "cd-ledger-bar", "cd-ledger-lit", "cd-ledger-added", "cd-ledger-band", "cd-ledger-ring", "cd-ledger-name-text", "cd-lane-7",
     ]) {
       expect(css, live).toContain(live);
     }

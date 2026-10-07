@@ -17,9 +17,11 @@ import type { WorktreeInfo } from "../../src/types";
 // A commit's tick, and where it sits on screen (its hover area starts 6px left of the centre line).
 const tickEl = (c: HTMLElement, hash: string) => c.querySelector(`g.cd-tick[data-hash="${hash}"]`);
 const tickX = (c: HTMLElement, hash: string) => Number(tickEl(c, hash)!.querySelector(".cd-tick-hit")!.getAttribute("x")) + 6;
-const rowTops = (c: HTMLElement) => Array.from(c.querySelectorAll("rect.cd-track-hit")).map((r) => Number(r.getAttribute("y")));
+// Main's row is the trunk's hit area; every other ledger row has its own on the time axis.
+const ROW_HITS = "rect.cd-track-hit, g.cd-ledger-row > rect.cd-ledger-hit";
+const rowTops = (c: HTMLElement) => Array.from(c.querySelectorAll(ROW_HITS)).map((r) => Number(r.getAttribute("y")));
 const rowBottoms = (c: HTMLElement) =>
-  Array.from(c.querySelectorAll("rect.cd-track-hit")).map((r) => Number(r.getAttribute("y")) + Number(r.getAttribute("height")));
+  Array.from(c.querySelectorAll(ROW_HITS)).map((r) => Number(r.getAttribute("y")) + Number(r.getAttribute("height")));
 
 const graph: CommitGraph = {
   lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
@@ -424,11 +426,10 @@ describe("renderRepoDetail", () => {
         { repoName: "r", repoPath: "/repo", graph: twoLaneGraph, originHash: null, ahead: 0, fileTree: [], worktrees: secondaryWorktrees, selectedWorktreePath: "/repo" },
         { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c, onSelectWorktree: () => {} }
       );
-      const rowFor = (name: string) =>
-        Array.from(container.querySelectorAll(".cd-rail-row")).find((r) => r.getAttribute("data-branch") === name)!;
-      expect(rowFor("main").querySelector(".cd-rail-worktree")).toBeNull();
-      expect(rowFor("feature/x").querySelector(".cd-rail-worktree")).not.toBeNull();
-      rowFor("feature/x").dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+      const rowFor = (id: string) => container.querySelector(`g.cd-ledger-leftrow[data-row-id="${id}"]`)!;
+      expect(rowFor("main").querySelector(".cd-ledger-worktree")).toBeNull();
+      expect(rowFor("lane:1").querySelector(".cd-ledger-worktree")).not.toBeNull();
+      rowFor("lane:1").querySelector("g.cd-ledger-name")!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
       expect((container.querySelector(".cd-tooltip") as HTMLElement).textContent).toContain("has an active worktree");
     });
 
@@ -682,10 +683,10 @@ describe("renderRepoDetail", () => {
       expect(container.querySelector('[data-hash="far1"]')).not.toBeNull(); // both edges visible at full zoom
 
       // happy-dom's getBoundingClientRect() returns an all-zero rect (no real layout engine) —
-      // the implementation falls back to DEFAULT_GRAPH_WIDTH_PX (800), so the cursor's clientX
-      // must target that same fallback width's midpoint to land on the anchor.
+      // the implementation falls back to DEFAULT_GRAPH_WIDTH_PX (800). The time axis runs between the ledger's
+      // columns (244 to 800 - 254 = 546 at that width), so the cursor's clientX must be the axis midpoint, 395.
       const event = ctrlWheelEvent(-50);
-      Object.defineProperty(event, "clientX", { value: 400, configurable: true });
+      Object.defineProperty(event, "clientX", { value: 395, configurable: true });
       svg.dispatchEvent(event);
 
       const cxAfter = tickX(container, "anchor");
@@ -695,8 +696,8 @@ describe("renderRepoDetail", () => {
 
     it("wheel-zoom holds an OFF-CENTER cursor position across REPEATED steps (a naive center-anchored zoom would drift)", () => {
       // off sits at 20% of the full epoch (t=200min of 0..1000min), so the cursor lands at
-      // clientX=160 (20% of the 800px fallback width) — a center-anchored implementation would
-      // pass a single center-cursor test but drift "off" away from the cursor here.
+      // clientX=304.4 (20% along the time axis, which runs 244 to 546 at the 800px fallback width) — a
+      // center-anchored implementation would pass a single center-cursor test but drift "off" away from the cursor here.
       const offCenterGraph: CommitGraph = {
         lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
         commits: [
@@ -716,7 +717,7 @@ describe("renderRepoDetail", () => {
 
       for (let i = 0; i < 5; i++) {
         const event = ctrlWheelEvent(-50);
-        Object.defineProperty(event, "clientX", { value: 160, configurable: true });
+        Object.defineProperty(event, "clientX", { value: 304.4, configurable: true });
         svg.dispatchEvent(event);
       }
 
@@ -908,50 +909,6 @@ describe("renderRepoDetail", () => {
       expect(heights[0]).toBeCloseTo(900, 5);
     });
 
-    it("compresses lane spacing to fit a many-branch repo within the graph canvas, instead of overflowing and needing a vertical scroll", () => {
-      // Scrolling the graph canvas vertically isn't really possible in practice — the svg's own
-      // wheel handler claims every wheel/trackpad gesture over it, horizontal or vertical, for
-      // time-panning, and the scrollbar (the only remaining way down) is easy to miss. A
-      // many-branch repo's natural lane spacing (7 lanes here) is squeezed just enough to fit
-      // entirely within whatever room is actually available, rather than running past it.
-      const manyLanesGraph: CommitGraph = {
-        lanes: Array.from({ length: 7 }, (_, i) => ({
-          index: i,
-          branchName: `branch-${i}`,
-          merged: i !== 0,
-          branchPointHash: i === 0 ? null : "root",
-          mergeCommitHash: null,
-        })),
-        commits: Array.from({ length: 7 }, (_, i) => ({
-          hash: `c${i}`,
-          message: `c${i}`,
-          authorDate: "2026-01-01T00:00:00Z",
-          lane: i,
-          x: 0,
-          isMerge: false,
-        })),
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph: manyLanesGraph, originHash: null, ahead: 0, fileTree: [] },
-        basicCallbacks
-      );
-      const graphCanvas = container.querySelector(".cd-graph-canvas") as HTMLElement;
-      const naturalHeight = Number(
-        (container.querySelector(".cd-graph-svg") as SVGSVGElement).getAttribute("height")
-      );
-      const shorterThanContent = naturalHeight - 50; // squeezed, but not past the minimum row height (80%)
-      expect(shorterThanContent).toBeGreaterThan(0); // sanity: the fixture really does need compressing
-      Object.defineProperty(graphCanvas, "clientHeight", { value: shorterThanContent, configurable: true });
-
-      (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // forces a re-render pass
-
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      expect(Number(svg.getAttribute("height"))).toBeCloseTo(shorterThanContent, 5);
-      expect(new Set(rowTops(container)).size).toBe(7); // every track still lands at a distinct, ordered position
-    });
-
     it("keeps the legend/zoom-bar/filter rows inside the graph box's own fixed height, not pushed out by the stretched svg", () => {
       // The legend/zoom-bar/filter rows and the svg used to share ONE scrolling box
       // (.cd-graph). Stretching the svg to fill that box's FULL clientHeight ignored that those
@@ -1005,7 +962,8 @@ describe("renderRepoDetail", () => {
       const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
       const gridXBefore = Number(container.querySelector(".cd-grid-line")!.getAttribute("x1"));
       svg.dispatchEvent(new MouseEvent("mousedown", { clientX: 400, button: 0 }));
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 300 }));
+      // 20px on the narrower axis; a bigger drag runs into the end of the range, where the shift can be a whole number of gridline steps
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 380 }));
       window.dispatchEvent(new MouseEvent("mouseup"));
       const gridXAfter = Number(container.querySelector(".cd-grid-line")!.getAttribute("x1"));
       expect(gridXAfter).not.toBe(gridXBefore);

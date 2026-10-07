@@ -1,5 +1,3 @@
-import type { Scene } from "../graph/track-scene";
-
 // Magnify: Cmd + scroll scales the whole drawing like an image, without changing the time range.
 export const MAGNIFY_MIN = 1;
 export const MAGNIFY_MAX = 4;
@@ -29,17 +27,12 @@ export function svgUserScale(svg: SVGSVGElement): number {
   return drawn > 0 && userWidth > 0 ? drawn / userWidth : 1;
 }
 
-/** Pins the rail to the left edge of the view and keeps it at normal size while the svg around it is magnified. */
+/** Pins the ledger's left columns to the left edge of the view and keeps them at normal size while the svg around them is magnified. */
 export function railTransform(scrollLeft: number, magnify: number): string {
   return `translate(${scrollLeft / magnify} 0) scale(${1 / magnify})`;
 }
 
-/** The scene with every row stretched down the page by `magnify`, so a rail drawn from it lines up with magnified rows. */
-export function scaleSceneRows(scene: Scene, magnify: number): Scene {
-  return {
-    ...scene,
-    rows: scene.rows.map((row) => ({ ...row, top: row.top * magnify, height: row.height * magnify, y: row.y * magnify })),
-    top: scene.top * magnify,
-    bottom: scene.bottom * magnify,
-  };
+/** Pins the ledger's right columns to the right edge of the view at normal size: the drawing's right edge lands on the view's. */
+export function rightColumnsTransform(scrollLeft: number, magnify: number, viewWidth: number, drawingWidth: number): string {
+  return `translate(${(scrollLeft + viewWidth - drawingWidth) / magnify} 0) scale(${1 / magnify})`;
 }

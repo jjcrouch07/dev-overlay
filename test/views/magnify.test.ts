@@ -5,11 +5,10 @@ import {
   magnifyFactor,
   nextMagnify,
   railTransform,
-  scaleSceneRows,
+  rightColumnsTransform,
   scrollForAnchor,
   svgUserScale,
 } from "../../src/views/magnify";
-import type { Scene, SceneRow } from "../../src/graph/track-scene";
 
 describe("magnifyFactor", () => {
   it("scrolling up (negative deltaY) magnifies, scrolling down shrinks", () => {
@@ -69,13 +68,18 @@ describe("rail pinning", () => {
     expect(railTransform(0, 1)).toBe("translate(0 0) scale(1)");
   });
 
-  it("scaleSceneRows stretches row positions but leaves everything else alone", () => {
-    const row = { laneIndex: 0, top: 40, height: 50, y: 65, stub: false, dim: false, names: [], strands: [], zones: [] } as unknown as SceneRow;
-    const scene = { rows: [row], connectors: [], ticks: [], tickOpacity: 0, hiddenRows: 0, left: 0, right: 10, top: 40, bottom: 90 } as Scene;
-    const scaled = scaleSceneRows(scene, 2);
-    expect(scaled.rows[0]).toMatchObject({ top: 80, height: 100, y: 130, laneIndex: 0 });
-    expect(scaled.top).toBe(80);
-    expect(scaled.bottom).toBe(180);
-    expect(scene.rows[0].top).toBe(40); // the original is untouched
+});
+
+describe("rightColumnsTransform", () => {
+  it("keeps the drawing's right edge on the right edge of the view, at 1x size", () => {
+    // magnify 2, scrolled 100px, 500px view, 1000-unit drawing: the edge must land at 100 + 500 = 600px
+    const t = rightColumnsTransform(100, 2, 500, 1000);
+    expect(t).toBe("translate(-200 0) scale(0.5)");
+    const tx = -200;
+    expect(2 * (tx + 1000 / 2)).toBe(600);
+  });
+
+  it("is the identity shift at 1x when the view is as wide as the drawing", () => {
+    expect(rightColumnsTransform(0, 1, 800, 800)).toBe("translate(0 0) scale(1)");
   });
 });
