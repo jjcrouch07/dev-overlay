@@ -12,7 +12,7 @@ const commits = [
 const tips = [
   { name: "main", tipHash: "c3" },
   { name: "f", tipHash: "f1" },
-  { name: "pointer", tipHash: "f1" }, // on branch f's commit, so it is a stub with a row (a main commit would make it a fast-forward pill)
+  { name: "pointer", tipHash: "f1" }, // on branch f's commit, so it is a stub with a row (a main commit would make it a name pill)
 ];
 const { graph, model } = modelFor(commits, tips, tips);
 const trunk = trackNamed(model, "main")!.laneIndex;

@@ -46,7 +46,7 @@ describe("talon-hub shaped history", () => {
     const names = model.rowOrder.map(nameOf);
     expect(names).toEqual([
       "main",
-      // jv-roster-promotion and physical-notify-digest point at main commits: fast-forwarded names, no rows
+      // jv-roster-promotion and physical-notify-digest point at main commits: names on trunk commits, no rows
       "newest-as-of-8/26",
       "feature/physical-expiry-tracking",
       "feature/standings-inclusion",

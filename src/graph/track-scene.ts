@@ -1,4 +1,4 @@
-import type { CommitGraph, FastForward, TrackModel } from "../types";
+import type { CommitGraph, NameOnTrunk, TrackModel } from "../types";
 import { trackNames, type TrackName } from "./build-tracks";
 import { formatCommitDate, shortHash, truncate } from "../format";
 import { focusLanes, FOCUS_ROW_PX, DIM_ROW_PX } from "./track-focus";
@@ -26,15 +26,14 @@ const FOCUS_LABEL_GAP_PX = 150; // two labels on the same side of the focused ro
 const FAR_BUCKET_PX = 6; // how wide a stretch of commits is when zoomed far out
 const MIN_BUCKET_PX = 0.05; // narrower than this is one commit per mark
 const DAY_MS = 86_400_000;
-const PILL_TOP_PX = 36; // room above the trunk row for the fast-forward pills
+const PILL_TOP_PX = 36; // room above the trunk row for the name pills
 const PILL_LIFT_PX = 52; // pill centre above the trunk strand; clears the tallest bar
 const PILL_HEIGHT_PX = 16;
 const PILL_CHAR_PX = 6.6;
 const PILL_PAD_PX = 16;
 const PILL_NAME_MAX_CHARS = 20;
-export const FF_LINE_PX = 13; // one fast-forward name listed under the trunk in the rail
-export const FF_LIST_MAX = 8;
-const ESTIMATE_DROP_PX = 7; // the estimate underline sits this far under the trunk strand
+export const TRUNK_NAME_LINE_PX = 13; // one name listed under the trunk in the rail
+export const TRUNK_NAME_LIST_MAX = 8;
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 export interface SceneInput {
@@ -79,8 +78,8 @@ export interface SceneRow {
   strands: SceneStrand[];
   zones: PinchZone[];
   /** Your copy of the GitHub name, stopped short: a 14px dashed stub at the commit it points to. */
-  /** The trunk row only: names fast-forwarded into the trunk, listed under it in the rail. */
-  fastForwards?: { entries: Array<{ name: string; colorSlot: number; note?: string }>; more: number };
+  /** The trunk row only: names that sit on trunk commits, listed under it in the rail. */
+  namesOnTrunk?: { entries: Array<{ name: string; colorSlot: number; note?: string }>; more: number };
   staleStub?: { name: string; colorSlot: number; hash: string; attachX: number; x0: number; x1: number; y: number };
 }
 
@@ -142,7 +141,7 @@ export interface SceneTick {
   labelUp?: boolean;
 }
 
-/** A fast-forwarded name (or several, when they would overlap) drawn above the trunk, with a stem to its commit. */
+/** A name that sits on a trunk commit (or several, when they would overlap) drawn above the trunk, with a stem to the commit. */
 export interface ScenePill {
   x: number;
   /** Centre of the pill. */
@@ -158,16 +157,6 @@ export interface ScenePill {
   names: string[];
 }
 
-/** The trunk commits that probably came in with a fast-forwarded name: an underline and a dot on each commit. */
-export interface SceneEstimate {
-  colorSlot: number;
-  x0: number;
-  x1: number;
-  y: number;
-  dots: number[];
-  hover: string;
-}
-
 export interface SceneNewestLine {
   x: number;
   label: string;
@@ -178,10 +167,8 @@ export interface Scene {
   rows: SceneRow[];
   connectors: SceneConnector[];
   ticks: SceneTick[];
-  /** Fast-forward pills above the trunk; none while a branch is focused. */
+  /** Pills for names on trunk commits, above the trunk; none while a branch is focused. */
   pills: ScenePill[];
-  /** What the pills probably brought in, drawn on the trunk. */
-  estimates: SceneEstimate[];
   /** How far the bars have resolved into single-commit ticks: 0 far away, 1 from 60 px/day (and always when focused). */
   tickOpacity: number;
   newestLine?: SceneNewestLine;
@@ -198,11 +185,11 @@ function rowHeightFor(nameCount: number): number {
   return nameCount >= 2 ? ROW_TWO_NAMES_PX : ROW_PX;
 }
 
-/** Extra height the trunk row needs for fast-forward pills (above) and the rail's list of their names (below). */
-function trunkExtras(fastForwards: FastForward[]): { top: number; bottom: number } {
-  if (fastForwards.length === 0) return { top: 0, bottom: 0 };
-  const lines = Math.min(fastForwards.length, FF_LIST_MAX) + (fastForwards.length > FF_LIST_MAX ? 1 : 0);
-  return { top: PILL_TOP_PX, bottom: lines * FF_LINE_PX };
+/** Extra height the trunk row needs for the name pills (above) and the rail's list of the names (below). */
+function trunkExtras(namesOnTrunk: NameOnTrunk[]): { top: number; bottom: number } {
+  if (namesOnTrunk.length === 0) return { top: 0, bottom: 0 };
+  const lines = Math.min(namesOnTrunk.length, TRUNK_NAME_LIST_MAX) + (namesOnTrunk.length > TRUNK_NAME_LIST_MAX ? 1 : 0);
+  return { top: PILL_TOP_PX, bottom: lines * TRUNK_NAME_LINE_PX };
 }
 
 /** Height of every row at natural size, so the renderer can work out how much to squeeze. */
@@ -211,7 +198,7 @@ export function naturalRowsHeight(model: TrackModel): number {
   return model.rowOrder.reduce((sum, laneIndex) => {
     const track = trackByLane.get(laneIndex);
     if (!track) return sum;
-    const extras = laneIndex === model.rowOrder[0] ? trunkExtras(model.fastForwards ?? []) : { top: 0, bottom: 0 };
+    const extras = laneIndex === model.rowOrder[0] ? trunkExtras(model.namesOnTrunk ?? []) : { top: 0, bottom: 0 };
     return sum + rowHeightFor(trackNames(track, model.hasGithub).length) + extras.top + extras.bottom;
   }, 0);
 }
@@ -222,8 +209,8 @@ export function buildScene(input: SceneInput): Scene {
   const trackByLane = new Map(model.tracks.map((t) => [t.laneIndex, t]));
   const focusLane = input.focusLane !== undefined && trackByLane.has(input.focusLane) ? input.focusLane : undefined;
   const order = focusLane === undefined ? model.rowOrder : focusLanes(graph, model, focusLane);
-  const fastForwards = focusLane === undefined ? (model.fastForwards ?? []) : [];
-  const extras = trunkExtras(fastForwards);
+  const namesOnTrunk = focusLane === undefined ? (model.namesOnTrunk ?? []) : [];
+  const extras = trunkExtras(namesOnTrunk);
   const trunkLane = model.rowOrder[0];
   const extraOf = (laneIndex: number): { top: number; bottom: number } => (laneIndex === trunkLane ? extras : { top: 0, bottom: 0 });
   const heightOf = (laneIndex: number, nameCount: number): number =>
@@ -360,14 +347,14 @@ export function buildScene(input: SceneInput): Scene {
       }
     }
     const listed =
-      laneIndex === trunkLane && fastForwards.length > 0
+      laneIndex === trunkLane && namesOnTrunk.length > 0
         ? {
-            entries: fastForwards.slice(0, FF_LIST_MAX).map((f) => ({
+            entries: namesOnTrunk.slice(0, TRUNK_NAME_LIST_MAX).map((f) => ({
               name: f.name,
               colorSlot: f.colorSlot,
               ...(model.hasGithub && f.side !== "both" ? { note: f.side === "github" ? "name only on GitHub" : "name only on your machine" } : {}),
             })),
-            more: Math.max(0, fastForwards.length - FF_LIST_MAX),
+            more: Math.max(0, namesOnTrunk.length - TRUNK_NAME_LIST_MAX),
           }
         : undefined;
     rows.push({
@@ -380,7 +367,7 @@ export function buildScene(input: SceneInput): Scene {
       names,
       strands,
       zones,
-      ...(listed ? { fastForwards: listed } : {}),
+      ...(listed ? { namesOnTrunk: listed } : {}),
       ...(staleStub ? { staleStub } : {}),
     });
   }
@@ -540,15 +527,14 @@ export function buildScene(input: SceneInput): Scene {
   }
 
   const pills: ScenePill[] = [];
-  const estimates: SceneEstimate[] = [];
   const trunkRow = rows.find((r) => r.laneIndex === trunkLane);
-  if (trunkRow && fastForwards.length > 0) {
+  if (trunkRow && namesOnTrunk.length > 0) {
     const trunkLabel = graph.lanes.find((l) => l.index === trunkLane)?.branchName ?? "the trunk";
     const widthOf = (text: string): number => text.length * PILL_CHAR_PX + PILL_PAD_PX;
-    const textOf = (names: string[]): string => `» ${truncate(names[0], PILL_NAME_MAX_CHARS)}${names.length > 1 ? ` +${names.length - 1}` : ""}`;
+    const textOf = (names: string[]): string => `${truncate(names[0], PILL_NAME_MAX_CHARS)}${names.length > 1 ? ` +${names.length - 1}` : ""}`;
     interface Pin { x: number; hash: string; names: string[]; colorSlot: number }
     const byHash = new Map<string, Pin>();
-    for (const f of fastForwards) {
+    for (const f of namesOnTrunk) {
       const x = xOfHash(f.hash);
       if (x === undefined) continue;
       const pin = byHash.get(f.hash);
@@ -585,30 +571,11 @@ export function buildScene(input: SceneInput): Scene {
           cluster
             .map((p) => {
               const c = commitByHash.get(p.hash);
-              return `${p.names.join(", ")} fast-forwarded into ${trunkLabel} at ${shortHash(p.hash)}${c ? ` (${formatCommitDate(c.authorDate)})` : ""}.`;
+              const where = `${shortHash(p.hash)}${c ? ` (${formatCommitDate(c.authorDate)})` : ""}`;
+              return `${p.names.join(", ")} ${p.names.length === 1 ? "is a branch name" : "are branch names"} on ${trunkLabel} commit ${where}.`;
             })
-            .join(" ") + " It has no commits of its own: they are in the line.",
-      });
-    }
-    for (const pin of byHash.values()) {
-      const first = fastForwards.find((f) => f.hash === pin.hash)!;
-      const xs = first.estimate.flatMap((hash) => {
-        const x = xOfHash(hash);
-        return x === undefined ? [] : [x];
-      });
-      if (xs.length === 0) continue;
-      const x0 = Math.min(...xs);
-      const x1 = Math.max(...xs);
-      if (x1 < left - TICK_CULL_MARGIN_PX || x0 > right + TICK_CULL_MARGIN_PX) continue;
-      estimates.push({
-        colorSlot: first.colorSlot,
-        x0,
-        x1,
-        y: trunkRow.y + STRAND_OFFSET_PX + ESTIMATE_DROP_PX,
-        dots: xs.filter((x) => x >= left - TICK_CULL_MARGIN_PX && x <= right + TICK_CULL_MARGIN_PX),
-        hover:
-          `Estimated: ${first.estimate.length} commit${first.estimate.length === 1 ? "" : "s"} probably came in with ${pin.names.join(", ")}. ` +
-          "Git does not record where a fast-forwarded branch started, so this is the commits since the previous fast-forward name (at most 21 days).",
+            .join(" ") +
+          " No commits of its own: it was fast-forwarded in, never committed to, or left behind as the trunk moved on. Git does not record which.",
       });
     }
   }
@@ -635,7 +602,6 @@ export function buildScene(input: SceneInput): Scene {
     connectors,
     ticks,
     pills,
-    estimates,
     tickOpacity,
     hiddenRows: model.rowOrder.length - order.length,
     ...(focusLane !== undefined ? { focusLane } : {}),

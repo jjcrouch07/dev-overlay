@@ -57,12 +57,11 @@ export function renderTrackLegend(parent: HTMLElement, opts: { hasGithub: boolea
       line(svg, x, 14, x, 14 + h, "cd-legend-bar-faint");
     }
   };
-  const ffPill = (svg: SVGSVGElement): void => {
+  const namePill = (svg: SVGSVGElement): void => {
     const r = document.createElementNS(SVG_NS, "rect");
     for (const [k, v] of Object.entries({ x: 6, y: 3, width: 22, height: 9, rx: 4.5, class: "cd-legend-pill" })) r.setAttribute(k, String(v));
     svg.appendChild(r);
-    line(svg, 17, 12, 17, 17, "cd-legend-newest");
-    line(svg, 4, 21, 30, 21, "cd-legend-estimate");
+    line(svg, 17, 12, 17, 20, "cd-legend-newest");
   };
   const topLine = (svg: SVGSVGElement): void => line(svg, 2, 9, 32, 9, "cd-legend-github");
   const bottomLine = (svg: SVGSVGElement): void => line(svg, 2, 17, 32, 17, "cd-legend-machine");
@@ -85,7 +84,7 @@ export function renderTrackLegend(parent: HTMLElement, opts: { hasGithub: boolea
         { swatch: (s) => line(s, 17, 2, 17, 24, "cd-legend-newest"), text: "Dashed vertical: your newest commit" },
         { swatch: (s) => line(s, 17, 13, 17, 3, "cd-legend-bar"), text: "Bar up: only on GitHub, taller = more" },
         { swatch: faintBars, text: "Faint bars: on both sides" },
-        { swatch: ffPill, text: "» fast-forwarded; line = estimate" },
+        { swatch: namePill, text: "Pill: name on a main commit" },
       ]
     : [
         { swatch: bottomLine, text: "Dashed line: on your machine" },

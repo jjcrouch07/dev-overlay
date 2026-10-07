@@ -142,25 +142,14 @@ export function drawTrackScene(svg: SVGSVGElement, scene: Scene, env: TrackDrawE
     svg.appendChild(g);
   }
 
-  // What fast-forwarded names probably brought in: an underline on the trunk and a dot on each commit.
-  for (const estimate of scene.estimates) {
-    const g = svgEl("g", {}, `cd-estimate cd-lane-${estimate.colorSlot}`);
-    g.appendChild(svgEl("line", { x1: estimate.x0, x2: estimate.x1, y1: estimate.y, y2: estimate.y }, "cd-estimate-line"));
-    for (const x of estimate.dots) g.appendChild(svgEl("circle", { cx: x, cy: estimate.y - 9, r: 2.5 }, "cd-estimate-dot"));
-    const hit = svgEl("rect", { x: estimate.x0 - 4, y: estimate.y - 4, width: estimate.x1 - estimate.x0 + 8, height: 8 }, "cd-estimate-hit");
-    hover(hit, env, () => estimate.hover);
-    g.appendChild(hit);
-    svg.appendChild(g);
-  }
-
-  // Fast-forwarded names: a pill over the commit each one points at, joined to it by a stem.
+  // Names on trunk commits: a pill over the commit, joined to it by a stem.
   for (const pill of scene.pills) {
-    const g = svgEl("g", { "data-names": pill.names.join("|") }, `cd-ff cd-lane-${pill.colorSlot}`);
-    g.appendChild(svgEl("line", { x1: pill.x, x2: pill.x, y1: pill.stemFrom, y2: pill.stemTo }, "cd-ff-stem"));
+    const g = svgEl("g", { "data-names": pill.names.join("|") }, `cd-trunk-name cd-lane-${pill.colorSlot}`);
+    g.appendChild(svgEl("line", { x1: pill.x, x2: pill.x, y1: pill.stemFrom, y2: pill.stemTo }, "cd-trunk-name-stem"));
     g.appendChild(
-      svgEl("rect", { x: pill.x - pill.width / 2, y: pill.y - pill.height / 2, width: pill.width, height: pill.height, rx: pill.height / 2 }, "cd-ff-pill")
+      svgEl("rect", { x: pill.x - pill.width / 2, y: pill.y - pill.height / 2, width: pill.width, height: pill.height, rx: pill.height / 2 }, "cd-trunk-name-pill")
     );
-    g.appendChild(textAt("cd-ff-text", pill.x, pill.y + 4, pill.text));
+    g.appendChild(textAt("cd-trunk-name-text", pill.x, pill.y + 4, pill.text));
     hover(g, env, () => pill.hover);
     svg.appendChild(g);
   }
