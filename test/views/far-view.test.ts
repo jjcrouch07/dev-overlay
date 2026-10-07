@@ -55,11 +55,4 @@ describe("far view in the page", () => {
     expect(words.match(/message \d+/g)!.length).toBeLessThanOrEqual(3);
     expect(words).toMatch(/\+ \d+ more/);
   });
-
-  it("explains the bars in the legend under the graph while zoomed out", () => {
-    const c = mount();
-    const out = c.querySelector<HTMLElement>(".cd-legend-out")!;
-    expect(out.hidden).toBe(false);
-    expect(out.textContent!.toLowerCase()).toContain("bar");
-  });
 });

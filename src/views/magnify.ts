@@ -43,3 +43,6 @@ export function scaleSceneRows(scene: Scene, magnify: number): Scene {
     bottom: scene.bottom * magnify,
   };
 }
+export function rightColumnsTransform(scrollLeft: number, magnify: number, viewWidth: number, drawingWidth: number): string {
+  return `translate(${(scrollLeft + viewWidth - drawingWidth) / magnify} 0) scale(${1 / magnify})`;
+}
