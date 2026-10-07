@@ -1,0 +1,259 @@
+import type { Highlight } from "../graph/ledger-highlight";
+import type { Ledger, LedgerBranchRow, LedgerNameRow } from "../graph/ledger-model";
+import type { LedgerScene } from "../graph/ledger-scene";
+import { truncate } from "../format";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+export const BRANCH_COL_PX = 220;
+export const STARTED_COL_PX = 150;
+export const ENDED_COL_PX = 230;
+export const WHERE_COL_PX = 150;
+const NAME_MAX = 30;
+const STARTED_MAX = 20;
+const ENDED_MAX = 20;
+const WHERE_MAX = 20;
+const INDENT_PX = 14;
+const TICK_HALF_PX = 8;
+const ADDED_HALF_PX = 12;
+const LIT_HALF_PX = 9;
+const CULL_MARGIN_PX = 30;
+
+export interface ColumnLayout {
+  left: number;
+  right: number;
+  showStarted: boolean;
+  showWhere: boolean;
+}
+
+/** Which columns fit: Where goes first on a narrow pane, then Started from, so the time axis keeps its room. */
+export function columnLayout(containerWidth: number): ColumnLayout {
+  const showStarted = containerWidth >= 900;
+  const showWhere = containerWidth >= 1100;
+  return {
+    left: BRANCH_COL_PX + (showStarted ? STARTED_COL_PX : 0),
+    right: ENDED_COL_PX + (showWhere ? WHERE_COL_PX : 0),
+    showStarted,
+    showWhere,
+  };
+}
+
+export interface LedgerDrawEnv {
+  showTooltip(event: MouseEvent, text: string): void;
+  hideTooltip(): void;
+  rowTooltip(rowId: string): string;
+  tickText(hash: string): string;
+  isDimmed(hash: string): boolean;
+  worktreeBranches: Set<string>;
+  highlightOf(rowId: string): Highlight;
+}
+
+export interface LedgerDrawOptions {
+  /** Width of the drawing (the svg's user-space width). */
+  width: number;
+  columns: ColumnLayout;
+  timelineLeft: number;
+  timelineRight: number;
+  /** Magnification: the pinned columns are drawn with their rows stretched down the page by this much. */
+  yScale: number;
+}
+
+function el<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attrs: Record<string, string | number> = {}, className?: string): SVGElementTagNameMap[K] {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) e.setAttribute(name, String(value));
+  if (className) e.setAttribute("class", className);
+  parent.appendChild(e);
+  return e;
+}
+function text(parent: Element, x: number, y: number, content: string, className: string): SVGTextElement {
+  const t = el(parent, "text", { x, y }, className);
+  t.textContent = content;
+  return t;
+}
+function chip(parent: Element, x: number, y: number, label: string, good: boolean): number {
+  const w = label.length * 6 + 14;
+  el(parent, "rect", { x, y: y - 9, width: w, height: 18, rx: 9 }, `cd-ledger-chip ${good ? "cd-ledger-chip-in" : "cd-ledger-chip-out"}`);
+  text(parent, x + 7, y + 4, label, `cd-ledger-chip-text ${good ? "cd-ledger-chip-in" : "cd-ledger-chip-out"}`);
+  return w;
+}
+
+/**
+ * Draws the ledger around main's row (which the caller has already drawn from `scene.trunk`): the branch and name rows'
+ * time-axis items, then the highlight layer, then the two pinned column groups. Pointing at, or focusing, a branch or name
+ * row lights everything on that branch on main's row.
+ */
+export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledger, opts: LedgerDrawOptions, env: LedgerDrawEnv): void {
+  const { width, columns, timelineLeft, timelineRight, yScale } = opts;
+  const rowById = new Map(scene.rows.map((r) => [r.id, r]));
+  const branchById = new Map(ledger.branches.map((r) => [r.id, r]));
+  const nameById = new Map(ledger.names.map((r) => [r.id, r]));
+  const mainRow = scene.rows[0];
+
+  // ---- time-axis items, one group per branch and name row
+  const timelineRows = new Map<string, SVGGElement>();
+  for (const geom of scene.rows) {
+    if (geom.kind === "main") continue;
+    const g = el(svg, "g", { "data-row-id": geom.id }, "cd-ledger-row");
+    el(g, "rect", { x: timelineLeft, y: geom.top, width: Math.max(timelineRight - timelineLeft, 0), height: geom.height }, "cd-ledger-hit");
+    el(g, "line", { x1: timelineLeft, x2: timelineRight, y1: geom.y, y2: geom.y }, "cd-ledger-baseline");
+    timelineRows.set(geom.id, g);
+  }
+  for (const bar of scene.bars) {
+    const g = timelineRows.get(bar.rowId);
+    const geom = rowById.get(bar.rowId);
+    if (!g || !geom) continue;
+    el(g, "line", { x1: bar.x0, x2: bar.x1, y1: geom.y, y2: geom.y }, `cd-ledger-bar${bar.merged ? "" : " cd-ledger-bar-open"} cd-lane-${bar.colorSlot}`);
+  }
+  for (const link of scene.links) {
+    const g = timelineRows.get(link.rowId);
+    const geom = rowById.get(link.rowId);
+    if (!g || !geom) continue;
+    el(g, "line", { x1: link.x, x2: link.x, y1: geom.top, y2: geom.y }, `cd-ledger-link cd-ledger-link-${link.kind} cd-lane-${link.colorSlot}`);
+  }
+  for (const tick of scene.ticks) {
+    const g = timelineRows.get(tick.rowId);
+    const geom = rowById.get(tick.rowId);
+    if (!g || !geom) continue;
+    const t = el(g, "g", { "data-hash": tick.hash, "data-lane": tick.rowId.replace("lane:", "") }, `cd-tick cd-lane-${(branchById.get(tick.rowId) ?? { colorSlot: 0 }).colorSlot}${env.isDimmed(tick.hash) ? " cd-dimmed" : ""}`);
+    el(t, "line", { x1: tick.x, x2: tick.x, y1: geom.y - TICK_HALF_PX, y2: geom.y + TICK_HALF_PX }, "cd-ledger-tick");
+    const hit = el(t, "rect", { x: tick.x - 5, y: geom.y - TICK_HALF_PX - 2, width: 10, height: TICK_HALF_PX * 2 + 4 }, "cd-tick-hit");
+    const show = (event: Event): void => env.showTooltip(event as MouseEvent, env.tickText(tick.hash));
+    hit.addEventListener("mouseenter", show);
+    hit.addEventListener("mousemove", show);
+    hit.addEventListener("mouseleave", () => env.hideTooltip());
+  }
+  for (const mark of scene.nameMarks) {
+    const g = timelineRows.get(mark.rowId);
+    const geom = rowById.get(mark.rowId);
+    if (g && geom) el(g, "circle", { cx: mark.x, cy: geom.y, r: 5 }, `cd-ledger-name-ring cd-lane-${mark.colorSlot}`);
+    if (mark.onMain) el(svg, "rect", { x: mark.x - 8, y: mainRow.y - 17, width: 16, height: 7, rx: 3.5 }, `cd-ledger-name-pill cd-lane-${mark.colorSlot}`);
+  }
+  for (const ring of scene.mainRings) el(svg, "circle", { cx: ring.x, cy: mainRow.y, r: 5 }, `cd-ledger-merge-ring cd-lane-${ring.colorSlot}`);
+
+  // ---- the highlight layer, refilled on every hover
+  const layer = el(svg, "g", { "pointer-events": "none" }, "cd-ledger-highlight");
+  const colorSlotOf = (rowId: string): number => branchById.get(rowId)?.colorSlot ?? nameById.get(rowId)?.colorSlot ?? 0;
+  const inView = (x: number): boolean => x >= timelineLeft - CULL_MARGIN_PX && x <= timelineRight + CULL_MARGIN_PX;
+
+  // ---- pinned columns
+  const left = el(svg, "g", {}, "cd-ledger-left");
+  const right = el(svg, "g", {}, "cd-ledger-right");
+  const rightX = width - columns.right;
+  const bodyBottom = scene.bottom * yScale;
+  el(left, "rect", { x: 0, y: scene.top * yScale, width: columns.left, height: Math.max(bodyBottom - scene.top * yScale, 0) }, "cd-ledger-bg");
+  el(right, "rect", { x: rightX, y: scene.top * yScale, width: columns.right, height: Math.max(bodyBottom - scene.top * yScale, 0) }, "cd-ledger-bg");
+  const headY = scene.headerY * yScale; // like the rows: stretched with the drawing, so it lines up when magnified
+  text(left, 12, headY + 4, "Branch", "cd-ledger-head");
+  if (columns.showStarted) text(left, BRANCH_COL_PX, headY + 4, "Started from", "cd-ledger-head");
+  text(right, rightX + 12, headY + 4, "Ended", "cd-ledger-head");
+  if (columns.showWhere) text(right, rightX + ENDED_COL_PX, headY + 4, "Where", "cd-ledger-head");
+  text(svg, timelineLeft, headY + 4, "Commits over time", "cd-ledger-head");
+
+  const rowGroups = new Map<string, SVGGElement[]>();
+  const remember = (id: string, g: SVGGElement): void => {
+    rowGroups.set(id, [...(rowGroups.get(id) ?? []), g]);
+  };
+  for (const [id, g] of timelineRows) remember(id, g);
+
+  const dot = (g: Element, x: number, y: number, slot: number): void => void el(g, "circle", { cx: x, cy: y - 4, r: 4 }, `cd-ledger-dot cd-lane-${slot}`);
+  const hitFor = (g: Element, x: number, w: number, geomTop: number, geomHeight: number): void =>
+    void el(g, "rect", { x, y: geomTop * yScale, width: w, height: geomHeight * yScale }, "cd-ledger-hit");
+
+  for (const geom of scene.rows) {
+    const y = geom.y * yScale;
+    const lg = el(left, "g", { "data-row-id": geom.id }, "cd-ledger-leftrow");
+    const rg = el(right, "g", { "data-row-id": geom.id }, "cd-ledger-rightrow");
+    hitFor(lg, 0, columns.left, geom.top, geom.height);
+    hitFor(rg, rightX, columns.right, geom.top, geom.height);
+    const branch: LedgerBranchRow | undefined = branchById.get(geom.id);
+    const name: LedgerNameRow | undefined = nameById.get(geom.id);
+
+    if (geom.kind === "main") {
+      dot(lg, 12, y + 4, 0);
+      text(lg, 24, y + 4, truncate(ledger.mainName, NAME_MAX), "cd-ledger-name-text cd-lane-0");
+      if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, "—", "cd-ledger-muted");
+      text(rg, rightX + 12, y + 4, "—", "cd-ledger-muted");
+      if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(ledger.mainWhere, WHERE_MAX), "cd-ledger-muted");
+      continue;
+    }
+
+    const cell = el(lg, "g", { "data-row-id": geom.id, tabindex: 0, role: "button", "aria-label": `Highlight ${branch ? branch.names.map((n) => n.name).join(" and ") : (name?.name ?? "")} on main` }, "cd-ledger-name");
+    el(cell, "rect", { x: 1, y: geom.top * yScale + 1, width: columns.left - 2, height: geom.height * yScale - 2, rx: 3 }, "cd-ledger-focusring");
+    const indent = branch ? branch.depth * INDENT_PX : 0;
+    const lines = branch ? branch.names : [{ name: name?.name ?? "", colorSlot: name?.colorSlot ?? 0 }];
+    lines.forEach((entry, i) => {
+      const ly = y + 4 + (i - (lines.length - 1) / 2) * 14;
+      dot(cell, 12 + indent, ly, entry.colorSlot);
+      text(cell, 24 + indent, ly, truncate(entry.name, NAME_MAX), `cd-ledger-name-text cd-lane-${entry.colorSlot}`);
+      if (env.worktreeBranches.has(entry.name)) {
+        const fx = 24 + indent + Math.min(entry.name.length, NAME_MAX) * 6.6 + 6;
+        el(cell, "path", { d: `M${fx} ${ly - 9} h4 l1.5 1.5 h5.5 v6.5 h-11 z` }, "cd-ledger-worktree");
+      }
+    });
+    const started = branch ? branch.startedFrom : "—";
+    if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, truncate(started, STARTED_MAX), "cd-ledger-muted");
+
+    if (branch) {
+      let x = rightX + 12;
+      x += chip(rg, x, y, branch.inMain ? "in main" : "not in main", branch.inMain) + 6;
+      if (branch.endedText) text(rg, x, y + 4, truncate(branch.endedText, ENDED_MAX), "cd-ledger-muted");
+      if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(branch.where, WHERE_MAX), "cd-ledger-muted");
+    } else if (name) {
+      let x = rightX + 12;
+      x += chip(rg, x, y, "name only", false) + 6;
+      text(rg, x, y + 4, truncate(`on main commit · ${name.dateText}`, ENDED_MAX), "cd-ledger-muted");
+      if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(name.where, WHERE_MAX), "cd-ledger-muted");
+    }
+
+    remember(geom.id, lg);
+    remember(geom.id, rg);
+
+    // pointer and keyboard
+    cell.addEventListener("mouseenter", (event) => env.showTooltip(event as MouseEvent, env.rowTooltip(geom.id)));
+    cell.addEventListener("mousemove", (event) => env.showTooltip(event as MouseEvent, env.rowTooltip(geom.id)));
+    cell.addEventListener("mouseleave", () => env.hideTooltip());
+  }
+  if (scene.separatorY !== null) {
+    text(left, 12, scene.separatorY * yScale + 4, "Names on main commits: no commits of their own. Point at one to light everything up to its commit.", "cd-ledger-sep");
+  }
+
+  // ---- highlight
+  function apply(rowId: string | null): void {
+    svg.classList.toggle("cd-ledger-dim", rowId !== null);
+    for (const [id, groups] of rowGroups) for (const g of groups) g.classList.toggle("cd-ledger-row-on", id === rowId);
+    while (layer.firstChild) layer.removeChild(layer.firstChild);
+    if (rowId === null) return;
+    const h = env.highlightOf(rowId);
+    const slot = colorSlotOf(rowId);
+    const y = mainRow.y;
+    if (h.bandEndHash) {
+      const endX = scene.xOfHash(h.bandEndHash);
+      if (endX !== undefined) {
+        const to = Math.min(endX, timelineRight);
+        el(layer, "rect", { x: timelineLeft, y: mainRow.top + 2, width: Math.max(to - timelineLeft, 0), height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-band");
+      }
+    }
+    for (const hash of h.neutral) {
+      const x = scene.xOfHash(hash);
+      if (x !== undefined && inView(x)) el(layer, "line", { x1: x, x2: x, y1: y - LIT_HALF_PX, y2: y + LIT_HALF_PX }, "cd-ledger-lit");
+    }
+    for (const hash of h.added) {
+      const x = scene.xOfHash(hash);
+      if (x !== undefined && inView(x)) el(layer, "line", { x1: x, x2: x, y1: y - ADDED_HALF_PX, y2: y + ADDED_HALF_PX }, `cd-ledger-added cd-lane-${slot}`);
+    }
+    if (h.ring) {
+      const x = scene.xOfHash(h.ring);
+      if (x !== undefined) el(layer, "circle", { cx: x, cy: y, r: 9 }, `cd-ledger-ring cd-lane-${slot}`);
+    }
+  }
+  for (const [id, groups] of rowGroups) {
+    for (const g of groups) {
+      g.addEventListener("mouseenter", () => apply(id));
+      g.addEventListener("mouseleave", () => apply(null));
+    }
+  }
+  for (const cell of Array.from(svg.querySelectorAll("g.cd-ledger-name"))) {
+    const id = cell.getAttribute("data-row-id")!;
+    cell.addEventListener("focus", () => apply(id));
+    cell.addEventListener("blur", () => apply(null));
+  }
+}

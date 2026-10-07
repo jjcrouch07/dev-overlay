@@ -656,3 +656,36 @@ text.cd-rail-note { fill: var(--text-muted); font-size: 10px; font-family: var(-
 }
 .cd-graph-svg g.cd-tick.cd-tick-focus rect.cd-tick-hit { stroke: var(--interactive-accent); stroke-width: 2; }
 .cd-graph-canvas:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+
+/* Branch ledger */
+.cd-graph-svg rect.cd-ledger-bg { fill: var(--background-primary); }
+.cd-graph-svg rect.cd-ledger-hit { fill: transparent; pointer-events: all; }
+.cd-graph-svg g.cd-ledger-row-on > rect.cd-ledger-hit { fill: var(--background-modifier-hover); }
+.cd-graph-svg text.cd-ledger-head { fill: var(--text-muted); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; pointer-events: none; }
+.cd-graph-svg text.cd-ledger-name-text { font-size: 11px; font-family: var(--font-monospace); fill: var(--cd-lane-color, var(--text-normal)); }
+.cd-graph-svg text.cd-ledger-muted, .cd-graph-svg text.cd-ledger-sep { fill: var(--text-muted); font-size: 11px; pointer-events: none; }
+.cd-graph-svg circle.cd-ledger-dot { fill: var(--cd-lane-color, var(--text-normal)); }
+.cd-graph-svg g.cd-ledger-name { cursor: default; outline: none; }
+.cd-graph-svg rect.cd-ledger-focusring { fill: none; stroke: transparent; stroke-width: 2; pointer-events: none; }
+.cd-graph-svg g.cd-ledger-name:focus-visible rect.cd-ledger-focusring { stroke: var(--interactive-accent); }
+.cd-graph-svg path.cd-ledger-worktree { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
+.cd-graph-svg rect.cd-ledger-chip { fill: none; stroke-width: 1.2; pointer-events: none; }
+.cd-graph-svg text.cd-ledger-chip-text { font-size: 10.5px; pointer-events: none; }
+.cd-graph-svg .cd-ledger-chip-in { stroke: var(--color-green); fill: none; }
+.cd-graph-svg text.cd-ledger-chip-in { fill: var(--color-green); stroke: none; }
+.cd-graph-svg .cd-ledger-chip-out { stroke: var(--color-orange); fill: none; }
+.cd-graph-svg text.cd-ledger-chip-out { fill: var(--color-orange); stroke: none; }
+.cd-graph-svg line.cd-ledger-baseline { stroke: var(--background-modifier-border); stroke-width: 1; pointer-events: none; }
+.cd-graph-svg line.cd-ledger-bar { stroke: var(--cd-lane-color, var(--text-normal)); stroke-opacity: 0.45; stroke-width: 5; stroke-linecap: round; pointer-events: none; }
+.cd-graph-svg line.cd-ledger-bar-open { stroke-dasharray: 1 7; }
+.cd-graph-svg line.cd-ledger-link { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.4; pointer-events: none; }
+.cd-graph-svg line.cd-ledger-link-merge { stroke-dasharray: 3 3; }
+.cd-graph-svg g.cd-tick line.cd-ledger-tick { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
+.cd-graph-svg circle.cd-ledger-name-ring, .cd-graph-svg circle.cd-ledger-merge-ring { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; pointer-events: none; }
+.cd-graph-svg rect.cd-ledger-name-pill { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.4; pointer-events: none; }
+.cd-graph-svg rect.cd-ledger-band { fill: var(--interactive-accent); fill-opacity: 0.13; }
+.cd-graph-svg line.cd-ledger-lit { stroke: var(--text-normal); stroke-width: 1.8; stroke-opacity: 0.9; }
+.cd-graph-svg line.cd-ledger-added { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2.8; }
+.cd-graph-svg circle.cd-ledger-ring { fill: none; stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2.2; }
+/* While a row is pointed at, main's own marks step back so what lights stands out. */
+.cd-graph-svg.cd-ledger-dim g.cd-tick[data-lane="0"] { opacity: 0.3; }
