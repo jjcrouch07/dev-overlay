@@ -331,22 +331,6 @@
   fill: var(--background-secondary-alt);
 }
 
-/* Branch name rail: a column at the left with one row per lane (full name, laptop = on this
-   machine, cloud = on GitHub, dimmed = not there). Painted over the graph so panned content
-   disappears under it. Tip flags mark where each branch ends on the graph itself. */
-.cd-rail-bg {
-  fill: var(--background-primary);
-  stroke: var(--background-modifier-border);
-  stroke-width: 1;
-}
-.cd-rail-hit { fill: transparent; pointer-events: all; }
-.cd-rail-name {
-  fill: var(--text-normal);
-  font-family: var(--font-monospace);
-  font-size: 11px;
-  pointer-events: none;
-}
-
 .cd-attention-bar {
   display: flex;
   flex-direction: column;
@@ -376,31 +360,13 @@
 .cd-attention-unpublished { --cd-attention-color: var(--color-red); }
 .cd-attention-unmerged { --cd-attention-color: var(--color-orange); }
 
-/* The one word at the right of a rail row: is this branch in sync with GitHub? Always words. */
-/* A branch with an active worktree gets a small folder after its name */
-.cd-rail-worktree { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
-
-/* A rail row with a tip to go to is a button */
+/* Magnified drawing (Cmd + scroll) */
 .cd-graph-canvas.cd-magnified { scroll-behavior: auto; }
 .cd-graph-canvas.cd-magnified::-webkit-scrollbar { display: block; width: 8px; height: 8px; }
 .cd-graph-canvas.cd-magnified::-webkit-scrollbar-thumb { background: var(--background-modifier-border); border-radius: 4px; }
 .cd-magnify-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 10px; margin-bottom: 6px; border-radius: 4px; background: var(--background-modifier-hover); flex-shrink: 0; font-size: 12px; }
 .cd-magnify-bar[hidden] { display: none; }
 .cd-magnify-label { color: var(--text-muted); flex: 1; min-width: 0; }
-.cd-focus-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 10px; margin-bottom: 6px; border-radius: 4px; background: var(--background-modifier-hover); flex-shrink: 0; }
-.cd-focus-bar[hidden] { display: none; }
-.cd-focus-title { font-weight: 600; }
-.cd-focus-detail { color: var(--text-muted); font-size: 12px; flex: 1; min-width: 0; }
-.cd-rail-focus { opacity: 0; cursor: pointer; }
-.cd-rail-focus-bg { fill: var(--background-modifier-hover); }
-.cd-rail-focus-icon { fill: none; stroke: var(--text-muted); stroke-width: 1.3; }
-.cd-rail-row:hover .cd-rail-focus, .cd-rail-focus:focus, .cd-rail-focus:focus-visible { opacity: 1; outline: none; }
-.cd-rail-focus:focus-visible .cd-rail-focus-bg { stroke: var(--interactive-accent); stroke-width: 2; }
-.cd-rail-focus:hover .cd-rail-focus-icon { stroke: var(--text-normal); }
-.cd-rail-row[role="button"] { cursor: pointer; }
-.cd-rail-row[role="button"]:hover .cd-rail-name { font-weight: 700; }
-.cd-rail-row[role="button"]:focus-visible { outline: none; }
-.cd-rail-row[role="button"]:focus-visible .cd-rail-hit { stroke: var(--interactive-accent); stroke-width: 2; }
 
 .cd-grid-line {
   stroke: var(--background-modifier-border);
@@ -601,8 +567,6 @@
 .cd-graph-svg g.cd-trunk-name text.cd-trunk-name-text { fill: var(--cd-lane-color, var(--text-normal)); font-size: 10px; font-family: var(--font-monospace); }
 .cd-graph-svg g.cd-trunk-name line.cd-trunk-name-stem { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1; stroke-opacity: 0.6; }
 .cd-graph-svg g.cd-trunk-name { cursor: default; }
-.cd-rail-name.cd-rail-trunk-name { font-size: 11px; }
-.cd-legend-pill { fill: none; stroke: var(--text-normal); stroke-width: 1.5; }
 /* The down half is dashed (on your machine), with a gap wide enough to tell from solid at a glance. */
 .cd-graph-svg g.cd-tick line.cd-tick-down { stroke-dasharray: 3 3; }
 .cd-graph-svg g.cd-tick rect.cd-tick-hit { fill: transparent; pointer-events: all; }
@@ -610,7 +574,6 @@
 .cd-graph-svg g.cd-tick.cd-dimmed { opacity: 0.2 !important; }
 .cd-graph-svg path.cd-strand-dim { opacity: 0.35; }
 .cd-graph-svg text.cd-tick-label { fill: var(--text-muted); font-size: 10px; font-family: var(--font-monospace); pointer-events: none; }
-.cd-graph-svg text.cd-focus-note { fill: var(--text-muted); font-size: 11px; pointer-events: none; }
 .cd-graph-svg rect.cd-tick-worktree { fill: var(--cd-lane-color, var(--text-normal)); stroke: var(--background-primary); stroke-width: 1; }
 
 .cd-graph-svg g.cd-newest-line line { stroke: var(--text-normal); stroke-width: 1.5; stroke-dasharray: 6 4; }
@@ -618,31 +581,6 @@
 .cd-graph-svg rect.cd-newest-hit { fill: transparent; pointer-events: all; }
 
 .cd-graph-svg line.cd-hairline { stroke: var(--text-muted); stroke-width: 1; opacity: 0.5; pointer-events: none; }
-
-/* Rail names take their strand's colour; the dot beside them too. */
-.cd-rail-name.cd-lane-0, .cd-rail-name.cd-lane-1, .cd-rail-name.cd-lane-2, .cd-rail-name.cd-lane-3,
-.cd-rail-name.cd-lane-4, .cd-rail-name.cd-lane-5, .cd-rail-name.cd-lane-6, .cd-rail-name.cd-lane-7 {
-  fill: var(--cd-lane-color, var(--text-normal));
-}
-text.cd-rail-note { fill: var(--text-muted); font-size: 10px; font-family: var(--font-monospace); pointer-events: none; }
-
-.cd-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; flex-shrink: 0; }
-.cd-legend-group { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 11px; line-height: 1.2; color: var(--text-muted); }
-.cd-legend-item { display: inline-flex; align-items: center; gap: 4px; }
-.cd-legend-swatch { flex: none; width: 24px; height: 18px; }
-.cd-legend-swatch line, .cd-legend-swatch path { stroke-width: 1.7; fill: none; }
-.cd-legend-github { stroke: var(--text-normal); }
-.cd-legend-machine { stroke: var(--text-normal); stroke-dasharray: 5 4; }
-.cd-legend-machine-b { stroke: var(--color-orange); stroke-dasharray: 5 4; }
-.cd-legend-newest { stroke: var(--text-normal); stroke-dasharray: 6 4; }
-.cd-legend-bar { stroke: var(--text-normal); stroke-width: 3.4 !important; }
-.cd-legend-bar-faint { stroke: var(--text-normal); stroke-width: 2 !important; opacity: 0.25; }
-.cd-legend-tick { stroke: var(--text-normal); stroke-width: 1.5 !important; }
-.cd-legend-tick-thick { stroke-width: 3 !important; }
-.cd-legend-tick-down { stroke-dasharray: 3 2; }
-
-/* The dot beside a track's name in the rail takes the strand's colour. */
-.cd-rail-dot { fill: var(--cd-lane-color, var(--text-normal)); }
 
 /* Jump flash and keyboard focus on a tick. The flash only animates when motion is allowed;
    with reduced motion the tick just shows the outline. */
