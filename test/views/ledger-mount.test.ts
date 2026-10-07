@@ -48,6 +48,18 @@ describe("the ledger on the page", () => {
     expect(c.querySelector("svg.cd-graph-svg")!.classList.contains("cd-ledger-dim")).toBe(false);
   });
 
+  it("a row's tooltip says which side has it, including a stale local copy (the Where column cannot fit it)", () => {
+    const c = render({ graph: talon() });
+    const cell = c.querySelector('g.cd-ledger-name[data-row-id="lane:6"]')!;
+    cell.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    const words = (c.querySelector(".cd-tooltip") as HTMLElement).textContent!;
+    expect(words).toContain("GitHub and your machine");
+    expect(words).toContain("your copy of feature/physical-expiry-tracking is at a different commit");
+    const name = c.querySelector('g.cd-ledger-name[data-row-id^="name:feature/jv"]')!;
+    name.dispatchEvent(new MouseEvent("mouseenter", { clientX: 5, clientY: 5 }));
+    expect((c.querySelector(".cd-tooltip") as HTMLElement).textContent).toContain("only on your machine");
+  });
+
   it("a repo with only main draws one row and no separator text", () => {
     const g = modelFor(
       [{ hash: "a1", parents: [], refs: [], message: "a1", authorDate: "2026-02-01T00:00:00Z" }, { hash: "a2", parents: ["a1"], refs: [], message: "a2", authorDate: "2026-02-02T00:00:00Z" }],

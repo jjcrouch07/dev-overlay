@@ -9,9 +9,9 @@ export const STARTED_COL_PX = 150;
 export const ENDED_COL_PX = 230;
 export const WHERE_COL_PX = 150;
 const NAME_MAX = 30;
-const STARTED_MAX = 20;
-const ENDED_MAX = 20;
-const WHERE_MAX = 20;
+const STARTED_MAX = 24;
+const ENDED_MAX = 26;
+const WHERE_MAX = 24;
 const INDENT_PX = 14;
 const TICK_HALF_PX = 8;
 const ADDED_HALF_PX = 12;
@@ -23,18 +23,29 @@ export interface ColumnLayout {
   right: number;
   showStarted: boolean;
   showWhere: boolean;
+  showEnded: boolean;
 }
 
-/** Which columns fit: Where goes first on a narrow pane, then Started from, so the time axis keeps its room. */
+/** Which columns fit: Where goes first on a narrow pane, then Started from, then Ended, so the time axis keeps its room. */
 export function columnLayout(containerWidth: number): ColumnLayout {
   const showStarted = containerWidth >= 900;
   const showWhere = containerWidth >= 1100;
+  const showEnded = containerWidth >= 640;
   return {
     left: BRANCH_COL_PX + (showStarted ? STARTED_COL_PX : 0),
-    right: ENDED_COL_PX + (showWhere ? WHERE_COL_PX : 0),
+    right: showEnded ? ENDED_COL_PX + (showWhere ? WHERE_COL_PX : 0) : 0,
     showStarted,
     showWhere,
+    showEnded,
   };
+}
+
+/** Cuts a long text in its name, never in its trailing " · date". */
+function fitWithDate(value: string, max: number): string {
+  const at = value.lastIndexOf(" · ");
+  if (at < 0) return truncate(value, max);
+  const suffix = value.slice(at);
+  return truncate(value.slice(0, at), Math.max(max - suffix.length, 4)) + suffix;
 }
 
 export interface LedgerDrawEnv {
@@ -137,16 +148,19 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   // ---- pinned columns
   const left = el(svg, "g", {}, "cd-ledger-left");
   const right = el(svg, "g", {}, "cd-ledger-right");
+  // A very narrow pane has no room for the Ended and Where columns: their rows are built into a group that is never attached.
+  const rightHost: Element = columns.showEnded ? right : document.createElementNS(SVG_NS, "g");
   const rightX = width - columns.right;
   const bodyBottom = scene.bottom * yScale;
   el(left, "rect", { x: 0, y: scene.top * yScale, width: columns.left, height: Math.max(bodyBottom - scene.top * yScale, 0) }, "cd-ledger-bg");
-  el(right, "rect", { x: rightX, y: scene.top * yScale, width: columns.right, height: Math.max(bodyBottom - scene.top * yScale, 0) }, "cd-ledger-bg");
-  const headY = scene.headerY * yScale; // like the rows: stretched with the drawing, so it lines up when magnified
+  el(rightHost, "rect", { x: rightX, y: scene.top * yScale, width: columns.right, height: Math.max(bodyBottom - scene.top * yScale, 0) }, "cd-ledger-bg");
+  // The pinned groups are counter-scaled, so their y is stretched by hand; "Commits over time" sits in the magnified svg itself.
+  const headY = scene.headerY * yScale;
   text(left, 12, headY + 4, "Branch", "cd-ledger-head");
   if (columns.showStarted) text(left, BRANCH_COL_PX, headY + 4, "Started from", "cd-ledger-head");
-  text(right, rightX + 12, headY + 4, "Ended", "cd-ledger-head");
-  if (columns.showWhere) text(right, rightX + ENDED_COL_PX, headY + 4, "Where", "cd-ledger-head");
-  text(svg, timelineLeft, headY + 4, "Commits over time", "cd-ledger-head");
+  text(rightHost, rightX + 12, headY + 4, "Ended", "cd-ledger-head");
+  if (columns.showWhere) text(rightHost, rightX + ENDED_COL_PX, headY + 4, "Where", "cd-ledger-head");
+  text(svg, timelineLeft, scene.headerY + 4, "Commits over time", "cd-ledger-head");
 
   const rowGroups = new Map<string, SVGGElement[]>();
   const remember = (id: string, g: SVGGElement): void => {
@@ -161,7 +175,7 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   for (const geom of scene.rows) {
     const y = geom.y * yScale;
     const lg = el(left, "g", { "data-row-id": geom.id }, "cd-ledger-leftrow");
-    const rg = el(right, "g", { "data-row-id": geom.id }, "cd-ledger-rightrow");
+    const rg = el(rightHost, "g", { "data-row-id": geom.id }, "cd-ledger-rightrow");
     hitFor(lg, 0, columns.left, geom.top, geom.height);
     hitFor(rg, rightX, columns.right, geom.top, geom.height);
     const branch: LedgerBranchRow | undefined = branchById.get(geom.id);
@@ -190,17 +204,17 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
       }
     });
     const started = branch ? branch.startedFrom : "—";
-    if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, truncate(started, STARTED_MAX), "cd-ledger-muted");
+    if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, fitWithDate(started, STARTED_MAX), "cd-ledger-muted");
 
     if (branch) {
       let x = rightX + 12;
       x += chip(rg, x, y, branch.inMain ? "in main" : "not in main", branch.inMain) + 6;
-      if (branch.endedText) text(rg, x, y + 4, truncate(branch.endedText, ENDED_MAX), "cd-ledger-muted");
+      if (branch.endedText) text(rg, x, y + 4, fitWithDate(branch.endedText, ENDED_MAX), "cd-ledger-muted");
       if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(branch.where, WHERE_MAX), "cd-ledger-muted");
     } else if (name) {
       let x = rightX + 12;
       x += chip(rg, x, y, "name only", false) + 6;
-      text(rg, x, y + 4, truncate(`on main commit · ${name.dateText}`, ENDED_MAX), "cd-ledger-muted");
+      text(rg, x, y + 4, truncate(`${name.onMain ? "main" : "branch"} commit · ${name.dateText}`, ENDED_MAX), "cd-ledger-muted");
       if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(name.where, WHERE_MAX), "cd-ledger-muted");
     }
 
@@ -213,7 +227,7 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     cell.addEventListener("mouseleave", () => env.hideTooltip());
   }
   if (scene.separatorY !== null) {
-    text(left, 12, scene.separatorY * yScale + 4, "Names on main commits: no commits of their own. Point at one to light everything up to its commit.", "cd-ledger-sep");
+    text(left, 12, scene.separatorY * yScale + 4, "Names with no commits of their own. Point at one to light everything up to its commit.", "cd-ledger-sep");
   }
 
   // ---- highlight

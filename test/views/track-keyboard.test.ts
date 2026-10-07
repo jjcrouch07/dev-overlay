@@ -26,6 +26,27 @@ describe("keyboard", () => {
     expect(spies[0]).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps keyboard focus on the same branch row after a redraw (arrow right redraws the whole svg)", () => {
+    const focused: Array<string | null> = [];
+    const proto = (window as unknown as { SVGElement: { prototype: { focus?: () => void } } }).SVGElement.prototype;
+    const original = proto.focus;
+    proto.focus = function (this: Element) {
+      focused.push(this.getAttribute("data-row-id"));
+    };
+    try {
+      const c = render();
+      const canvas = c.querySelector(".cd-graph-canvas")!;
+      key(canvas, "ArrowDown");
+      expect(focused).toHaveLength(1);
+      key(canvas, "ArrowRight");
+      expect(focused).toHaveLength(2);
+      expect(focused[1]).toBe(focused[0]);
+    } finally {
+      if (original) proto.focus = original;
+      else delete proto.focus;
+    }
+  });
+
   it("arrow right moves the time window later; plus zooms in", () => {
     const c = render();
     const canvas = c.querySelector(".cd-graph-canvas")!;

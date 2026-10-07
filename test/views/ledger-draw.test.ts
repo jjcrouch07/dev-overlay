@@ -4,7 +4,7 @@ import { buildLedgerScene } from "../../src/graph/ledger-scene";
 import { highlightFor } from "../../src/graph/ledger-highlight";
 import { makeReach } from "../../src/graph/reach";
 import { columnLayout, drawLedger, type LedgerDrawEnv } from "../../src/views/ledger-draw";
-import { modelFor, talonShaped } from "../graph/track-fixtures";
+import { commit, modelFor, talonShaped } from "../graph/track-fixtures";
 
 const DAY = 86_400_000;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -33,6 +33,62 @@ function setup(over: { yScale?: number; isDimmed?: (h: string) => boolean; width
 }
 const fire = (el: Element, type: string) => el.dispatchEvent(new Event(type));
 
+describe("review fixes", () => {
+  it("a very narrow pane drops the Ended column too, so the timeline keeps room", () => {
+    expect(columnLayout(600)).toMatchObject({ showEnded: false, showWhere: false, showStarted: false, left: 220, right: 0 });
+    expect(columnLayout(800)).toMatchObject({ showEnded: true, right: 230 });
+    const { svg } = setup({ width: 600 });
+    expect([...svg.querySelectorAll("g.cd-ledger-right text")].map((t) => t.textContent)).toEqual([]);
+    expect(svg.querySelectorAll("g.cd-ledger-row")).toHaveLength(6); // rows and hover still work
+  });
+
+  it("the Where column shows its words in full, not cut to 20 characters", () => {
+    const { svg } = setup();
+    const main = svg.querySelector('g.cd-ledger-rightrow[data-row-id="main"]')!.textContent!;
+    expect(main).toContain("GitHub and your machine");
+    expect(main).not.toContain("your mac…");
+  });
+
+  it("a long Started or Ended text is cut in the name, never in the date", () => {
+    const { svg } = setup();
+    const ended = svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!.textContent!;
+    expect(ended).toMatch(/→ feature\/.*… · [A-Z][a-z]{2} \d+/);
+    const started = svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:4"]')!.textContent!;
+    expect(started).toMatch(/… · [A-Z][a-z]{2} \d+/);
+  });
+
+  it("a name on a main commit says so, with the date", () => {
+    const { svg } = setup();
+    const jv = svg.querySelector('g.cd-ledger-rightrow[data-row-id^="name:feature/jv"]')!.textContent!;
+    expect(jv).toContain("main commit · ");
+    expect(jv).toMatch(/[A-Z][a-z]{2} \d+/);
+  });
+
+  it("a name on another branch's commit does not claim to be on main", () => {
+    const c = [commit("a1", [], "2026-02-01T00:00:00Z"), commit("a2", ["a1"], "2026-02-02T00:00:00Z"), commit("u1", ["a1"], "2026-02-03T00:00:00Z")];
+    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u1" }, { name: "ptr", tipHash: "u1" }];
+    const { graph, model } = modelFor(c, tips, tips);
+    const ledger = buildLedger(graph, model);
+    const start = Date.parse("2026-02-01T00:00:00Z");
+    const scene = buildLedgerScene({ graph, model, ledger, xOfMs: (ms) => 400 + ((ms - start) / DAY) * 50, pxPerDay: 50, top: 20, left: 400, right: 1000 });
+    const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
+    const env: LedgerDrawEnv = { showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: () => "", tickText: () => "", isDimmed: () => false, worktreeBranches: new Set(), highlightOf: () => ({ neutral: new Set(), added: new Set(), bandEndHash: null, ring: null }) };
+    drawLedger(svg, scene, ledger, { width: 1400, columns: columnLayout(1400), timelineLeft: 400, timelineRight: 1000, yScale: 1 }, env);
+    const row = svg.querySelector('g.cd-ledger-rightrow[data-row-id^="name:ptr"]')!.textContent!;
+    expect(row).not.toContain("main commit");
+    expect(row).toContain("branch commit · ");
+  });
+
+  it("the Commits over time heading sits at the same height magnified or not (the svg scales it already)", () => {
+    const y = (yScale: number) => {
+      const { svg } = setup({ yScale });
+      const head = [...svg.querySelectorAll("text.cd-ledger-head")].find((t) => t.textContent === "Commits over time")!;
+      return Number(head.getAttribute("y"));
+    };
+    expect(y(2)).toBe(y(1));
+  });
+});
+
 describe("columnLayout", () => {
   it("drops Where under 1100px and Started from under 900px", () => {
     expect(columnLayout(1400)).toMatchObject({ showStarted: true, showWhere: true, left: 370, right: 380 });
@@ -59,7 +115,7 @@ describe("drawLedger structure", () => {
     expect(row.textContent).toContain("main · Aug");
     const right = svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!;
     expect(right.textContent).toContain("in main");
-    expect(right.textContent).toContain("→ feature/physical");
+    expect(right.textContent).toContain("→ feature/physic");
     expect(right.textContent).toContain("only on your machine");
     const name = svg.querySelector('g.cd-ledger-rightrow[data-row-id^="name:feature/jv"]')!;
     expect(name.textContent).toContain("name only");

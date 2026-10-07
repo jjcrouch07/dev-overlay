@@ -338,6 +338,8 @@ export function renderRepoDetail(
   graphCanvas.tabIndex = 0;
   graphCanvas.setAttribute("role", "application");
   graphCanvas.setAttribute("aria-label", "Branch ledger. Arrow up and down move between branches, arrow left and right move through time, plus and minus zoom.");
+  // The branch row the keyboard is on. Every redraw rebuilds the svg and drops browser focus, so it is put back after drawing.
+  let focusedRowId: string | null = null;
   // Cmd + scroll magnifies the drawing like an image (the time range is untouched). View state only.
   let magnify = 1;
   const magnifyBar = document.createElement("div");
@@ -371,6 +373,7 @@ export function renderRepoDetail(
       event.preventDefault();
       const at = cells.findIndex((c) => c === document.activeElement);
       const next = event.key === "ArrowDown" ? Math.min(at + 1, cells.length - 1) : Math.max(at < 0 ? 0 : at - 1, 0);
+      focusedRowId = cells[next].getAttribute("data-row-id");
       (cells[next] as unknown as HTMLElement).focus();
     }
   });
@@ -584,6 +587,7 @@ export function renderRepoDetail(
   let dragStartVisibleEnd = 0;
   svg.addEventListener("mousedown", (event: MouseEvent) => {
     if (event.button !== 0) return;
+    focusedRowId = null; // a click moves the user off the keyboard's row
     dragStartClientX = event.clientX;
     dragStartVisibleStart = visibleStartMs;
     dragStartVisibleEnd = visibleEndMs;
@@ -646,11 +650,11 @@ export function renderRepoDetail(
           })
         : "";
       const hasWorktree = branch.names.some((n) => worktreeBranches.has(n.name));
-      return [branch.names.map((n) => n.name).join(" / "), sentence, hasWorktree ? "has an active worktree" : ""].filter(Boolean).join(" · ");
+      return [branch.names.map((n) => n.name).join(" / "), sentence, branch.where, hasWorktree ? "has an active worktree" : ""].filter(Boolean).join(" · ");
     }
     const name = ledger.names.find((r) => r.id === rowId);
     if (name) {
-      return `${name.name} is a branch name on a ${name.onMain ? mainLabel : "branch"} commit from ${name.dateText}. No commits of its own: it was fast-forwarded in, never committed to, or left behind as the trunk moved on. Git does not record which.`;
+      return `${name.name} is a branch name on a ${name.onMain ? mainLabel : "branch"} commit from ${name.dateText}, ${name.where}. No commits of its own: it was fast-forwarded in, never committed to, or left behind as the trunk moved on. Git does not record which.`;
     }
     return "";
   }
@@ -922,6 +926,10 @@ export function renderRepoDetail(
       { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf }
     );
     pinColumns();
+    if (focusedRowId) {
+      const cell = Array.from(svg.querySelectorAll<SVGGElement>("g.cd-ledger-name")).find((c) => c.getAttribute("data-row-id") === focusedRowId);
+      (cell as unknown as { focus?: () => void } | undefined)?.focus?.();
+    }
 
     // The nav arrows show when the window holds no commit at all but the filter still has some elsewhere.
     const anyInWindow = layout.commits.some((c) => {
