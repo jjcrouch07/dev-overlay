@@ -1,6 +1,16 @@
 // test/format.test.ts
 import { describe, it, expect } from "vitest";
-import { formatCommitDate, formatRelativeTime, shortHash, truncate } from "../src/format";
+import { formatCommitDate, formatRelativeTime, formatShortDate, shortHash, truncate } from "../src/format";
+
+describe("formatShortDate", () => {
+  it("is the month and day", () => {
+    expect(formatShortDate("2026-08-29T12:00:00Z")).toBe("Aug 29");
+  });
+  it("is empty for nothing or nonsense", () => {
+    expect(formatShortDate("")).toBe("");
+    expect(formatShortDate("not a date")).toBe("");
+  });
+});
 
 describe("formatRelativeTime", () => {
   const now = new Date("2026-01-10T12:00:00Z").getTime();

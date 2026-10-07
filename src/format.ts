@@ -27,6 +27,14 @@ export function formatCommitDate(isoDate: string): string {
   return `${MONTH_NAMES[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
+/** "Aug 29": the month and day, for places where the year is clear from the rest of the page. */
+export function formatShortDate(isoDate: string): string {
+  if (!isoDate) return "";
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${MONTH_NAMES[d.getMonth()]} ${d.getDate()}`;
+}
+
 export function shortHash(hash: string): string {
   return hash.slice(0, 7);
 }
