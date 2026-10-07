@@ -33,6 +33,38 @@ function setup(over: { yScale?: number; isDimmed?: (h: string) => boolean; width
 }
 const fire = (el: Element, type: string) => el.dispatchEvent(new Event(type));
 
+describe("fit in the columns", () => {
+  const CHAR_PX = 6.6;
+  it("no branch name, nor its worktree folder, reaches into the Started column", () => {
+    const { svg } = setup();
+    for (const cell of Array.from(svg.querySelectorAll("g.cd-ledger-name"))) {
+      const t = Array.from(cell.querySelectorAll("text.cd-ledger-name-text"));
+      for (const label of t) {
+        const right = Number(label.getAttribute("x")) + label.textContent!.length * CHAR_PX;
+        const hasFolder = cell.querySelector("path.cd-ledger-worktree") !== null;
+        expect(right + (hasFolder ? 18 : 0), label.textContent!).toBeLessThanOrEqual(220 - 8 + 0.5);
+      }
+    }
+  });
+
+  it("the separator sentence is short enough to stay inside the Branch column", () => {
+    const { svg } = setup();
+    expect(svg.querySelector("text.cd-ledger-sep")!.textContent!.length * 5.6).toBeLessThanOrEqual(200);
+  });
+
+  it("Ended text leaves room for its chip inside the column", () => {
+    const { svg } = setup();
+    for (const row of Array.from(svg.querySelectorAll("g.cd-ledger-rightrow"))) {
+      const chip = row.querySelector("rect.cd-ledger-chip");
+      const muted = row.querySelector("text.cd-ledger-muted");
+      if (!chip || !muted || muted.textContent === "—") continue;
+      const rightX = 1400 - 380;
+      const right = Number(muted.getAttribute("x")) + muted.textContent!.length * 5.6;
+      if (Number(muted.getAttribute("x")) < rightX + 230) expect(right, row.textContent!).toBeLessThanOrEqual(rightX + 230 - 6);
+    }
+  });
+});
+
 describe("review fixes", () => {
   it("a very narrow pane drops the Ended column too, so the timeline keeps room", () => {
     expect(columnLayout(600)).toMatchObject({ showEnded: false, showWhere: false, showStarted: false, left: 220, right: 0 });
@@ -111,7 +143,7 @@ describe("drawLedger structure", () => {
   it("shows each row's words: names, where it started, where it ended, which side has it", () => {
     const { svg } = setup();
     const row = svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:2"]')!;
-    expect(row.textContent).toContain("feature/standings-inclusion");
+    expect(row.textContent).toContain("feature/standings-"); // cut to fit the column at depth 1; the tooltip has the full name
     expect(row.textContent).toContain("main · Aug");
     const right = svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!;
     expect(right.textContent).toContain("in main");

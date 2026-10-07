@@ -60,6 +60,14 @@ describe("the ledger on the page", () => {
     expect((c.querySelector(".cd-tooltip") as HTMLElement).textContent).toContain("only on your machine");
   });
 
+  it("draws as wide as the canvas inside the page's padding, not the padded container, so the right columns are not clipped", () => {
+    const c = render({ graph: talon() });
+    Object.defineProperty(c.querySelector(".cd-graph")!, "clientWidth", { value: 900, configurable: true });
+    Object.defineProperty(c.querySelector(".cd-graph-canvas")!, "clientWidth", { value: 840, configurable: true });
+    (c.querySelector(".cd-zoom-reset") as HTMLElement).click();
+    expect(Number(c.querySelector("svg.cd-graph-svg")!.getAttribute("width"))).toBe(840);
+  });
+
   it("a repo with only main draws one row and no separator text", () => {
     const g = modelFor(
       [{ hash: "a1", parents: [], refs: [], message: "a1", authorDate: "2026-02-01T00:00:00Z" }, { hash: "a2", parents: ["a1"], refs: [], message: "a2", authorDate: "2026-02-02T00:00:00Z" }],

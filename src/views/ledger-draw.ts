@@ -9,6 +9,7 @@ export const STARTED_COL_PX = 150;
 export const ENDED_COL_PX = 230;
 export const WHERE_COL_PX = 150;
 const NAME_MAX = 30;
+const NAME_CHAR_PX = 6.6; // width of one character of the 11px monospace branch name
 const STARTED_MAX = 24;
 const ENDED_MAX = 26;
 const WHERE_MAX = 24;
@@ -197,9 +198,13 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     lines.forEach((entry, i) => {
       const ly = y + 4 + (i - (lines.length - 1) / 2) * 14;
       dot(cell, 12 + indent, ly, entry.colorSlot);
-      text(cell, 24 + indent, ly, truncate(entry.name, NAME_MAX), `cd-ledger-name-text cd-lane-${entry.colorSlot}`);
-      if (env.worktreeBranches.has(entry.name)) {
-        const fx = 24 + indent + Math.min(entry.name.length, NAME_MAX) * 6.6 + 6;
+      const hasWorktree = env.worktreeBranches.has(entry.name);
+      // As many characters as fit before the Started column, leaving room for the worktree folder.
+      const room = BRANCH_COL_PX - 8 - (24 + indent) - (hasWorktree ? 18 : 0);
+      const shown = truncate(entry.name, Math.min(NAME_MAX, Math.max(8, Math.floor(room / NAME_CHAR_PX))));
+      text(cell, 24 + indent, ly, shown, `cd-ledger-name-text cd-lane-${entry.colorSlot}`);
+      if (hasWorktree) {
+        const fx = 24 + indent + shown.length * NAME_CHAR_PX + 6;
         el(cell, "path", { d: `M${fx} ${ly - 9} h4 l1.5 1.5 h5.5 v6.5 h-11 z` }, "cd-ledger-worktree");
       }
     });
@@ -227,7 +232,7 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     cell.addEventListener("mouseleave", () => env.hideTooltip());
   }
   if (scene.separatorY !== null) {
-    text(left, 12, scene.separatorY * yScale + 4, "Names with no commits of their own. Point at one to light everything up to its commit.", "cd-ledger-sep");
+    text(left, 12, scene.separatorY * yScale + 4, "Names with no commits of their own", "cd-ledger-sep");
   }
 
   // ---- highlight

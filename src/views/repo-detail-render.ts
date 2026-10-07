@@ -408,7 +408,9 @@ export function renderRepoDetail(
   let visibleEndMs = filterEndMs;
 
   function currentContainerWidth(): number {
-    return graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
+    // The canvas, not the container: the container's padding is not drawable room, and an svg as wide as the
+    // container is clipped on the right, which cut off the Ended and Where columns.
+    return graphCanvas.clientWidth || graphContainer.clientWidth || DEFAULT_GRAPH_WIDTH_PX;
   }
 
   // Reads graphCanvas (the dedicated scrollable area below the legend/zoom-bar/filter rows), not
