@@ -621,8 +621,10 @@
 .cd-graph-svg g.cd-tick line.cd-ledger-tick { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
 .cd-graph-svg circle.cd-ledger-name-ring, .cd-graph-svg circle.cd-ledger-merge-ring { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; pointer-events: none; }
 .cd-graph-svg rect.cd-ledger-name-pill { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.4; pointer-events: none; }
-.cd-graph-svg rect.cd-ledger-band { fill: var(--interactive-accent); fill-opacity: 0.13; }
+.cd-graph-svg rect.cd-ledger-litcol { fill: var(--interactive-accent); fill-opacity: 0.16; }
 .cd-graph-svg circle.cd-ledger-ring { fill: none; stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2.2; }
 /* While a row is pointed at, main's own ticks that are not on the branch step back; the ones that are (cd-lit) stay exactly as they were.
    What the branch added is drawn into the highlight layer, not directly in the svg, so this does not dim it. */
-.cd-graph-svg.cd-ledger-dim > g.cd-tick[data-lane="0"]:not(.cd-lit) { opacity: 0.3; }
+.cd-graph-svg.cd-ledger-dim > g.cd-tick[data-lane="0"]:not(.cd-lit):not(.cd-part) { opacity: 0.3; }
+/* A bar for several commits of which only some are on the branch: between lit and dimmed. */
+.cd-graph-svg.cd-ledger-dim > g.cd-tick[data-lane="0"].cd-part { opacity: 0.65; }

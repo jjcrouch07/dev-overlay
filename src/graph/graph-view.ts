@@ -73,26 +73,6 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   const { commits, localTips, remoteTips, trunkName, localReach, remoteReach } = input;
   const canUseRemote = hasRemoteTrunk(remoteTips, trunkName);
 
-  let graph: CommitGraph = canUseRemote
-    ? buildCommitGraph(commits, unionTips(localTips, remoteTips), trunkName)
-    : buildCommitGraph(commits, localTips, trunkName);
-  if (canUseRemote && localReach && remoteReach) {
-    graph = {
-      ...graph,
-      commits: graph.commits.map((commit) => {
-        const side: CommitSide = !remoteReach.has(commit.hash)
-          ? "local"
-          : !localReach.has(commit.hash)
-            ? "github"
-            : "shared";
-        return { ...commit, side };
-      }),
-    };
-  }
-  const tags = compareTags(localTips, remoteTips);
-
-  // Colors come from the whole repo's branch names, not from the lanes this graph happens to draw.
-  const slots = branchColorSlots(localTips, remoteTips, trunkName);
   // Is a merge commit in your main's history, in GitHub's main's, or both? Worked out from the
   // two main branches themselves.
   const byHash = new Map(commits.map((c) => [c.hash, c]));
@@ -109,6 +89,32 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   };
   const yourMain = ancestorsOf([localTips.find((t) => t.name === trunkName)?.tipHash]);
   const githubMain = ancestorsOf([remoteTips.find((t) => t.name === trunkName)?.tipHash]);
+  let graph: CommitGraph = canUseRemote
+    ? buildCommitGraph(commits, unionTips(localTips, remoteTips), trunkName)
+    : buildCommitGraph(commits, localTips, trunkName);
+  if (canUseRemote && localReach && remoteReach) {
+    graph = {
+      ...graph,
+      commits: graph.commits.map((commit) => {
+        // A commit on main's own line is judged by the two mains, not by every branch: a commit that sits on some
+        // other local branch is still not on your machine's main.
+        if (commit.lane === 0 && (yourMain.has(commit.hash) || githubMain.has(commit.hash))) {
+          const mainSide: CommitSide = !githubMain.has(commit.hash) ? "local" : !yourMain.has(commit.hash) ? "github" : "shared";
+          return { ...commit, side: mainSide };
+        }
+        const side: CommitSide = !remoteReach.has(commit.hash)
+          ? "local"
+          : !localReach.has(commit.hash)
+            ? "github"
+            : "shared";
+        return { ...commit, side };
+      }),
+    };
+  }
+  const tags = compareTags(localTips, remoteTips);
+
+  // Colors come from the whole repo's branch names, not from the lanes this graph happens to draw.
+  const slots = branchColorSlots(localTips, remoteTips, trunkName);
   // Is a commit anywhere in this machine's branches, or in GitHub's? Only worked out when a route
   // has a merge on it to describe.
   const needsReach = graph.lanes.some((lane) => (lane.route?.steps.length ?? 0) > 0);
