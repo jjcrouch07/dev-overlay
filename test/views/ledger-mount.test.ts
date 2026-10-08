@@ -43,7 +43,7 @@ describe("the ledger on the page", () => {
     const c = render({ graph: talon() });
     fire(c.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
     expect(c.querySelector("svg.cd-graph-svg")!.classList.contains("cd-ledger-dim")).toBe(true);
-    expect(c.querySelectorAll("g.cd-ledger-highlight g.cd-tick").length).toBe(1); // what standings added, as one of main's own ticks
+    expect(c.querySelectorAll("g.cd-ledger-highlight g.cd-tick").length).toBe(0); // nothing is added to main's row
     expect(c.querySelectorAll('g.cd-tick.cd-lit[data-lane="0"]').length).toBeGreaterThan(0); // main's ticks on the branch
     fire(c.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseleave");
     expect(c.querySelector("svg.cd-graph-svg")!.classList.contains("cd-ledger-dim")).toBe(false);

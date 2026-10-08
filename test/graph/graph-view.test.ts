@@ -58,6 +58,17 @@ describe("buildGraphForView", () => {
     expect(sideOf(graph, "r1")).toBe("github");
   });
 
+  it("a commit on main's own line is on your machine only when your main has it, not when some other local branch does", () => {
+    // a local branch sits on GitHub's g1, which your main does not have
+    const withOther: BranchTip[] = [...localTips, { name: "review-g1", tipHash: "g1" }];
+    const graph = buildGraphForView({ ...base, localTips: withOther, localReach: new Set([...localReach, "g1"]) });
+    expect(sideOf(graph, "g1")).toBe("github");
+    expect(sideOf(graph, "l1")).toBe("local");
+    expect(sideOf(graph, "c2")).toBe("shared");
+    // other branches keep the any-branch meaning
+    expect(sideOf(graph, "f1")).toBe("local");
+  });
+
   it("draws only your branches, with no side tags, when origin has no copy of the trunk", () => {
     const graph = buildGraphForView({ ...base, remoteTips: [] });
     expect(laneHashes(graph, 0)).toEqual(["c1", "c2", "l1", "l2"]);

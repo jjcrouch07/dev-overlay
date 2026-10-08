@@ -10,14 +10,14 @@ import { commit, modelFor, talonShaped } from "../graph/track-fixtures";
 const DAY = 86_400_000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-function setup(over: { yScale?: number; isDimmed?: (h: string) => boolean; width?: number } = {}) {
+function setup(over: { yScale?: number; isDimmed?: (h: string) => boolean; width?: number; pxPerDay?: number } = {}) {
   const f = talonShaped();
   const { graph, model } = modelFor(f.commits, f.localTips, f.remoteTips);
   const ledger = buildLedger(graph, model);
   const reach = makeReach(graph);
   const start = Math.min(...graph.commits.map((c) => Date.parse(c.authorDate)));
-  const xOfMs = (ms: number) => 400 + ((ms - start) / DAY) * 5;
-  const scene = buildLedgerScene({ graph, model, ledger, xOfMs, pxPerDay: 5, top: 20, left: 400, right: 1000 });
+  const xOfMs = (ms: number) => 400 + ((ms - start) / DAY) * (over.pxPerDay ?? 5);
+  const scene = buildLedgerScene({ graph, model, ledger, xOfMs, pxPerDay: over.pxPerDay ?? 5, top: 20, left: 400, right: 1000 });
   const env: LedgerDrawEnv = {
     showTooltip: vi.fn(),
     hideTooltip: vi.fn(),
@@ -37,8 +37,12 @@ function setup(over: { yScale?: number; isDimmed?: (h: string) => boolean; width
 const fire = (el: Element, type: string) => el.dispatchEvent(new Event(type));
 // main's ticks that carry the lit class, and the ones that should, by the commits they stand for
 const litHashes = (svg: Element) => [...svg.querySelectorAll('g.cd-tick.cd-lit[data-lane="0"]')].map((t) => t.getAttribute("data-hash")!).sort();
+const partHashes = (svg: Element) => [...svg.querySelectorAll('g.cd-tick.cd-part[data-lane="0"]')].map((t) => t.getAttribute("data-hash")!).sort();
+// a tick is lit when every commit it stands for is on the branch, partly lit when only some are
 const expectedLit = (scene: ReturnType<typeof setup>["scene"], hashes: string[]) =>
-  scene.trunk.ticks.filter((t) => t.hashes.some((h) => hashes.includes(h))).map((t) => t.hash).sort();
+  scene.trunk.ticks.filter((t) => t.hashes.every((h) => hashes.includes(h))).map((t) => t.hash).sort();
+const expectedPart = (scene: ReturnType<typeof setup>["scene"], hashes: string[]) =>
+  scene.trunk.ticks.filter((t) => t.hashes.some((h) => hashes.includes(h)) && !t.hashes.every((h) => hashes.includes(h))).map((t) => t.hash).sort();
 
 describe("fit in the columns", () => {
   const CHAR_PX = 6.6;
@@ -185,30 +189,42 @@ describe("drawLedger structure", () => {
 });
 
 describe("drawLedger hover", () => {
-  it("pointing at a branch row lights its history neutrally and colours only what it added", () => {
-    const { svg, scene, ledger } = setup();
-    const slot = ledger.branches.find((r) => r.id === "lane:2")!.colorSlot;
-    const row = svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!; // standings: added s1; neutral m1 m2 m3
+  it("pointing at a branch row lights only main's own ticks that are on the branch, and adds nothing to main", () => {
+    const { svg, scene } = setup();
+    const row = svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!; // standings: neutral m1 m2 m3
     fire(row, "mouseenter");
     const layer = svg.querySelector("g.cd-ledger-highlight")!;
     expect(svg.classList.contains("cd-ledger-dim")).toBe(true);
-    // what it added is drawn on main as main's own kind of tick, in the branch's colour; nothing else is drawn over main's ticks
-    const added = layer.querySelectorAll("g.cd-tick");
-    expect(added).toHaveLength(1);
-    expect(added[0].getAttribute("data-hashes")).toBe("s1");
-    expect(slot).not.toBe(0);
-    expect(added[0].classList.contains(`cd-lane-${slot}`)).toBe(true);
-    expect(added[0].classList.contains("cd-lane-0")).toBe(false);
-    expect(layer.querySelector("line.cd-ledger-lit, line.cd-ledger-added")).toBeNull();
-    // main's own ticks that are on the branch stay as they are; the rest are dimmed by the stylesheet (they lack cd-lit)
+    // no artificial ticks on main: the branch's own commit is not drawn there
+    expect(layer.querySelectorAll("g.cd-tick")).toHaveLength(0);
+    expect(svg.querySelectorAll('g.cd-tick[data-lane="0"]')).toHaveLength(scene.trunk.ticks.length);
+    // main's real ticks that are wholly on the branch stay as they are; the rest are dimmed by the stylesheet
     expect(litHashes(svg)).toEqual(expectedLit(scene, ["m1", "m2", "m3"]));
-    expect(layer.querySelectorAll("rect.cd-ledger-band")).toHaveLength(1);
+    expect(partHashes(svg)).toEqual(expectedPart(scene, ["m1", "m2", "m3"]));
+    // a soft column behind each lit tick, not a band over everything between
+    expect(layer.querySelectorAll("rect.cd-ledger-litcol").length).toBe(litHashes(svg).length + partHashes(svg).length);
+    expect(layer.querySelector("rect.cd-ledger-band")).toBeNull();
     expect(layer.querySelector("circle.cd-ledger-ring")).toBeNull();
     const groups = svg.querySelectorAll(
       'g.cd-ledger-row[data-row-id="lane:2"], g.cd-ledger-leftrow[data-row-id="lane:2"], g.cd-ledger-rightrow[data-row-id="lane:2"]'
     );
     expect(groups).toHaveLength(3);
     for (const g of groups) expect(g.classList.contains("cd-ledger-row-on")).toBe(true);
+  });
+
+  it("a bar that stands for commits only some of which are on the branch is marked partly lit, not fully", () => {
+    const { svg, scene, env } = setup({ pxPerDay: 0.2 }); // zoomed far out: commits close in time are one bar
+    const bar =scene.trunk.ticks.find((t) => t.hashes.length > 1)!;
+    expect(bar).toBeDefined();
+    env.highlightOf = () => ({ neutral: new Set([bar.hashes[0]]), added: new Set(), bandEndHash: null, ring: null });
+    fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
+    const g = svg.querySelector(`g.cd-tick[data-lane="0"][data-hash="${bar.hash}"]`)!;
+    expect(g.classList.contains("cd-part")).toBe(true);
+    expect(g.classList.contains("cd-lit")).toBe(false);
+    env.highlightOf = () => ({ neutral: new Set(bar.hashes), added: new Set(), bandEndHash: null, ring: null });
+    fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseleave");
+    fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
+    expect(svg.querySelector(`g.cd-tick[data-lane="0"][data-hash="${bar.hash}"]`)!.classList.contains("cd-lit")).toBe(true);
   });
 
   it("leaving the row clears everything", () => {
@@ -219,16 +235,16 @@ describe("drawLedger hover", () => {
     expect(svg.classList.contains("cd-ledger-dim")).toBe(false);
     expect(svg.querySelector("g.cd-ledger-highlight")!.childNodes).toHaveLength(0);
     expect(svg.querySelector(".cd-ledger-row-on")).toBeNull();
-    expect(svg.querySelector("g.cd-tick.cd-lit")).toBeNull();
+    expect(svg.querySelector("g.cd-tick.cd-lit, g.cd-tick.cd-part")).toBeNull();
   });
 
   it("the left and right cells of a row light it too, and keyboard focus on the name cell does the same", () => {
     const { svg } = setup();
     fire(svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!, "mouseenter");
-    expect(svg.querySelectorAll("g.cd-ledger-highlight g.cd-tick")).toHaveLength(1);
+    expect(svg.querySelectorAll("g.cd-ledger-highlight rect.cd-ledger-litcol").length).toBeGreaterThan(0);
     fire(svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!, "mouseleave");
     fire(svg.querySelector('g.cd-ledger-name[data-row-id="lane:2"]')!, "focus");
-    expect(svg.querySelectorAll("g.cd-ledger-highlight g.cd-tick")).toHaveLength(1);
+    expect(svg.querySelectorAll("g.cd-ledger-highlight rect.cd-ledger-litcol").length).toBeGreaterThan(0);
     fire(svg.querySelector('g.cd-ledger-name[data-row-id="lane:2"]')!, "blur");
     expect(svg.classList.contains("cd-ledger-dim")).toBe(false);
   });
@@ -243,24 +259,11 @@ describe("drawLedger hover", () => {
     expect(layer.querySelectorAll("circle.cd-ledger-ring")).toHaveLength(1);
   });
 
-  it("what a branch added is drawn like main's own ticks: the same halves, your-machine-only commits only below the line", () => {
-    const { svg, graph } = setup();
-    graph.commits.find((c) => c.hash === "s1")!.side = "local"; // the standings commit is only on your machine
-    fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
-    const tick = svg.querySelector("g.cd-ledger-highlight g.cd-tick")!;
-    expect(tick.querySelector("line.cd-tick-down")).not.toBeNull();
-    expect(tick.querySelector("line.cd-tick-up")).toBeNull();
-    expect(tick.querySelector("rect.cd-tick-hit")).not.toBeNull(); // the very same markup main's ticks have
-  });
-
-  it("the highlight band and the row's hover area run edge to edge, from the left column to the right column", () => {
+  it("the row's hover area runs edge to edge, from the left column to the right column", () => {
     const { svg } = setup();
-    const row = svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!;
-    const hit = row.querySelector("rect.cd-ledger-hit")!;
+    const hit = svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"] rect.cd-ledger-hit')!;
     expect(Number(hit.getAttribute("x"))).toBe(370);
     expect(Number(hit.getAttribute("x")) + Number(hit.getAttribute("width"))).toBe(1400 - 380);
-    fire(row, "mouseenter");
-    expect(Number(svg.querySelector("rect.cd-ledger-band")!.getAttribute("x"))).toBe(370);
   });
 
   it("the main row lights nothing", () => {

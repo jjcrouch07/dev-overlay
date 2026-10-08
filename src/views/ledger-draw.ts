@@ -2,7 +2,6 @@ import type { Highlight } from "../graph/ledger-highlight";
 import type { Ledger, LedgerBranchRow, LedgerNameRow } from "../graph/ledger-model";
 import type { LedgerScene } from "../graph/ledger-scene";
 import { truncate } from "../format";
-import { drawTicks, type TrackDrawEnv } from "./track-graph-draw";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const BRANCH_COL_PX = 220;
@@ -145,20 +144,13 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   const layer = el(svg, "g", { "pointer-events": "none" }, "cd-ledger-highlight");
   const colorSlotOf = (rowId: string): number => branchById.get(rowId)?.colorSlot ?? nameById.get(rowId)?.colorSlot ?? 0;
   // The time axis runs from the left column's edge to the right column's: bands and hover areas fill all of it.
-  const edgeLeft = columns.left;
-  const edgeRight = width - columns.right;
   // Main's own ticks, drawn by the page before the ledger: the highlight restyles these rather than drawing over them.
-  const mainTicks = Array.from(svg.querySelectorAll<SVGGElement>('g.cd-tick[data-lane="0"]')).map((g) => ({ g, hashes: (g.getAttribute("data-hashes") ?? g.getAttribute("data-hash") ?? "").split(" ") }));
-  const tickEnv: TrackDrawEnv = {
-    showTooltip: env.showTooltip,
-    hideTooltip: env.hideTooltip,
-    tickText: env.tickText,
-    rowText: () => "",
-    connectorText: () => undefined,
-    isDimmed: env.isDimmed,
-    isWorktreeTip: () => false,
-    status: () => undefined,
-  };
+  const trunkX = new Map(scene.trunk.ticks.map((t) => [t.hash, t.x]));
+  const mainTicks = Array.from(svg.querySelectorAll<SVGGElement>('g.cd-tick[data-lane="0"]')).map((g) => ({
+    g,
+    hashes: (g.getAttribute("data-hashes") ?? g.getAttribute("data-hash") ?? "").split(" "),
+    x: trunkX.get(g.getAttribute("data-hash") ?? ""),
+  }));
 
   // ---- pinned columns
   const left = el(svg, "g", {}, "cd-ledger-left");
@@ -255,30 +247,22 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     for (const [id, groups] of rowGroups) for (const g of groups) g.classList.toggle("cd-ledger-row-on", id === rowId);
     while (layer.firstChild) layer.removeChild(layer.firstChild);
     if (rowId === null) {
-      for (const { g } of mainTicks) g.classList.remove("cd-lit");
+      for (const { g } of mainTicks) g.classList.remove("cd-lit", "cd-part");
       return;
     }
     const h = env.highlightOf(rowId);
     const slot = colorSlotOf(rowId);
     const y = mainRow.y;
-    if (h.bandEndHash) {
-      const endX = scene.xOfHash(h.bandEndHash);
-      if (endX !== undefined) {
-        const to = Math.min(endX, edgeRight);
-        el(layer, "rect", { x: edgeLeft, y: mainRow.top + 2, width: Math.max(to - edgeLeft, 0), height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-band");
-      }
-    }
-    // Main's own ticks that are on the branch stay as they are (the rest step back, by the stylesheet): same ticks, no overlay.
-    for (const { g, hashes } of mainTicks) g.classList.toggle("cd-lit", hashes.some((hash) => h.neutral.has(hash) || h.added.has(hash)));
-    // What the branch added is not on main's row (each commit is drawn once, on its own branch), so it is drawn there
-    // by the same code as main's ticks, in the branch's colour: the GitHub half up, your machine's half down.
-    if (h.added.size > 0) {
-      const before = layer.childNodes.length;
-      drawTicks(layer, scene.ghost([...h.added]), tickEnv);
-      for (const g of Array.from(layer.childNodes).slice(before) as Element[]) {
-        g.classList.remove("cd-lane-0");
-        g.classList.add(`cd-lane-${slot}`);
-      }
+    // Main's own real ticks are restyled, never added to or drawn over: a tick is lit when every commit it stands for
+    // is on the branch, partly lit (a bar with some of its commits on it) otherwise. The rest step back, by the stylesheet.
+    const onBranch = (hash: string): boolean => h.neutral.has(hash) || h.added.has(hash);
+    for (const { g, hashes, x } of mainTicks) {
+      const on = hashes.filter(onBranch).length;
+      const all = on === hashes.length;
+      g.classList.toggle("cd-lit", all);
+      g.classList.toggle("cd-part", on > 0 && !all);
+      // a soft column behind it, so the lit ticks read as a set without tinting the commits between them
+      if (on > 0 && x !== undefined) el(layer, "rect", { x: x - 6, y: mainRow.top + 2, width: 12, height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-litcol");
     }
     if (h.ring) {
       const x = scene.xOfHash(h.ring);

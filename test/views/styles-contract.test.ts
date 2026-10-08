@@ -20,7 +20,7 @@ describe("styles.css", () => {
     for (const live of [
       "cd-strand", "cd-strand-machine", "cd-connector", "cd-connector-hit", "cd-tick", "cd-tick-attach", "cd-tick-hit",
       "cd-tick-flash", "cd-tick-focus", "cd-newest-line", "cd-newest-label", "cd-hairline", "cd-track-hit",
-      "cd-ledger-bar", "cd-lit","cd-ledger-band", "cd-ledger-ring", "cd-ledger-name-text", "cd-lane-7",
+      "cd-ledger-bar", "cd-lit", "cd-part", "cd-ledger-litcol", "cd-ledger-ring", "cd-ledger-name-text", "cd-lane-7",
     ]) {
       expect(css, live).toContain(live);
     }
