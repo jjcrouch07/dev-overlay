@@ -258,6 +258,18 @@ describe("drawLedger hover", () => {
   });
 });
 
+describe("rings where a branch merged into main", () => {
+  it("say what they are when pointed at", () => {
+    const { svg, env } = setup();
+    const ring = svg.querySelector('circle.cd-ledger-merge-ring[data-row-id="lane:1"]')!; // newest, merged straight into main
+    expect(ring).not.toBeNull();
+    fire(ring, "mouseenter");
+    expect(env.showTooltip).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("newest-as-of-8/26 merged into main"));
+    fire(ring, "mouseleave");
+    expect(env.hideTooltip).toHaveBeenCalled();
+  });
+});
+
 describe("drawLedger route (option D)", () => {
   // main m1..m4, m5 merges newest. newest forks m1, n2 merges standings (forked m3): m2 and m3 reached newest through standings.
   function routeSetup() {

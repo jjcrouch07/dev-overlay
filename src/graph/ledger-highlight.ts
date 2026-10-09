@@ -30,7 +30,14 @@ interface Container {
   hash: string;
 }
 
-const containerCache = new WeakMap<Ledger, (row: LedgerBranchRow) => Container | undefined>();
+interface Containers {
+  /** The nearest branch (or main) a branch went into: what it fed. */
+  nearest: (row: LedgerBranchRow) => Container | undefined;
+  /** Where it went on: the nearest one that itself leads to main. */
+  onward: (row: LedgerBranchRow) => Container | undefined;
+}
+
+const containerCache = new WeakMap<Ledger, Containers>();
 
 /**
  * Which branch each branch went into, from git's parent links and not from the model's single merge target (which can say
@@ -39,24 +46,25 @@ const containerCache = new WeakMap<Ledger, (row: LedgerBranchRow) => Container |
  * in. A branch forked off another's tip did not join it. When several qualify the nearest (smallest history) wins, so a
  * branch that went into newest and, through it, into exp reads as going into newest. Main counts as a container too.
  */
-function containersFor(graph: CommitGraph, model: TrackModel, ledger: Ledger, reach: ReachFn): (row: LedgerBranchRow) => Container | undefined {
+function containersFor(graph: CommitGraph, model: TrackModel, ledger: Ledger, reach: ReachFn): Containers {
   const cached = containerCache.get(ledger);
   if (cached) return cached;
   const mainTips = (model.tracks.find((t) => t.laneIndex === 0)?.strands ?? []).map((s) => s.tipHash);
   const candidates = [...ledger.branches.map((r) => ({ id: r.id, tips: r.tips })), { id: "main", tips: mainTips }];
   const sizes = new Map(candidates.map((c) => [c.id, reach(c.tips)] as const));
   const merges = graph.commits.filter((c) => (c.parents?.length ?? 0) >= 2);
-  const results = new Map<string, Container | undefined>();
-  const fn = (row: LedgerBranchRow): Container | undefined => {
-    if (results.has(row.id)) return results.get(row.id);
+  // every branch (and main) B went into, nearest first, each with the merge commit that brought B in
+  const qualifying = new Map<string, Array<Container & { size: number }>>();
+  const qualifiersOf = (row: LedgerBranchRow): Array<Container & { size: number }> => {
+    const known = qualifying.get(row.id);
+    if (known) return known;
     const own = reach(row.tips);
     const has = (set: Set<string>): boolean => row.tips.length > 0 && row.tips.every((t) => set.has(t));
-    let best: Container | undefined;
-    let bestSize = Infinity;
+    const found: Array<Container & { size: number }> = [];
     for (const cand of candidates) {
       if (cand.id === row.id) continue;
       const rc = sizes.get(cand.id)!;
-      if (rc.size >= bestSize || !has(rc)) continue;
+      if (!has(rc)) continue;
       let hash: string | undefined;
       let when = Infinity;
       for (const m of merges) {
@@ -68,16 +76,43 @@ function containersFor(graph: CommitGraph, model: TrackModel, ledger: Ledger, re
           hash = m.hash;
         }
       }
-      if (hash) {
-        best = { rowId: cand.id, hash };
-        bestSize = rc.size;
-      }
+      if (hash) found.push({ rowId: cand.id, hash, size: rc.size });
     }
-    results.set(row.id, best);
-    return best;
+    found.sort((a, b) => a.size - b.size);
+    qualifying.set(row.id, found);
+    return found;
   };
-  containerCache.set(ledger, fn);
-  return fn;
+  const rowById = new Map(ledger.branches.map((r) => [r.id, r]));
+  const reachesMainMemo = new Map<string, boolean>();
+  const reachesMain = (row: LedgerBranchRow, visiting: Set<string>): boolean => {
+    const known = reachesMainMemo.get(row.id);
+    if (known !== undefined) return known;
+    if (visiting.has(row.id)) return false;
+    visiting.add(row.id);
+    const yes = qualifiersOf(row).some((c) => {
+      if (c.rowId === "main") return true;
+      const next = rowById.get(c.rowId);
+      return next !== undefined && reachesMain(next, visiting);
+    });
+    visiting.delete(row.id);
+    reachesMainMemo.set(row.id, yes);
+    return yes;
+  };
+  // The nearest branch it went into that itself leads to main; a branch that went into main and also into a branch that
+  // never reached main goes on to main. When none leads to main, the nearest.
+  const nearest = (row: LedgerBranchRow): Container | undefined => {
+    const first = qualifiersOf(row)[0];
+    return first ? { rowId: first.rowId, hash: first.hash } : undefined;
+  };
+  const onward = (row: LedgerBranchRow): Container | undefined => {
+    const list = qualifiersOf(row);
+    const onward = list.find((c) => c.rowId === "main" || (rowById.get(c.rowId) !== undefined && reachesMain(rowById.get(c.rowId)!, new Set([row.id]))));
+    const pick = onward ?? list[0];
+    return pick ? { rowId: pick.rowId, hash: pick.hash } : undefined;
+  };
+  const made = { nearest, onward };
+  containerCache.set(ledger, made);
+  return made;
 }
 
 const nothing = (): Highlight => ({ neutral: new Set(), added: new Set(), bandEndHash: null, ring: null, route: { feeders: [], exit: [] }, carried: [] });
@@ -114,10 +149,10 @@ export function highlightFor(graph: CommitGraph, model: TrackModel, ledger: Ledg
   const route: Highlight["route"] = { feeders: [], exit: [] };
   const carried: Carried[] = [];
   if (branch) {
-    const containerOf = containersFor(graph, model, ledger, reach);
+    const containers = containersFor(graph, model, ledger, reach);
     const walk = (id: string, seen: Set<string>): void => {
       for (const r of ledger.branches) {
-        const c = containerOf(r);
+        const c = containers.nearest(r);
         if (!c || c.rowId !== id || seen.has(r.id)) continue;
         seen.add(r.id);
         route.feeders.push({ rowId: r.id, intoRowId: id, hash: c.hash });
@@ -127,7 +162,7 @@ export function highlightFor(graph: CommitGraph, model: TrackModel, ledger: Ledg
     walk(branch.id, new Set([branch.id]));
     const gone = new Set<string>([branch.id]);
     for (let cur: typeof branch | undefined = branch; cur; ) {
-      const c = containerOf(cur);
+      const c = containers.onward(cur);
       if (!c) break;
       route.exit.push({ rowId: cur.id, intoRowId: c.rowId, hash: c.hash });
       if (c.rowId === "main" || gone.has(c.rowId)) break;

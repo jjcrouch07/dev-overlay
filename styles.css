@@ -613,7 +613,8 @@
 .cd-graph-svg line.cd-ledger-link { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.4; pointer-events: none; }
 .cd-graph-svg line.cd-ledger-link-merge { stroke-dasharray: 3 3; }
 .cd-graph-svg g.cd-tick line.cd-ledger-tick { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; }
-.cd-graph-svg circle.cd-ledger-name-ring, .cd-graph-svg circle.cd-ledger-merge-ring { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; pointer-events: none; }
+.cd-graph-svg circle.cd-ledger-name-ring { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; pointer-events: none; }
+.cd-graph-svg circle.cd-ledger-merge-ring { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; cursor: default; }
 .cd-graph-svg rect.cd-ledger-name-pill { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.4; pointer-events: none; }
 .cd-graph-svg rect.cd-ledger-litcol { fill: var(--interactive-accent); fill-opacity: 0.16; }
 .cd-graph-svg circle.cd-ledger-ring { fill: none; stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2.2; }
