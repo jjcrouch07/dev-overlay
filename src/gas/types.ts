@@ -15,7 +15,11 @@ export interface GasDeploymentResult {
   ver: string;
   label: string;
   matchHash: string | null;
+  /** With a match: live files that commit does not share (empty when exact). Without: files that differ from newest main. */
   differing: string[];
+  /** Live files identical in the closest commit, and the live file count. */
+  same?: number;
+  total?: number;
   error?: string;
   /** This version could not be rechecked just now; the result shown is from the last good check. */
   staleError?: string;

@@ -74,6 +74,23 @@ describe("gasBarContent", () => {
     expect(c.tone).toBe("warn");
     expect(text(c)).toContain("Last check failed: offline");
   });
+  it("an approximate match names the files that differ, and stays up to date", () => {
+    const l = live(dep("42", "4be91d0aaaa", { differing: ["server/Build.js"], same: 91, total: 92 }));
+    const c = gasBarContent(view(l), { marks: [mark({ ver: "42", label: "v42" })], zone: null, noMatch: [] }, "main");
+    expect(c.tone).toBe("ok");
+    expect(text(c)).toBe("Live: v42 matches 4be91d0 on main, except 1 file: server/Build.js. Up to date.");
+  });
+  it("an approximate match that is behind keeps the count", () => {
+    const l = live(dep("42", "4be91d0aaaa", { differing: ["a.js", "b.js"], same: 90, total: 92 }));
+    const c = gasBarContent(view(l), { marks: [mark({ ver: "42", label: "v42", notLive: 4 })], zone: null, noMatch: [] }, "main");
+    expect(text(c)).toBe("Live: v42 matches 4be91d0 on main, except 2 files: a.js, b.js. 4 commits on main not live yet.");
+  });
+  it("explains a version whose files are almost all in no commit as built at deploy time", () => {
+    const l = live(dep("113", null, { differing: ["pages/Index.html"], same: 0, total: 25 }));
+    const c = gasBarContent(view(l), { marks: [], zone: null, noMatch: [{ label: "v113", ver: "113", differing: ["pages/Index.html"] }] }, "main");
+    expect(c.tone).toBe("bad");
+    expect(text(c)).toBe("Live: v113 matches no commit. Only 0 of its 25 files are in any commit, so it was probably built at deploy time and not committed.");
+  });
   it("only warns about the newest numbered version being behind, not an older lagging one", () => {
     const l: GasLive = { projects: [{ name: "", totalVersions: 2, deployments: [dep("97", "4be91d0aaaa"), dep("90", "1d7a5c3bbbb")] }] };
     const markers: GasMarkers = {
