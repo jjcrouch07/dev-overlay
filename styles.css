@@ -628,3 +628,19 @@
 .cd-graph-svg.cd-ledger-dim > g.cd-tick[data-lane="0"]:not(.cd-lit):not(.cd-part) { opacity: 0.3; }
 /* A bar for several commits of which only some are on the branch: between lit and dimmed. */
 .cd-graph-svg.cd-ledger-dim > g.cd-tick[data-lane="0"].cd-part { opacity: 0.65; }
+/* How the commits reached the branch: a bracket under the main stretch a merged-in branch carried, dashed lines for what
+   fed the branch and where it went on, and a faint tint on the rows that fed in. */
+.cd-graph-svg path.cd-ledger-bracket { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; fill: none; stroke-linejoin: round; pointer-events: none; }
+.cd-graph-svg line.cd-ledger-carry { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.4; stroke-dasharray: 2 3; pointer-events: none; }
+.cd-graph-svg line.cd-ledger-route { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; stroke-dasharray: 4 3; stroke-linecap: round; pointer-events: none; }
+.cd-graph-svg path.cd-ledger-arrow { fill: var(--cd-lane-color, var(--text-normal)); pointer-events: none; }
+.cd-graph-svg rect.cd-ledger-pill { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.2; pointer-events: none; }
+.cd-graph-svg text.cd-ledger-pill-text { fill: var(--cd-lane-color, var(--text-normal)); font-size: 10px; font-family: var(--font-monospace); pointer-events: none; }
+.cd-graph-svg g.cd-ledger-row-feed > rect.cd-ledger-hit { fill: var(--background-modifier-hover); fill-opacity: 0.6; }
+.cd-route-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; padding: 4px 2px; flex-shrink: 0; font-size: 12px; }
+.cd-route-bar.cd-route-idle { color: var(--text-muted); }
+.cd-route-label { color: var(--text-muted); font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; font-weight: 600; }
+.cd-route-gap { margin-left: 12px; }
+.cd-route-text, .cd-route-when { color: var(--text-muted); }
+.cd-route-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--background-modifier-border); border-radius: 999px; font-family: var(--font-monospace); font-size: 11px; }
+.cd-route-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cd-lane-color, var(--text-normal)); display: inline-block; }
