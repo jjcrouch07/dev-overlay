@@ -69,7 +69,7 @@ describe("the tracks graph in the page", () => {
     const c = render({ graph: modelFor(commits, [{ name: "main", tipHash: "c2" }], []).graph });
     expect(c.querySelector(".cd-strand-github")).toBeNull();
     expect(c.querySelector(".cd-newest-line")).toBeNull();
-    expect(c.querySelector("g.cd-ledger-right")!.textContent).not.toMatch(/github/i);
+    expect(c.querySelector("g.cd-ledger-left")!.textContent).not.toMatch(/github/i);
   });
 
   it("keeps the first strand clear of the left columns", () => {

@@ -6,13 +6,9 @@ import { truncate } from "../format";
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const BRANCH_COL_PX = 220;
 export const STARTED_COL_PX = 150;
-export const ENDED_COL_PX = 230;
-export const WHERE_COL_PX = 150;
 const NAME_MAX = 30;
 const NAME_CHAR_PX = 6.6; // width of one character of the 11px monospace branch name
 const STARTED_MAX = 24;
-const ENDED_MAX = 26;
-const WHERE_MAX = 24;
 const INDENT_PX = 14;
 const TICK_HALF_PX = 8;
 
@@ -20,22 +16,12 @@ export interface ColumnLayout {
   left: number;
   right: number;
   showStarted: boolean;
-  showWhere: boolean;
-  showEnded: boolean;
 }
 
-/** Which columns fit: Where goes first on a narrow pane, then Started from, then Ended, so the time axis keeps its room. */
+/** The columns at the left only (names, and where each started), so the time axis runs to the edge. Started from goes first on a narrow pane. */
 export function columnLayout(containerWidth: number): ColumnLayout {
   const showStarted = containerWidth >= 900;
-  const showWhere = containerWidth >= 1100;
-  const showEnded = containerWidth >= 640;
-  return {
-    left: BRANCH_COL_PX + (showStarted ? STARTED_COL_PX : 0),
-    right: showEnded ? ENDED_COL_PX + (showWhere ? WHERE_COL_PX : 0) : 0,
-    showStarted,
-    showWhere,
-    showEnded,
-  };
+  return { left: BRANCH_COL_PX + (showStarted ? STARTED_COL_PX : 0), right: 0, showStarted };
 }
 
 /** Cuts a long text in its name, never in its trailing " · date". */
@@ -80,16 +66,10 @@ function text(parent: Element, x: number, y: number, content: string, className:
   t.textContent = content;
   return t;
 }
-function chip(parent: Element, x: number, y: number, label: string, good: boolean): number {
-  const w = label.length * 6 + 14;
-  el(parent, "rect", { x, y: y - 9, width: w, height: 18, rx: 9 }, `cd-ledger-chip ${good ? "cd-ledger-chip-in" : "cd-ledger-chip-out"}`);
-  text(parent, x + 7, y + 4, label, `cd-ledger-chip-text ${good ? "cd-ledger-chip-in" : "cd-ledger-chip-out"}`);
-  return w;
-}
 
 /**
  * Draws the ledger around main's row (which the caller has already drawn from `scene.trunk`): the branch and name rows'
- * time-axis items, then the highlight layer, then the two pinned column groups. Pointing at, or focusing, a branch or name
+ * time-axis items, then the highlight layer, then the pinned column group at the left. Pointing at, or focusing, a branch or name
  * row lights everything on that branch on main's row.
  */
 export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledger, opts: LedgerDrawOptions, env: LedgerDrawEnv): void {
@@ -156,19 +136,12 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
 
   // ---- pinned columns
   const left = el(svg, "g", {}, "cd-ledger-left");
-  const right = el(svg, "g", {}, "cd-ledger-right");
-  // A very narrow pane has no room for the Ended and Where columns: their rows are built into a group that is never attached.
-  const rightHost: Element = columns.showEnded ? right : document.createElementNS(SVG_NS, "g");
-  const rightX = width - columns.right;
   const bodyBottom = scene.bottom * yScale;
   el(left, "rect", { x: 0, y: scene.top * yScale, width: columns.left, height: Math.max(bodyBottom - scene.top * yScale, 0) }, "cd-ledger-bg");
-  el(rightHost, "rect", { x: rightX, y: scene.top * yScale, width: columns.right, height: Math.max(bodyBottom - scene.top * yScale, 0) }, "cd-ledger-bg");
   // The pinned groups are counter-scaled, so their y is stretched by hand; "Commits over time" sits in the magnified svg itself.
   const headY = scene.headerY * yScale;
   text(left, 12, headY + 4, "Branch", "cd-ledger-head");
   if (columns.showStarted) text(left, BRANCH_COL_PX, headY + 4, "Started from", "cd-ledger-head");
-  text(rightHost, rightX + 12, headY + 4, "Ended", "cd-ledger-head");
-  if (columns.showWhere) text(rightHost, rightX + ENDED_COL_PX, headY + 4, "Where", "cd-ledger-head");
   text(svg, timelineLeft, scene.headerY + 4, "Commits over time", "cd-ledger-head");
 
   const rowGroups = new Map<string, SVGGElement[]>();
@@ -184,9 +157,7 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   for (const geom of scene.rows) {
     const y = geom.y * yScale;
     const lg = el(left, "g", { "data-row-id": geom.id }, "cd-ledger-leftrow");
-    const rg = el(rightHost, "g", { "data-row-id": geom.id }, "cd-ledger-rightrow");
     hitFor(lg, 0, columns.left, geom.top, geom.height);
-    hitFor(rg, rightX, columns.right, geom.top, geom.height);
     const branch: LedgerBranchRow | undefined = branchById.get(geom.id);
     const name: LedgerNameRow | undefined = nameById.get(geom.id);
 
@@ -194,8 +165,6 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
       dot(lg, 12, y + 4, 0);
       text(lg, 24, y + 4, truncate(ledger.mainName, NAME_MAX), "cd-ledger-name-text cd-lane-0");
       if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, "—", "cd-ledger-muted");
-      text(rg, rightX + 12, y + 4, "—", "cd-ledger-muted");
-      if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(ledger.mainWhere, WHERE_MAX), "cd-ledger-muted");
       continue;
     }
 
@@ -216,23 +185,11 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
         el(cell, "path", { d: `M${fx} ${ly - 9} h4 l1.5 1.5 h5.5 v6.5 h-11 z` }, "cd-ledger-worktree");
       }
     });
-    const started = branch ? branch.startedFrom : "—";
+    // Where it started; for a name with no commits of its own, which kind of commit it sits on.
+    const started = branch ? branch.startedFrom : name ? `${name.onMain ? "main" : "branch"} commit · ${name.dateText}` : "—";
     if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, fitWithDate(started, STARTED_MAX), "cd-ledger-muted");
 
-    if (branch) {
-      let x = rightX + 12;
-      x += chip(rg, x, y, branch.inMain ? "in main" : "not in main", branch.inMain) + 6;
-      if (branch.endedText) text(rg, x, y + 4, fitWithDate(branch.endedText, ENDED_MAX), "cd-ledger-muted");
-      if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(branch.where, WHERE_MAX), "cd-ledger-muted");
-    } else if (name) {
-      let x = rightX + 12;
-      x += chip(rg, x, y, "name only", false) + 6;
-      text(rg, x, y + 4, truncate(`${name.onMain ? "main" : "branch"} commit · ${name.dateText}`, ENDED_MAX), "cd-ledger-muted");
-      if (columns.showWhere) text(rg, rightX + ENDED_COL_PX, y + 4, truncate(name.where, WHERE_MAX), "cd-ledger-muted");
-    }
-
     remember(geom.id, lg);
-    remember(geom.id, rg);
 
     // pointer and keyboard
     cell.addEventListener("mouseenter", (event) => env.showTooltip(event as MouseEvent, env.rowTooltip(geom.id)));
@@ -275,13 +232,22 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     // Main's own real ticks are restyled, never added to or drawn over: a tick is lit when every commit it stands for
     // is on the branch, partly lit (a bar with some of its commits on it) otherwise. The rest step back, by the stylesheet.
     const onBranch = (hash: string): boolean => h.neutral.has(hash) || h.added.has(hash);
+    const litXs: number[] = [];
     for (const { g, hashes, x } of mainTicks) {
       const on = hashes.filter(onBranch).length;
       const all = on === hashes.length;
       g.classList.toggle("cd-lit", all);
       g.classList.toggle("cd-part", on > 0 && !all);
-      // a soft column behind it, so the lit ticks read as a set without tinting the commits between them
-      if (on > 0 && x !== undefined) el(layer, "rect", { x: x - 6, y: mainRow.top + 2, width: 12, height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-litcol");
+      if (on > 0 && x !== undefined) litXs.push(x);
+    }
+    // a soft column behind the lit ticks, one per run of ticks that touch, so they read as a set without tinting the
+    // commits between them and without the tint piling up into a solid block where they are dense
+    litXs.sort((a, b) => a - b);
+    for (let i = 0; i < litXs.length; ) {
+      let j = i;
+      while (j + 1 < litXs.length && litXs[j + 1] - 6 <= litXs[j] + 6) j++;
+      el(layer, "rect", { x: litXs[i] - 6, y: mainRow.top + 2, width: litXs[j] - litXs[i] + 12, height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-litcol");
+      i = j + 1;
     }
     // How the commits reached the branch. Main commits that came in through a branch that merged in (not through the fork
     // point) take that branch's colour, with a bracket under them; dashed lines show what fed the branch and where it went on.

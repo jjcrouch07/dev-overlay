@@ -22,7 +22,8 @@ describe("the ledger on the page", () => {
     expect(c.querySelector('g.cd-ledger-leftrow[data-row-id="main"]')).not.toBeNull();
     // happy-dom has no layout, so the page measures 800px wide: the Started from and Where columns are dropped (see columnLayout)
     const heads = [...c.querySelectorAll("text.cd-ledger-head")].map((t) => t.textContent);
-    expect(heads).toEqual(expect.arrayContaining(["Branch", "Commits over time", "Ended"]));
+    expect(heads).toEqual(expect.arrayContaining(["Branch", "Commits over time"]));
+    expect(heads).not.toContain("Ended");
     expect(heads).not.toContain("Where");
   });
 

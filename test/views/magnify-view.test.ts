@@ -116,12 +116,4 @@ describe("magnify", () => {
     expect(left.getAttribute("transform")).toMatch(/scale\(0\.5\)$/);
     expect(hit()).toBe(before * 2);
   });
-
-  it("pins the right columns as well as the left ones while magnified", () => {
-    const c = mount();
-    expect(c.querySelector("g.cd-ledger-right")!.getAttribute("transform")).toBeNull();
-    svgOf(c).dispatchEvent(wheel(-100, { metaKey: true }));
-    expect(c.querySelector("g.cd-ledger-right")!.getAttribute("transform")).toMatch(/^translate\(.+\) scale\(0\.5\)$/);
-    expect(c.querySelector("g.cd-ledger-left")!.getAttribute("transform")).toMatch(/^translate\(.+\) scale\(0\.5\)$/);
-  });
 });

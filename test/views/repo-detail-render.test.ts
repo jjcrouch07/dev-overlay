@@ -684,9 +684,9 @@ describe("renderRepoDetail", () => {
 
       // happy-dom's getBoundingClientRect() returns an all-zero rect (no real layout engine) —
       // the implementation falls back to DEFAULT_GRAPH_WIDTH_PX (800). The time axis runs between the ledger's
-      // columns (244 to 800 - 254 = 546 at that width), so the cursor's clientX must be the axis midpoint, 395.
+      // columns (244 to 800 - 24 = 776 at that width), so the cursor clientX must be the axis midpoint, 510.
       const event = ctrlWheelEvent(-50);
-      Object.defineProperty(event, "clientX", { value: 395, configurable: true });
+      Object.defineProperty(event, "clientX", { value: 510, configurable: true });
       svg.dispatchEvent(event);
 
       const cxAfter = tickX(container, "anchor");
@@ -696,7 +696,7 @@ describe("renderRepoDetail", () => {
 
     it("wheel-zoom holds an OFF-CENTER cursor position across REPEATED steps (a naive center-anchored zoom would drift)", () => {
       // off sits at 20% of the full epoch (t=200min of 0..1000min), so the cursor lands at
-      // clientX=304.4 (20% along the time axis, which runs 244 to 546 at the 800px fallback width) — a
+      // clientX=350.4 (20% along the time axis, which runs 244 to 776 at the 800px fallback width) — a
       // center-anchored implementation would pass a single center-cursor test but drift "off" away from the cursor here.
       const offCenterGraph: CommitGraph = {
         lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
@@ -717,7 +717,7 @@ describe("renderRepoDetail", () => {
 
       for (let i = 0; i < 5; i++) {
         const event = ctrlWheelEvent(-50);
-        Object.defineProperty(event, "clientX", { value: 304.4, configurable: true });
+        Object.defineProperty(event, "clientX", { value: 350.4, configurable: true });
         svg.dispatchEvent(event);
       }
 
