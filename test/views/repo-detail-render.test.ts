@@ -194,6 +194,23 @@ describe("renderRepoDetail", () => {
     expect(onStartClaudeCode).toHaveBeenCalledWith("/repo");
   });
 
+  it("shows a Hide repo button in the header only when onHideRepo is given", () => {
+    const base = {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c: string) => c,
+    };
+    const without = document.createElement("div");
+    renderRepoDetail(without, data, base);
+    expect(without.querySelector(".cd-hide-repo-detail")).toBeNull();
+
+    const withHide = document.createElement("div");
+    const onHideRepo = vi.fn();
+    renderRepoDetail(withHide, data, { ...base, onHideRepo });
+    (withHide.querySelector(".cd-hide-repo-detail") as HTMLElement).click();
+    expect(onHideRepo).toHaveBeenCalledWith("/repo");
+  });
+
   it("sizes the SVG viewBox to fit every row", () => {
     const multiLaneGraph: CommitGraph = {
       lanes: [

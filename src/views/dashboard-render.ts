@@ -4,6 +4,26 @@ import { formatRelativeTime } from "../format";
 export interface DashboardCallbacks {
   onOpenRepo: (repo: RepoSummary) => void;
   onStartClaudeCode: (repoPath: string) => void;
+  onHideRepo?: (repo: RepoSummary) => void;
+}
+
+function addHideButton(card: HTMLElement, repo: RepoSummary, onHideRepo?: (repo: RepoSummary) => void): void {
+  if (!onHideRepo) return;
+  const button = document.createElement("button");
+  button.className = "cd-hide-repo";
+  button.textContent = "✕";
+  button.setAttribute("aria-label", `Hide ${repo.name}`);
+  button.title = "Hide from dashboard";
+  button.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (button.disabled) return;
+    button.disabled = true; // the modal is async; one click opens one modal
+    onHideRepo(repo);
+    setTimeout(() => {
+      button.disabled = false;
+    }, 1000);
+  });
+  card.appendChild(button);
 }
 
 const BADGE_LABEL: Record<string, string> = { active: "agent" };
@@ -42,6 +62,7 @@ export function renderDashboard(
       message.className = "cd-error-message";
       message.textContent = `unavailable — ${repo.error}`;
       card.appendChild(message);
+      addHideButton(card, repo, callbacks.onHideRepo);
 
       grid.appendChild(card);
       continue;
@@ -96,6 +117,7 @@ export function renderDashboard(
     });
     actions.appendChild(startButton);
     card.appendChild(actions);
+    addHideButton(card, repo, callbacks.onHideRepo);
 
     grid.appendChild(card);
   }

@@ -87,6 +87,7 @@ export interface RepoDetailCallbacks {
   loadFileContent: (node: FileTreeNode) => Promise<{ isBinary: boolean; content: string }>;
   highlight: (code: string, fileName: string) => string;
   onSelectWorktree?: (path: string) => void;
+  onHideRepo?: (repoPath: string) => void;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -178,6 +179,20 @@ export function renderRepoDetail(
     }, 3000);
   });
   header.appendChild(startButton);
+  if (callbacks.onHideRepo) {
+    const hideButton = document.createElement("button");
+    hideButton.className = "cd-hide-repo-detail";
+    hideButton.textContent = "Hide repo";
+    hideButton.addEventListener("click", () => {
+      if (hideButton.disabled) return;
+      hideButton.disabled = true; // the modal is async; one click opens one modal
+      callbacks.onHideRepo?.(data.repoPath);
+      setTimeout(() => {
+        hideButton.disabled = false;
+      }, 1000);
+    });
+    header.appendChild(hideButton);
+  }
   pageWrapper.appendChild(header);
 
   // A single shared tooltip, absolutely positioned relative to `container`
