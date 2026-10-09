@@ -82,3 +82,56 @@ describe("highlightFor, other rows", () => {
     expect(h.bandEndHash).toBe("a1");
   });
 });
+
+describe("highlightFor, how commits reached a branch", () => {
+  // main: m1 m2 m3 m4, m5 (merges newest). newest forks m1: n1, then n2 merges standings (s1, forked m3). So the main
+  // commits m2 and m3 reached newest through standings, not through newest's own fork point.
+  const c = [
+    commit("m1", [], "2026-02-01T00:00:00Z"),
+    commit("m2", ["m1"], "2026-02-02T00:00:00Z"),
+    commit("m3", ["m2"], "2026-02-03T00:00:00Z"),
+    commit("m4", ["m3"], "2026-02-06T00:00:00Z"),
+    commit("n1", ["m1"], "2026-02-02T12:00:00Z"),
+    commit("s1", ["m3"], "2026-02-04T00:00:00Z"),
+    commit("n2", ["n1", "s1"], "2026-02-05T00:00:00Z"),
+    commit("m5", ["m4", "n2"], "2026-02-07T00:00:00Z"),
+  ];
+  const tips = [{ name: "main", tipHash: "m5" }, { name: "newest", tipHash: "n2" }, { name: "standings", tipHash: "s1" }];
+  const { graph: g, model: m } = modelFor(c, tips, tips);
+  const l = buildLedger(g, m);
+  const r = makeReach(g);
+  const idOf = (name: string) => `lane:${trackNamed(m, name)!.laneIndex}`;
+  const at = (id: string) => highlightFor(g, m, l, id, r);
+
+  it("splits the main commits on a branch into the ones it forked from and the ones a merged-in branch carried", () => {
+    const h = at(idOf("newest"));
+    expect([...h.neutral].filter((x) => x.startsWith("m")).sort()).toEqual(["m1", "m2", "m3"]);
+    expect(h.carried).toHaveLength(1);
+    expect(h.carried[0].rowId).toBe(idOf("standings"));
+    expect([...h.carried[0].hashes].sort()).toEqual(["m2", "m3"]);
+  });
+
+  it("lists what fed the branch and where it went on to, each with the merge commit", () => {
+    const h = at(idOf("newest"));
+    expect(h.route.feeders).toEqual([{ rowId: idOf("standings"), intoRowId: idOf("newest"), hash: "n2" }]);
+    expect(h.route.exit).toEqual([{ rowId: idOf("newest"), intoRowId: "main", hash: "m5" }]);
+  });
+
+  it("the route of a branch that merged into another goes on through it to main", () => {
+    const h = at(idOf("standings"));
+    expect(h.route.feeders).toEqual([]);
+    expect(h.route.exit).toEqual([
+      { rowId: idOf("standings"), intoRowId: idOf("newest"), hash: "n2" },
+      { rowId: idOf("newest"), intoRowId: "main", hash: "m5" },
+    ]);
+    expect(h.carried).toEqual([]);
+  });
+
+  it("names and unknown rows have no route and nothing carried", () => {
+    for (const id of ["main", "lane:99"]) {
+      const h = at(id);
+      expect(h.route).toEqual({ feeders: [], exit: [] });
+      expect(h.carried).toEqual([]);
+    }
+  });
+});
