@@ -59,10 +59,14 @@ describe("gasBarContent", () => {
     expect(c.tone).toBe("bad");
     expect(text(c)).toBe("v6 · builder couldn't be checked: quota\nrunner: couldn't check. Not logged in.");
   });
-  it("mentions how many versions were checked when there are more", () => {
-    const l: GasLive = { projects: [{ name: "", deployments: [dep("97", "4be91d0aaaa")], totalVersions: 30 }] };
+  it("says only the newest of several live versions is shown, in one short line", () => {
+    const l: GasLive = { projects: [{ name: "", deployments: [dep("97", "4be91d0aaaa")], totalVersions: 10 }] };
     const c = gasBarContent(view(l), { marks: [mark()], zone: null, noMatch: [] }, "main");
-    expect(text(c)).toContain("Checked the newest 1 of 30 versions.");
+    expect(text(c)).toContain("Showing the newest of 10 live versions.");
+  });
+  it("says nothing extra when the only live version is the one shown", () => {
+    const l: GasLive = { projects: [{ name: "", deployments: [dep("97", "4be91d0aaaa")], totalVersions: 1 }] };
+    expect(text(gasBarContent(view(l), { marks: [mark()], zone: null, noMatch: [] }, "main"))).not.toContain("Showing the newest");
   });
   it("keeps the last good result and adds the failure when a later check fails", () => {
     const l = live(dep("97", "4be91d0aaaa"));

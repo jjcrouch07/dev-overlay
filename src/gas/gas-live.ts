@@ -1,7 +1,9 @@
 import { hashLiveDir, findMatch, diffAgainst, MAX_CANDIDATES, type TreeCache } from "./gas-match";
 import type { ClaspApi, FileHashes, GasCache, GasDeployment, GasDeploymentResult, GasLive, GasProject, GasProjectResult } from "./types";
 
-export const MAX_VERSIONS = 12;
+// Only the newest live version per project matters in practice; older deployments are skipped
+// (each one costs a clasp pull and a pile of git reads, and drowns the bar and the graph).
+export const MAX_VERSIONS = 1;
 const PARALLEL_VERSIONS = 2;
 
 const MAX_BRANCH_CANDIDATES = 100;
