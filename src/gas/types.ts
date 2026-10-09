@@ -11,6 +11,13 @@ export interface GasDeployment {
   description: string;
 }
 export type FileHashes = Record<string, string>;
+/** A live file's git blob hash as served, and with CRLF line endings turned into LF. */
+export interface LiveFile {
+  raw: string;
+  lf: string;
+}
+/** Live files by name. A plain string stands for a file whose two hashes are the same. */
+export type LiveFiles = Record<string, LiveFile | string>;
 export interface GasDeploymentResult {
   ver: string;
   label: string;
@@ -35,7 +42,7 @@ export interface GasProjectResult {
 export interface GasLive {
   projects: GasProjectResult[];
 }
-export type GasCache = Record<string, Record<string, FileHashes>>;
+export type GasCache = Record<string, Record<string, Record<string, LiveFile>>>;
 export interface GasView {
   checking: boolean;
   live?: GasLive;

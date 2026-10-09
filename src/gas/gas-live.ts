@@ -1,5 +1,5 @@
 import { hashLiveDir, findClosest, isCloseEnough, diffAgainst, MAX_CANDIDATES, type TreeCache } from "./gas-match";
-import type { ClaspApi, FileHashes, GasCache, GasDeployment, GasDeploymentResult, GasLive, GasProject, GasProjectResult } from "./types";
+import type { ClaspApi, GasCache, GasDeployment, GasDeploymentResult, GasLive, GasProject, GasProjectResult, LiveFile } from "./types";
 
 // Only the newest live version per project matters in practice; older deployments are skipped
 // (each one costs a clasp pull and a pile of git reads, and drowns the bar and the graph).
@@ -70,9 +70,14 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return out;
 }
 
-async function hashesFor(project: GasProject, ver: string, o: CheckOptions): Promise<FileHashes> {
+/** Cache entries from before line-ending hashes existed hold plain strings; they must be pulled again. */
+function isCurrentEntry(entry: unknown): entry is Record<string, LiveFile> {
+  return !!entry && typeof entry === "object" && Object.values(entry as Record<string, unknown>).every((v) => !!v && typeof v === "object");
+}
+
+async function hashesFor(project: GasProject, ver: string, o: CheckOptions): Promise<Record<string, LiveFile>> {
   const byScript = (o.cache[project.scriptId] ??= {});
-  if (ver !== "HEAD" && byScript[ver]) return byScript[ver];
+  if (ver !== "HEAD" && isCurrentEntry(byScript[ver])) return byScript[ver];
   const { dir, cleanup } = await o.api.pullVersion(project, ver);
   try {
     const hashes = await hashLiveDir(dir);

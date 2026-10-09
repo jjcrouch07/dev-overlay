@@ -186,6 +186,29 @@ describe("checkGasLive", () => {
     expect(api2.pulls).toEqual(["HEAD"]);
   });
 
+  it("pulls a cached version again when its entry predates line-ending hashes (plain strings)", async () => {
+    const cache = { S1: { "5": { "Code.js": "oldstringhash" } } } as never;
+    const api = fakeApi({ "5": "v1" });
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, cache, api });
+    expect(api.pulls).toContain("5");
+    expect(live.projects[0].deployments.find((d) => d.ver === "5")!.matchHash).toBe(c1);
+  });
+
+  it("matches a live version served with CRLF to a commit that stores LF", async () => {
+    const crlfRepo = await mkdtemp(join(tmpdir(), "coding-dashboard-gascrlf-"));
+    const g = async (...args: string[]) => (await execFileAsync("git", args, { cwd: crlfRepo })).stdout.trim();
+    await g("init", "-q", "-b", "main");
+    await g("config", "user.email", "t@t");
+    await g("config", "user.name", "t");
+    await writeFile(join(crlfRepo, "Code.js"), "a\nb\n");
+    await g("add", "-A");
+    await g("commit", "-q", "-m", "lf");
+    const only = await g("rev-parse", "HEAD");
+    const live = await checkGasLive({ ...base, repoPath: crlfRepo, candidates: [only], trunkTip: only, api: fakeApi({ "9": "a\r\nb\r\n" }) });
+    expect(live.projects[0].deployments[0]).toMatchObject({ ver: "9", matchHash: only, differing: [], same: 1, total: 1 });
+    await rm(crlfRepo, { recursive: true, force: true });
+  });
+
   it("checks only the newest versions and reports how many exist", async () => {
     const versions: Record<string, string> = {};
     for (let i = 1; i <= 15; i++) versions[String(i)] = "v1";
