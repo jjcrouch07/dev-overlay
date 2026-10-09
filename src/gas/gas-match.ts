@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { FileHashes } from "./types";
+import type { FileHashes, LiveFile, LiveFiles } from "./types";
 
 const execFileAsync = promisify(execFile);
 export const MAX_CANDIDATES = 500;
@@ -20,14 +20,29 @@ export function normaliseName(path: string): string {
   return path.replace(/\.gs$/, ".js");
 }
 
-export async function hashLiveDir(dir: string, sub = ""): Promise<FileHashes> {
-  const out: FileHashes = {};
+/**
+ * Each live file is hashed twice: as it is, and with Windows line endings turned into Unix ones.
+ * Apps Script often hands back CRLF files that git stores as LF; the two hashes let a file match
+ * either way without ever treating different content as the same.
+ */
+export async function hashLiveDir(dir: string, sub = ""): Promise<Record<string, LiveFile>> {
+  const out: Record<string, LiveFile> = {};
   for (const entry of await readdir(join(dir, sub), { withFileTypes: true })) {
     const rel = sub ? `${sub}/${entry.name}` : entry.name;
     if (entry.isDirectory()) Object.assign(out, await hashLiveDir(dir, rel));
-    else if (!SKIP.has(rel)) out[normaliseName(rel)] = gitBlobSha(await readFile(join(dir, rel)));
+    else if (!SKIP.has(rel)) {
+      const content = await readFile(join(dir, rel));
+      const unix = Buffer.from(content.toString("latin1").replace(/\r\n/g, "\n"), "latin1");
+      out[normaliseName(rel)] = { raw: gitBlobSha(content), lf: gitBlobSha(unix) };
+    }
   }
   return out;
+}
+
+/** A live file's hashes. A plain string means "same hash either way". */
+export function isSame(treeSha: string | undefined, live: LiveFile | string): boolean {
+  if (treeSha === undefined) return false;
+  return typeof live === "string" ? treeSha === live : treeSha === live.raw || treeSha === live.lf;
 }
 
 /** Trees already read in this check, by `<hash>\0<prefix>`, shared across versions so a commit is read once. */
@@ -80,7 +95,7 @@ export function isCloseEnough(c: Closest): boolean {
  * Stops as soon as one is identical. Returns the best candidate even when it is not close enough, so
  * callers can say how far off the live code is. Extra files in the commit (tests, tooling) are ignored.
  */
-export async function findClosest(repoPath: string, candidates: string[], gitPrefix: string, live: FileHashes, cache?: TreeCache): Promise<Closest | null> {
+export async function findClosest(repoPath: string, candidates: string[], gitPrefix: string, live: LiveFiles, cache?: TreeCache): Promise<Closest | null> {
   const names = Object.keys(live);
   if (names.length === 0) return null;
   const list = candidates.slice(0, MAX_CANDIDATES);
@@ -91,7 +106,7 @@ export async function findClosest(repoPath: string, candidates: string[], gitPre
     for (let j = 0; j < batch.length; j++) {
       const tree = trees[j];
       if (!tree) continue;
-      const differing = names.filter((n) => tree[n] !== live[n]);
+      const differing = names.filter((n) => !isSame(tree[n], live[n]));
       const same = names.length - differing.length;
       if (!best || same > best.same) best = { hash: batch[j], same, total: names.length, differing: differing.sort() };
       if (differing.length === 0) return best;
@@ -101,8 +116,8 @@ export async function findClosest(repoPath: string, candidates: string[], gitPre
 }
 
 /** Live file names that differ from (or are missing at) the given commit. */
-export async function diffAgainst(repoPath: string, tipHash: string, gitPrefix: string, live: FileHashes, cache?: TreeCache): Promise<string[]> {
+export async function diffAgainst(repoPath: string, tipHash: string, gitPrefix: string, live: LiveFiles, cache?: TreeCache): Promise<string[]> {
   const tree = await treeOf(repoPath, tipHash, gitPrefix, cache);
   if (!tree) return [];
-  return Object.keys(live).filter((name) => tree[name] !== live[name]).sort();
+  return Object.keys(live).filter((name) => !isSame(tree[name], live[name])).sort();
 }

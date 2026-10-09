@@ -48,8 +48,37 @@ describe("hashLiveDir", () => {
     await writeFile(join(dir, "lib", "A.html"), "<p>");
     await writeFile(join(dir, "appsscript.json"), "{}");
     await writeFile(join(dir, ".clasp.json"), "{}");
-    expect(await hashLiveDir(dir)).toEqual({ "Code.js": blob("v2"), "lib/A.html": blob("<p>") });
+    expect(await hashLiveDir(dir)).toEqual({
+      "Code.js": { raw: blob("v2"), lf: blob("v2") },
+      "lib/A.html": { raw: blob("<p>"), lf: blob("<p>") },
+    });
     await rm(dir, { recursive: true, force: true });
+  });
+  it("also hashes the content with Windows line endings turned into Unix ones", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-crlf-"));
+    await writeFile(join(dir, "Code.js"), "a\r\nb\r\n");
+    expect(await hashLiveDir(dir)).toEqual({ "Code.js": { raw: blob("a\r\nb\r\n"), lf: blob("a\nb\n") } });
+    await rm(dir, { recursive: true, force: true });
+  });
+});
+
+describe("line endings", () => {
+  let lf: string, crlf: string;
+  beforeAll(async () => {
+    lf = await commit({ "Unix.js": "a\nb\n" }, "lf file");
+    crlf = await commit({ "Win.js": "a\r\nb\r\n" }, "crlf file");
+  });
+  it("matches a live file with CRLF to a committed file with LF", async () => {
+    const live = { "Unix.js": { raw: blob("a\r\nb\r\n"), lf: blob("a\nb\n") } };
+    expect((await findClosest(repo, [lf], "", live))).toMatchObject({ hash: lf, same: 1, total: 1, differing: [] });
+  });
+  it("still matches a live file to a committed file that really has CRLF", async () => {
+    const live = { "Win.js": { raw: blob("a\r\nb\r\n"), lf: blob("a\nb\n") } };
+    expect((await findClosest(repo, [crlf], "", live))).toMatchObject({ hash: crlf, same: 1, total: 1, differing: [] });
+  });
+  it("does not match different content just because line endings are ignored", async () => {
+    const live = { "Unix.js": { raw: blob("a\r\nc\r\n"), lf: blob("a\nc\n") } };
+    expect((await findClosest(repo, [lf], "", live))!.differing).toEqual(["Unix.js"]);
   });
 });
 

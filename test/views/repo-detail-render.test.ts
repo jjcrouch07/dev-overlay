@@ -237,7 +237,10 @@ describe("renderRepoDetail", () => {
     const gas = { checking: false, live: { projects: [{ name: "", totalVersions: 1, deployments: [{ ver: "97", label: "v97", matchHash: "c1", differing: [] }] }] } };
     renderRepoDetail(container, { ...data, gas }, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
     expect(container.querySelector(".cd-gas-marks .cd-gas-pill-text")!.textContent).toBe("LIVE v97");
-    expect(container.querySelector(".cd-gas-bar")!.textContent).toContain("Live: v97 matches c1");
+    const chip = container.querySelector(".cd-gas-bar .cd-gas-chip") as HTMLElement;
+    expect(chip.textContent).toContain("v97");
+    expect(chip.textContent).toContain("behind");
+    expect(chip.getAttribute("title")).toContain("matches c1 on main");
   });
 
   it("re-renders when the Apps Script result changes", () => {
