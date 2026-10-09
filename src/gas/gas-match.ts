@@ -57,21 +57,47 @@ async function readTree(repoPath: string, hash: string, prefix: string): Promise
   }
 }
 
-function covers(tree: FileHashes, live: FileHashes): boolean {
-  return Object.entries(live).every(([name, sha]) => tree[name] === sha);
+/** The commit sharing the most files with the live version, and which live files it does not share. */
+export interface Closest {
+  hash: string;
+  same: number;
+  total: number;
+  differing: string[];
 }
 
-/** First candidate (in the given order) whose tree holds every live file unchanged; extra files in the commit are fine. */
-export async function findMatch(repoPath: string, candidates: string[], gitPrefix: string, live: FileHashes, cache?: TreeCache): Promise<string | null> {
-  if (Object.keys(live).length === 0) return null;
+// A deploy often rewrites a file or two (a build stamp, generated or untracked files), so an exact
+// match is too strict: accept a commit when at least 90% of the live files are identical and no more
+// than 5 differ.
+export const MIN_SAME_RATIO = 0.9;
+export const MAX_DIFFERING = 5;
+
+export function isCloseEnough(c: Closest): boolean {
+  return c.total > 0 && c.differing.length <= MAX_DIFFERING && c.same / c.total >= MIN_SAME_RATIO;
+}
+
+/**
+ * The candidate sharing the most live files; ties go to the earlier candidate (main first, then newest).
+ * Stops as soon as one is identical. Returns the best candidate even when it is not close enough, so
+ * callers can say how far off the live code is. Extra files in the commit (tests, tooling) are ignored.
+ */
+export async function findClosest(repoPath: string, candidates: string[], gitPrefix: string, live: FileHashes, cache?: TreeCache): Promise<Closest | null> {
+  const names = Object.keys(live);
+  if (names.length === 0) return null;
   const list = candidates.slice(0, MAX_CANDIDATES);
+  let best: Closest | null = null;
   for (let i = 0; i < list.length; i += BATCH) {
     const batch = list.slice(i, i + BATCH);
     const trees = await Promise.all(batch.map((h) => treeOf(repoPath, h, gitPrefix, cache)));
-    const hit = trees.findIndex((t) => t !== null && covers(t, live));
-    if (hit >= 0) return batch[hit];
+    for (let j = 0; j < batch.length; j++) {
+      const tree = trees[j];
+      if (!tree) continue;
+      const differing = names.filter((n) => tree[n] !== live[n]);
+      const same = names.length - differing.length;
+      if (!best || same > best.same) best = { hash: batch[j], same, total: names.length, differing: differing.sort() };
+      if (differing.length === 0) return best;
+    }
   }
-  return null;
+  return best;
 }
 
 /** Live file names that differ from (or are missing at) the given commit. */

@@ -31,8 +31,8 @@ afterAll(async () => {
 
 const project: GasProject = { name: "", dir: "/x", scriptId: "S1", rootDir: "", gitPrefix: "" };
 
-/** A fake clasp whose "live" versions are folders of files written on demand. */
-function fakeApi(versions: Record<string, string | Error>, listed?: string[]): ClaspApi & { pulls: string[] } {
+/** A fake clasp whose "live" versions are folders of files written on demand (a string is one Code.js). */
+function fakeApi(versions: Record<string, string | Record<string, string> | Error>, listed?: string[]): ClaspApi & { pulls: string[] } {
   const pulls: string[] = [];
   return {
     pulls,
@@ -43,7 +43,8 @@ function fakeApi(versions: Record<string, string | Error>, listed?: string[]): C
       if (body instanceof Error) throw body;
       const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-fake-"));
       await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, "Code.js"), body);
+      const files = typeof body === "string" ? { "Code.js": body } : body;
+      for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content);
       return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
     },
   };
@@ -122,14 +123,30 @@ describe("checkGasLive", () => {
     const api = fakeApi({ "5": "v1", "6": "v2" });
     const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api, maxVersions: 2 });
     expect(live.projects[0].deployments).toEqual([
-      { ver: "6", label: "v6", matchHash: c2, differing: [] },
-      { ver: "5", label: "v5", matchHash: c1, differing: [] },
+      { ver: "6", label: "v6", matchHash: c2, differing: [], same: 1, total: 1 },
+      { ver: "5", label: "v5", matchHash: c1, differing: [], same: 1, total: 1 },
     ]);
+  });
+
+  it("matches the closest commit and names the files that differ when only a few differ (a restamped build file)", async () => {
+    const big = await mkdtemp(join(tmpdir(), "coding-dashboard-gasbig-"));
+    const gitBig = async (...args: string[]) => (await execFileAsync("git", args, { cwd: big })).stdout.trim();
+    await gitBig("init", "-q", "-b", "main");
+    await gitBig("config", "user.email", "t@t");
+    await gitBig("config", "user.name", "t");
+    const files = (stamp: string): Record<string, string> => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`f${i}.js`, i === 9 ? stamp : `body${i}`]));
+    for (const [n, body] of Object.entries(files("committed-stamp"))) await writeFile(join(big, n), body);
+    await gitBig("add", "-A");
+    await gitBig("commit", "-q", "-m", "only");
+    const only = await gitBig("rev-parse", "HEAD");
+    const live = await checkGasLive({ ...base, repoPath: big, candidates: [only], trunkTip: only, api: fakeApi({ "42": files("live-stamp") }) });
+    expect(live.projects[0].deployments[0]).toEqual({ ver: "42", label: "v42", matchHash: only, differing: ["f9.js"], same: 9, total: 10 });
+    await rm(big, { recursive: true, force: true });
   });
 
   it("reports differing files when nothing matches", async () => {
     const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api: fakeApi({ "7": "uncommitted" }) });
-    expect(live.projects[0].deployments[0]).toEqual({ ver: "7", label: "v7", matchHash: null, differing: ["Code.js"] });
+    expect(live.projects[0].deployments[0]).toEqual({ ver: "7", label: "v7", matchHash: null, differing: ["Code.js"], same: 0, total: 1 });
   });
 
   it("labels @HEAD as pushed and lists it first", async () => {

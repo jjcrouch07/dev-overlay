@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { gitBlobSha, hashLiveDir, findMatch, diffAgainst } from "../../src/gas/gas-match";
+import { gitBlobSha, hashLiveDir, findClosest, isCloseEnough, diffAgainst } from "../../src/gas/gas-match";
 
 const execFileAsync = promisify(execFile);
 let repo: string;
@@ -53,25 +53,93 @@ describe("hashLiveDir", () => {
   });
 });
 
-describe("findMatch", () => {
+/** The old exact-match behaviour: the closest commit, but only if nothing differs. */
+const exact = async (...args: Parameters<typeof findClosest>) => {
+  const r = await findClosest(...args);
+  return r && r.differing.length === 0 ? r.hash : null;
+};
+
+describe("isCloseEnough", () => {
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `f${i}.js`);
+  it("accepts at least 90% identical with at most 5 files differing", () => {
+    expect(isCloseEnough({ hash: "x", same: 9, total: 10, differing: names(1) })).toBe(true);
+    expect(isCloseEnough({ hash: "x", same: 96, total: 100, differing: names(4) })).toBe(true);
+    expect(isCloseEnough({ hash: "x", same: 95, total: 100, differing: names(5) })).toBe(true);
+  });
+  it("rejects when more than 5 files differ, even above 90%", () => {
+    expect(isCloseEnough({ hash: "x", same: 94, total: 100, differing: names(6) })).toBe(false);
+  });
+  it("rejects below 90% identical, even with few files differing", () => {
+    expect(isCloseEnough({ hash: "x", same: 8, total: 10, differing: names(2) })).toBe(false);
+    expect(isCloseEnough({ hash: "x", same: 0, total: 3, differing: names(3) })).toBe(false);
+  });
+  it("rejects an empty live set", () => {
+    expect(isCloseEnough({ hash: "x", same: 0, total: 0, differing: [] })).toBe(false);
+  });
+});
+
+describe("findClosest", () => {
+  let big: string;
+  let a: string, b: string;
+  const files = (stamp: string) => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`f${i}.js`, i === 9 ? stamp : `body${i}`]));
+  const gitBig = async (...args: string[]) => (await execFileAsync("git", args, { cwd: big })).stdout.trim();
+  beforeAll(async () => {
+    big = await mkdtemp(join(tmpdir(), "coding-dashboard-gasclosest-"));
+    await gitBig("init", "-q", "-b", "main");
+    await gitBig("config", "user.email", "t@t");
+    await gitBig("config", "user.name", "t");
+    for (const [p, body] of Object.entries(files("stamp-A"))) await writeFile(join(big, p), body);
+    await gitBig("add", "-A");
+    await gitBig("commit", "-q", "-m", "A");
+    a = await gitBig("rev-parse", "HEAD");
+    await writeFile(join(big, "f9.js"), "stamp-B");
+    await gitBig("add", "-A");
+    await gitBig("commit", "-q", "-m", "B");
+    b = await gitBig("rev-parse", "HEAD");
+  });
+  afterAll(async () => {
+    await rm(big, { recursive: true, force: true });
+  });
+  const liveFiles = (stamp: string) => Object.fromEntries(Object.entries(files(stamp)).map(([n, body]) => [n, blob(body)]));
+
+  it("picks the commit sharing the most files and names the ones that differ (a restamped build file)", async () => {
+    const r = await findClosest(big, [b, a], "", liveFiles("stamp-LIVE"));
+    expect(r).toEqual({ hash: b, same: 9, total: 10, differing: ["f9.js"] });
+    expect(isCloseEnough(r!)).toBe(true);
+  });
+  it("prefers the earlier candidate when several commits tie", async () => {
+    expect((await findClosest(big, [a, b], "", liveFiles("stamp-LIVE")))!.hash).toBe(a);
+  });
+  it("prefers the exact commit over a closer-ordered but less identical one", async () => {
+    const r = await findClosest(big, [b, a], "", liveFiles("stamp-A"));
+    expect(r).toEqual({ hash: a, same: 10, total: 10, differing: [] });
+  });
+  it("returns the best candidate even when it is not close enough, so callers can say how far off it is", async () => {
+    const r = await findClosest(big, [b, a], "", { "f0.js": blob("nope"), "zzz.js": blob("nope") });
+    expect(r).toMatchObject({ same: 0, total: 2 });
+    expect(isCloseEnough(r!)).toBe(false);
+  });
+});
+
+describe("exact match (findClosest with nothing differing)", () => {
   it("takes the first candidate whose files are identical, ignoring extra files like tests", async () => {
     // newest first; c3 only touched the README so it carries the same script files as c2
-    expect(await findMatch(repo, [c3, c2, c1], "", { "Code.js": blob("v2") })).toBe(c3);
+    expect(await exact(repo, [c3, c2, c1], "", { "Code.js": blob("v2") })).toBe(c3);
   });
   it("matches an older version", async () => {
-    expect(await findMatch(repo, [c3, c2, c1], "", { "Code.js": blob("v1") })).toBe(c1);
+    expect(await exact(repo, [c3, c2, c1], "", { "Code.js": blob("v1") })).toBe(c1);
   });
   it("treats Code.gs in git and Code.js from clasp as the same file", async () => {
-    expect(await findMatch(repo, [c2], "", { "Code.js": blob("v2") })).toBe(c2);
+    expect(await exact(repo, [c2], "", { "Code.js": blob("v2") })).toBe(c2);
   });
   it("returns null when no commit has those files", async () => {
-    expect(await findMatch(repo, [c3, c2, c1], "", { "Code.js": blob("zzz") })).toBeNull();
+    expect(await exact(repo, [c3, c2, c1], "", { "Code.js": blob("zzz") })).toBeNull();
   });
   it("returns null for an empty live set", async () => {
-    expect(await findMatch(repo, [c2], "", {})).toBeNull();
+    expect(await exact(repo, [c2], "", {})).toBeNull();
   });
   it("compares under the git prefix of a sub-project", async () => {
-    expect(await findMatch(repo, [c2, c1], "apps/x", { "Main.js": blob("x1") })).toBe(c2);
+    expect(await exact(repo, [c2, c1], "apps/x", { "Main.js": blob("x1") })).toBe(c2);
   });
 });
 
@@ -79,11 +147,11 @@ describe("tree cache", () => {
   it("reuses a commit's tree across calls instead of asking git again", async () => {
     const treeCache = new Map();
     treeCache.set("fakehash\0", { "Code.js": blob("v9") }); // not a real commit: only the cache can answer
-    expect(await findMatch(repo, ["fakehash"], "", { "Code.js": blob("v9") }, treeCache)).toBe("fakehash");
+    expect(await exact(repo, ["fakehash"], "", { "Code.js": blob("v9") }, treeCache)).toBe("fakehash");
   });
   it("fills the cache for real commits", async () => {
     const treeCache = new Map();
-    await findMatch(repo, [c2], "", { "Code.js": blob("v2") }, treeCache);
+    await exact(repo, [c2], "", { "Code.js": blob("v2") }, treeCache);
     expect(treeCache.has(`${c2}\0`)).toBe(true);
   });
 });
