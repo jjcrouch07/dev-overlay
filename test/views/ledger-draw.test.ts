@@ -5,7 +5,7 @@ import { highlightFor } from "../../src/graph/ledger-highlight";
 import { makeReach } from "../../src/graph/reach";
 import { columnLayout, drawLedger, type LedgerDrawEnv } from "../../src/views/ledger-draw";
 import { drawTicks } from "../../src/views/track-graph-draw";
-import { commit, modelFor, talonShaped } from "../graph/track-fixtures";
+import { commit, modelFor, talonShaped, trackNamed } from "../graph/track-fixtures";
 
 const DAY = 86_400_000;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -115,7 +115,7 @@ describe("review fixes", () => {
     const start = Date.parse("2026-02-01T00:00:00Z");
     const scene = buildLedgerScene({ graph, model, ledger, xOfMs: (ms) => 400 + ((ms - start) / DAY) * 50, pxPerDay: 50, top: 20, left: 400, right: 1000 });
     const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
-    const env: LedgerDrawEnv = { showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: () => "", tickText: () => "", isDimmed: () => false, worktreeBranches: new Set(), highlightOf: () => ({ neutral: new Set(), added: new Set(), bandEndHash: null, ring: null }) };
+    const env: LedgerDrawEnv = { showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: () => "", tickText: () => "", isDimmed: () => false, worktreeBranches: new Set(), highlightOf: () => ({ neutral: new Set(), added: new Set(), bandEndHash: null, ring: null, route: { feeders: [], exit: [] }, carried: [] }) };
     drawLedger(svg, scene, ledger, { width: 1400, columns: columnLayout(1400), timelineLeft: 400, timelineRight: 1000, yScale: 1 }, env);
     const row = svg.querySelector('g.cd-ledger-rightrow[data-row-id^="name:ptr"]')!.textContent!;
     expect(row).not.toContain("main commit");
@@ -216,12 +216,12 @@ describe("drawLedger hover", () => {
     const { svg, scene, env } = setup({ pxPerDay: 0.2 }); // zoomed far out: commits close in time are one bar
     const bar =scene.trunk.ticks.find((t) => t.hashes.length > 1)!;
     expect(bar).toBeDefined();
-    env.highlightOf = () => ({ neutral: new Set([bar.hashes[0]]), added: new Set(), bandEndHash: null, ring: null });
+    env.highlightOf = () => ({ neutral: new Set([bar.hashes[0]]), added: new Set(), bandEndHash: null, ring: null, route: { feeders: [], exit: [] }, carried: [] });
     fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
     const g = svg.querySelector(`g.cd-tick[data-lane="0"][data-hash="${bar.hash}"]`)!;
     expect(g.classList.contains("cd-part")).toBe(true);
     expect(g.classList.contains("cd-lit")).toBe(false);
-    env.highlightOf = () => ({ neutral: new Set(bar.hashes), added: new Set(), bandEndHash: null, ring: null });
+    env.highlightOf = () => ({ neutral: new Set(bar.hashes), added: new Set(), bandEndHash: null, ring: null, route: { feeders: [], exit: [] }, carried: [] });
     fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseleave");
     fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
     expect(svg.querySelector(`g.cd-tick[data-lane="0"][data-hash="${bar.hash}"]`)!.classList.contains("cd-lit")).toBe(true);
@@ -277,5 +277,101 @@ describe("drawLedger hover", () => {
     fire(cell, "mouseenter");
     cell.dispatchEvent(new MouseEvent("mousemove"));
     expect(env.showTooltip).toHaveBeenCalledWith(expect.anything(), "tip lane:2");
+  });
+});
+
+describe("drawLedger route (option D)", () => {
+  // main m1..m4, m5 merges newest. newest forks m1, n2 merges standings (forked m3): m2 and m3 reached newest through standings.
+  function routeSetup() {
+    const c = [
+      commit("m1", [], "2026-02-01T00:00:00Z"),
+      commit("m2", ["m1"], "2026-02-02T00:00:00Z"),
+      commit("m3", ["m2"], "2026-02-03T00:00:00Z"),
+      commit("m4", ["m3"], "2026-02-06T00:00:00Z"),
+      commit("n1", ["m1"], "2026-02-02T12:00:00Z"),
+      commit("s1", ["m3"], "2026-02-04T00:00:00Z"),
+      commit("n2", ["n1", "s1"], "2026-02-05T00:00:00Z"),
+      commit("m5", ["m4", "n2"], "2026-02-07T00:00:00Z"),
+    ];
+    const tips = [{ name: "main", tipHash: "m5" }, { name: "newest", tipHash: "n2" }, { name: "standings", tipHash: "s1" }];
+    const { graph, model } = modelFor(c, tips, tips);
+    const ledger = buildLedger(graph, model);
+    const reach = makeReach(graph);
+    const start = Date.parse("2026-02-01T00:00:00Z");
+    const xOfMs = (ms: number) => 400 + ((ms - start) / DAY) * 120;
+    const scene = buildLedgerScene({ graph, model, ledger, xOfMs, pxPerDay: 120, top: 20, left: 400, right: 1300 });
+    const onRoute = vi.fn();
+    const env: LedgerDrawEnv = {
+      showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: () => "", tickText: () => "", isDimmed: () => false, worktreeBranches: new Set(),
+      highlightOf: (id) => highlightFor(graph, model, ledger, id, reach), onRoute,
+    };
+    const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
+    drawTicks(svg, scene.trunk, { showTooltip: vi.fn(), hideTooltip: vi.fn(), tickText: () => "", rowText: () => "", connectorText: () => undefined, isDimmed: () => false, isWorktreeTip: () => false, status: () => undefined });
+    drawLedger(svg, scene, ledger, { width: 1500, columns: columnLayout(1500), timelineLeft: 400, timelineRight: 1300, yScale: 1 }, env);
+    const idOf = (name: string) => `lane:${trackNamed(model, name)!.laneIndex}`;
+    const slotOf = (name: string) => ledger.branches.find((r) => r.id === idOf(name))!.colorSlot;
+    const rowY = (id: string) => scene.rows.find((r) => r.id === id)!.y;
+    return { svg, scene, env, onRoute, idOf, slotOf, rowY };
+  }
+  const tickOf = (svg: Element, hash: string) => svg.querySelector(`g.cd-tick[data-lane="0"][data-hash="${hash}"]`)!;
+
+  it("colours the main ticks a merged-in branch carried in that branch's colour, and leaves the fork-point ones plain", () => {
+    const { svg, idOf, slotOf } = routeSetup();
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!, "mouseenter");
+    const slot = slotOf("standings");
+    for (const h of ["m2", "m3"]) {
+      expect(tickOf(svg, h).classList.contains(`cd-lane-${slot}`), h).toBe(true);
+      expect(tickOf(svg, h).classList.contains("cd-lane-0"), h).toBe(false);
+      expect(tickOf(svg, h).classList.contains("cd-lit"), h).toBe(true);
+    }
+    expect(tickOf(svg, "m1").classList.contains("cd-lane-0")).toBe(true);
+    expect(tickOf(svg, "m4").classList.contains(`cd-lane-${slot}`)).toBe(false);
+  });
+
+  it("puts a bracket under the carried stretch, named for the branch that carried it", () => {
+    const { svg, idOf, slotOf, scene } = routeSetup();
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!, "mouseenter");
+    const layer = svg.querySelector("g.cd-ledger-highlight")!;
+    const bracket = layer.querySelector("path.cd-ledger-bracket")!;
+    expect(bracket.classList.contains(`cd-lane-${slotOf("standings")}`)).toBe(true);
+    expect(layer.querySelector("text.cd-ledger-pill-text")!.textContent).toContain("via standings");
+    // from the first carried tick to the last
+    const d = bracket.getAttribute("d")!;
+    expect(d).toContain(String(scene.xOfHash("m2")));
+    expect(d).toContain(String(scene.xOfHash("m3")));
+  });
+
+  it("draws a dashed line from each branch that fed in to where it joined, and on from this branch to main", () => {
+    const { svg, idOf, rowY, scene } = routeSetup();
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!, "mouseenter");
+    const lines = [...svg.querySelectorAll("g.cd-ledger-highlight line.cd-ledger-route")];
+    expect(lines).toHaveLength(2);
+    const feeder = lines.find((l) => Number(l.getAttribute("x1")) === scene.xOfHash("n2"))!;
+    expect(Number(feeder.getAttribute("y1"))).toBe(rowY(idOf("standings")));
+    const exit = lines.find((l) => Number(l.getAttribute("x1")) === scene.xOfHash("m5"))!;
+    expect(Number(exit.getAttribute("y1"))).toBe(rowY(idOf("newest")));
+    expect(svg.querySelectorAll("g.cd-ledger-highlight path.cd-ledger-arrow")).toHaveLength(2);
+  });
+
+  it("tints the rows that fed in, and says the route to the page", () => {
+    const { svg, idOf, onRoute } = routeSetup();
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!, "mouseenter");
+    for (const sel of [`g.cd-ledger-row`, `g.cd-ledger-leftrow`, `g.cd-ledger-rightrow`]) {
+      expect(svg.querySelector(`${sel}[data-row-id="${idOf("standings")}"]`)!.classList.contains("cd-ledger-row-feed")).toBe(true);
+      expect(svg.querySelector(`${sel}[data-row-id="${idOf("newest")}"]`)!.classList.contains("cd-ledger-row-feed")).toBe(false);
+    }
+    expect(onRoute).toHaveBeenLastCalledWith(idOf("newest"));
+  });
+
+  it("leaving the row puts everything back", () => {
+    const { svg, idOf, slotOf, onRoute } = routeSetup();
+    const row = svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!;
+    fire(row, "mouseenter");
+    fire(row, "mouseleave");
+    expect(svg.querySelector("g.cd-ledger-highlight")!.childNodes).toHaveLength(0);
+    expect(svg.querySelector(".cd-ledger-row-feed")).toBeNull();
+    expect(tickOf(svg, "m2").classList.contains("cd-lane-0")).toBe(true);
+    expect(tickOf(svg, "m2").classList.contains(`cd-lane-${slotOf("standings")}`)).toBe(false);
+    expect(onRoute).toHaveBeenLastCalledWith(null);
   });
 });

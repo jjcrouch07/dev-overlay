@@ -54,6 +54,8 @@ export interface LedgerDrawEnv {
   isDimmed(hash: string): boolean;
   worktreeBranches: Set<string>;
   highlightOf(rowId: string): Highlight;
+  /** Called with the row now pointed at (null when none), so the page can say the route in words. */
+  onRoute?(rowId: string | null): void;
 }
 
 export interface LedgerDrawOptions {
@@ -242,15 +244,32 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   }
 
   // ---- highlight
+  // main ticks recoloured for the branch that carried them: put back on the next change
+  let recoloured: Array<[SVGGElement, number]> = [];
+  const pillAt = (cx: number, cy: number, label: string, slot: number): void => {
+    const w = label.length * 5.7 + 14;
+    el(layer, "rect", { x: cx - w / 2, y: cy - 9, width: w, height: 18, rx: 9 }, `cd-ledger-pill cd-lane-${slot}`);
+    const t = el(layer, "text", { x: cx, y: cy + 3.5, "text-anchor": "middle" }, `cd-ledger-pill-text cd-lane-${slot}`);
+    t.textContent = label;
+  };
   function apply(rowId: string | null): void {
     svg.classList.toggle("cd-ledger-dim", rowId !== null);
     for (const [id, groups] of rowGroups) for (const g of groups) g.classList.toggle("cd-ledger-row-on", id === rowId);
     while (layer.firstChild) layer.removeChild(layer.firstChild);
+    for (const [g, slot] of recoloured) {
+      g.classList.remove(`cd-lane-${slot}`);
+      g.classList.add("cd-lane-0");
+    }
+    recoloured = [];
     if (rowId === null) {
       for (const { g } of mainTicks) g.classList.remove("cd-lit", "cd-part");
+      for (const groups of rowGroups.values()) for (const g of groups) g.classList.remove("cd-ledger-row-feed");
+      env.onRoute?.(null);
       return;
     }
     const h = env.highlightOf(rowId);
+    const feeding = new Set(h.route.feeders.map((f) => f.rowId));
+    for (const [id, groups] of rowGroups) for (const g of groups) g.classList.toggle("cd-ledger-row-feed", feeding.has(id));
     const slot = colorSlotOf(rowId);
     const y = mainRow.y;
     // Main's own real ticks are restyled, never added to or drawn over: a tick is lit when every commit it stands for
@@ -264,10 +283,50 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
       // a soft column behind it, so the lit ticks read as a set without tinting the commits between them
       if (on > 0 && x !== undefined) el(layer, "rect", { x: x - 6, y: mainRow.top + 2, width: 12, height: Math.max(mainRow.height - 4, 0) }, "cd-ledger-litcol");
     }
+    // How the commits reached the branch. Main commits that came in through a branch that merged in (not through the fork
+    // point) take that branch's colour, with a bracket under them; dashed lines show what fed the branch and where it went on.
+    const rowYOf = (id: string): number | undefined => (id === "main" ? mainRow.y : rowById.get(id)?.y);
+    const nameOf = (id: string): string => (branchById.get(id)?.names[0]?.name ?? "").replace(/^feature\//, "");
+    for (const c of h.carried) {
+      const carrierSlot = branchById.get(c.rowId)?.colorSlot ?? 0;
+      for (const t of mainTicks) {
+        if (!t.hashes.every((hash) => c.hashes.has(hash))) continue;
+        t.g.classList.remove("cd-lane-0");
+        t.g.classList.add(`cd-lane-${carrierSlot}`);
+        recoloured.push([t.g, carrierSlot]);
+      }
+      const xs = [...c.hashes].map((hash) => scene.xOfHash(hash)).filter((v): v is number => v !== undefined);
+      if (xs.length === 0) continue;
+      const lo = Math.min(...xs);
+      const hi = Math.max(...xs);
+      const by = y + 22;
+      el(layer, "path", { d: `M${lo} ${by - 5} V${by} H${hi} V${by - 5}`, fill: "none" }, `cd-ledger-bracket cd-lane-${carrierSlot}`);
+      const fy = rowYOf(c.rowId);
+      if (fy !== undefined) el(layer, "line", { x1: hi, x2: hi, y1: by, y2: fy }, `cd-ledger-carry cd-lane-${carrierSlot}`);
+      pillAt((lo + hi) / 2, by, `via ${truncate(nameOf(c.rowId), 22)}`, carrierSlot);
+    }
+    const steps = [
+      ...h.route.feeders.map((st) => ({ st, slot: branchById.get(st.rowId)?.colorSlot ?? 0, feeder: true })),
+      ...h.route.exit.map((st) => ({ st, slot, feeder: false })),
+    ];
+    for (const { st, slot: stepSlot, feeder } of steps) {
+      const x = scene.xOfHash(st.hash);
+      const fromY = rowYOf(st.rowId);
+      const toY = rowYOf(st.intoRowId);
+      if (x === undefined || fromY === undefined || toY === undefined) continue;
+      const dir = toY > fromY ? 1 : -1;
+      el(layer, "line", { x1: x, x2: x, y1: fromY, y2: toY - dir * 6 }, `cd-ledger-route cd-lane-${stepSlot}`);
+      el(layer, "path", { d: `M${x - 4} ${toY - dir * 7} L${x} ${toY - dir} L${x + 4} ${toY - dir * 7} Z` }, `cd-ledger-arrow cd-lane-${stepSlot}`);
+      if (feeder) {
+        const label = `← ${truncate(nameOf(st.rowId), 20)}`;
+        pillAt(x + label.length * 2.85 + 14, (fromY + toY) / 2, label, stepSlot);
+      }
+    }
     if (h.ring) {
       const x = scene.xOfHash(h.ring);
       if (x !== undefined) el(layer, "circle", { cx: x, cy: y, r: 9 }, `cd-ledger-ring cd-lane-${slot}`);
     }
+    env.onRoute?.(rowId);
   }
   for (const [id, groups] of rowGroups) {
     for (const g of groups) {

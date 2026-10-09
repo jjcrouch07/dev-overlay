@@ -69,6 +69,26 @@ describe("the ledger on the page", () => {
     expect(Number(c.querySelector("svg.cd-graph-svg")!.getAttribute("width"))).toBe(840);
   });
 
+  it("says the route in words under the ledger: what came in, and where the branch went on", () => {
+    const c = render({ graph: talon() });
+    const bar = c.querySelector(".cd-route-bar") as HTMLElement;
+    expect(bar.textContent).toContain("Point at a branch"); // idle, and always there so the graph never changes height
+    fire(c.querySelector('g.cd-ledger-row[data-row-id="lane:6"]')!, "mouseenter"); // the alias pair: standings and tryout merged into it
+    expect(bar.textContent).toContain("Came in");
+    expect(bar.textContent).toContain("standings-inclusion");
+    expect(bar.textContent).toContain("tryout-event-builder");
+    expect(bar.textContent).toContain("Went on");
+    expect(bar.textContent).toContain("main");
+    fire(c.querySelector('g.cd-ledger-row[data-row-id="lane:6"]')!, "mouseleave");
+    expect(bar.textContent).toContain("Point at a branch");
+  });
+
+  it("a branch nothing merged into says it came in by its own commits only", () => {
+    const c = render({ graph: talon() });
+    fire(c.querySelector('g.cd-ledger-row[data-row-id="lane:1"]')!, "mouseenter"); // newest: merged straight into main
+    expect((c.querySelector(".cd-route-bar") as HTMLElement).textContent).toContain("only its own commits");
+  });
+
   it("a repo with only main draws one row and no separator text", () => {
     const g = modelFor(
       [{ hash: "a1", parents: [], refs: [], message: "a1", authorDate: "2026-02-01T00:00:00Z" }, { hash: "a2", parents: ["a1"], refs: [], message: "a2", authorDate: "2026-02-02T00:00:00Z" }],

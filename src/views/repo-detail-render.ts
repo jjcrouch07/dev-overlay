@@ -13,7 +13,7 @@ import { drawTrackScene, wireHairline, type TrackDrawEnv } from "./track-graph-d
 import { columnLayout, drawLedger } from "./ledger-draw";
 import { nextMagnify, railTransform, rightColumnsTransform, scrollForAnchor, svgUserScale } from "./magnify";
 import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
-import { formatCommitDate, formatRelativeTime, shortHash } from "../format";
+import { formatCommitDate, formatRelativeTime, formatShortDate, shortHash } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 
@@ -379,6 +379,59 @@ export function renderRepoDetail(
   });
   graphContainer.appendChild(magnifyBar);
   graphContainer.appendChild(graphCanvas);
+
+  // The route to the branch pointed at, in words. Always present (idle text when nothing is pointed at) so the graph's
+  // height never changes on hover, which would redraw it and lose the hover.
+  const routeBar = document.createElement("div");
+  routeBar.className = "cd-route-bar";
+  graphContainer.appendChild(routeBar);
+  function showRoute(rowId: string | null): void {
+    routeBar.replaceChildren();
+    const row = rowId === null ? undefined : ledger.branches.find((r) => r.id === rowId);
+    routeBar.classList.toggle("cd-route-idle", !row);
+    if (!row) {
+      routeBar.textContent = rowId === null ? "Point at a branch to see how its commits got there and where it went next." : "A name with no commits of its own has no route.";
+      return;
+    }
+    const h = highlightOf(row.id);
+    const nameOf = (id: string): string => (id === "main" ? mainLabel : (ledger.branches.find((r) => r.id === id)?.names[0]?.name ?? id));
+    const slotOf = (id: string): number => ledger.branches.find((r) => r.id === id)?.colorSlot ?? 0;
+    const add = (cls: string, text: string): void => {
+      const e = document.createElement("span");
+      e.className = cls;
+      e.textContent = text;
+      routeBar.appendChild(e);
+    };
+    const chip = (id: string): void => {
+      const c = document.createElement("span");
+      c.className = "cd-route-chip";
+      const dot = document.createElement("i");
+      dot.className = `cd-route-dot cd-lane-${slotOf(id)}`;
+      c.append(dot, nameOf(id));
+      routeBar.appendChild(c);
+    };
+    const when = (hash: string): string => formatShortDate(graphCommitsByHash.get(hash)?.authorDate ?? "");
+    add("cd-route-label", "Came in");
+    if (h.route.feeders.length === 0) add("cd-route-text", "only its own commits");
+    h.route.feeders.forEach((f, i) => {
+      if (i > 0) add("cd-route-text", "·");
+      chip(f.rowId);
+      add("cd-route-text", "→");
+      chip(f.intoRowId);
+      add("cd-route-when", when(f.hash));
+    });
+    add("cd-route-label cd-route-gap", "Went on");
+    if (h.route.exit.length === 0) add("cd-route-text", "nowhere yet: not merged");
+    else {
+      chip(row.id);
+      for (const step of h.route.exit) {
+        add("cd-route-text", "→");
+        chip(step.intoRowId);
+        add("cd-route-when", when(step.hash));
+      }
+    }
+  }
+  showRoute(null);
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
@@ -759,6 +812,7 @@ export function renderRepoDetail(
     // Removing the hovered node below never fires its mouseleave, which would otherwise leave
     // the tooltip showing for a node that no longer exists.
     hideTooltip();
+    showRoute(null); // the svg is rebuilt below, so no row is pointed at any more
 
     columns = columnLayout(currentContainerWidth());
     graphLeftPx = columns.left + 24;
@@ -925,7 +979,7 @@ export function renderRepoDetail(
       ledgerScene,
       ledger,
       { width: containerWidth, columns, timelineLeft: graphLeftPx, timelineRight: containerWidth - graphRightPx, yScale: magnify },
-      { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf }
+      { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf, onRoute: showRoute }
     );
     pinColumns();
     if (focusedRowId) {
