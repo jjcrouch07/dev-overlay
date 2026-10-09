@@ -6,6 +6,7 @@ import { getHeadCommit } from "../scanner/git-log";
 import { getActivityLevel, combineActivity, hasSessionHistory } from "../scanner/session-status";
 import { renderDashboard } from "./dashboard-render";
 import { filterHidden } from "../hidden-repos";
+import { createLoadingBar } from "./loading-bar";
 import { startClaudeCode } from "../actions/claude-launcher";
 import type { RepoSummary, WorktreeInfo, ActivityLevel } from "../types";
 import { join } from "node:path";
@@ -23,6 +24,9 @@ export class DashboardView extends ItemView {
   private onOpenRepo: (repo: RepoSummary) => void;
   private isRefreshing = false;
   private lastRenderedJson: string | null = null;
+  private lastRepos: RepoSummary[] | null = null;
+  private bodyEl!: HTMLElement;
+  private setLoading: (on: boolean) => void = () => {};
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -38,10 +42,26 @@ export class DashboardView extends ItemView {
     this.onOpenRepo = onOpenRepo;
   }
 
-  /** Re-render now, e.g. after the hidden list changed. */
-  async refreshNow(): Promise<void> {
-    this.lastRenderedJson = null;
-    await this.refresh();
+  /**
+   * After the hidden list changed: redraw instantly from the last scan, then rescan in the
+   * background (needed to show a repo that was just unhidden). The loading bar covers the rescan.
+   */
+  refreshNow(): void {
+    if (this.lastRepos) this.render(filterHidden(this.lastRepos, this.getHiddenRepos()));
+    void this.refresh();
+  }
+
+  private render(repos: RepoSummary[]): void {
+    this.lastRenderedJson = JSON.stringify(repos);
+    renderDashboard(this.bodyEl, repos, {
+      onOpenRepo: this.onOpenRepo,
+      onHideRepo: this.onHideRepo,
+      onStartClaudeCode: (repoPath) => {
+        startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
+          new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
+        });
+      },
+    });
   }
 
   getViewType(): string {
@@ -53,6 +73,9 @@ export class DashboardView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
+    this.contentEl.empty();
+    this.setLoading = createLoadingBar(this.contentEl).setLoading;
+    this.bodyEl = this.contentEl.createDiv();
     await this.refresh();
     this.timer = window.setInterval(() => void this.refresh(), this.pollIntervalMs);
   }
@@ -95,12 +118,13 @@ export class DashboardView extends ItemView {
   private async refresh(): Promise<void> {
     if (this.isRefreshing) return; // a scan from the previous tick is still running
     this.isRefreshing = true;
+    this.setLoading(true);
     try {
       let repoEntries: { name: string; path: string }[];
       try {
         repoEntries = await listRepos(this.vaultRoot);
       } catch (err) {
-        renderDashboard(this.contentEl, [], {
+        renderDashboard(this.bodyEl, [], {
           onOpenRepo: this.onOpenRepo,
           onStartClaudeCode: () => {},
         });
@@ -113,7 +137,7 @@ export class DashboardView extends ItemView {
       const results = await Promise.allSettled(
         repoEntries.map((entry) => this.scanRepo(entry.name, entry.path))
       );
-      const repos: RepoSummary[] = results.map((result, i) =>
+      const scanned: RepoSummary[] = results.map((result, i) =>
         result.status === "fulfilled"
           ? result.value
           : {
@@ -125,21 +149,14 @@ export class DashboardView extends ItemView {
             }
       );
 
-      const json = JSON.stringify(repos);
-      if (json === this.lastRenderedJson) return; // nothing changed since the last render
-      this.lastRenderedJson = json;
-
-      renderDashboard(this.contentEl, repos, {
-        onOpenRepo: this.onOpenRepo,
-        onHideRepo: this.onHideRepo,
-        onStartClaudeCode: (repoPath) => {
-          startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
-            new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
-          });
-        },
-      });
+      this.lastRepos = scanned;
+      // Re-filter: a repo may have been hidden while this scan was running.
+      const repos = filterHidden(scanned, this.getHiddenRepos());
+      if (JSON.stringify(repos) === this.lastRenderedJson) return; // nothing changed since the last render
+      this.render(repos);
     } finally {
       this.isRefreshing = false;
+      this.setLoading(false);
     }
   }
 }
