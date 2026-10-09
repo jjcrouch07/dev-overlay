@@ -1,4 +1,6 @@
-import { Plugin, PluginSettingTab, Setting, App, FileSystemAdapter, WorkspaceLeaf } from "obsidian";
+import { Plugin, PluginSettingTab, Setting, App, FileSystemAdapter, WorkspaceLeaf, Notice } from "obsidian";
+import { confirmDialog } from "./views/confirm-modal";
+import { addHidden, removeHidden } from "./hidden-repos";
 import { DashboardView, DASHBOARD_VIEW_TYPE } from "./views/dashboard-view";
 import { RepoDetailView, REPO_DETAIL_VIEW_TYPE } from "./views/repo-detail-view";
 import { DEFAULT_SETTINGS, type CodingDashboardSettings } from "./settings";
@@ -16,11 +18,22 @@ export default class CodingDashboardPlugin extends Plugin {
     this.registerView(
       DASHBOARD_VIEW_TYPE,
       (leaf) =>
-        new DashboardView(leaf, vaultRoot, this.settings.pollIntervalMs, (repo) =>
-          this.openRepoDetail(repo)
+        new DashboardView(
+          leaf,
+          vaultRoot,
+          this.settings.pollIntervalMs,
+          (repo) => this.openRepoDetail(repo),
+          () => this.settings.hiddenRepos,
+          (repo) => void this.hideRepo(repo.name, repo.path)
         )
     );
-    this.registerView(REPO_DETAIL_VIEW_TYPE, (leaf) => new RepoDetailView(leaf, this.settings.githubToken));
+    this.registerView(
+      REPO_DETAIL_VIEW_TYPE,
+      (leaf) =>
+        new RepoDetailView(leaf, this.settings.githubToken, (repoPath) =>
+          void this.hideRepo(repoPath.split("/").pop() ?? repoPath, repoPath)
+        )
+    );
 
     this.addRibbonIcon("layout-grid", "Open Coding Dashboard", () => this.openDashboard());
     this.addCommand({
@@ -49,6 +62,43 @@ export default class CodingDashboardPlugin extends Plugin {
       state: { repoName: repo.name, repoPath: repo.path },
     });
     this.app.workspace.revealLeaf(leaf);
+  }
+
+  private hiding = false;
+
+  /** Asks first, then hides. Folder on disk is never touched. */
+  async hideRepo(name: string, path: string): Promise<void> {
+    if (this.hiding) return;
+    this.hiding = true;
+    try {
+      const ok = await confirmDialog(this.app, {
+        title: `Hide ${name}?`,
+        message: "It will disappear from the dashboard. Files stay on disk. Unhide it any time in the plugin settings.",
+        confirmText: "Hide",
+      });
+      if (!ok) return;
+      this.settings.hiddenRepos = addHidden(this.settings.hiddenRepos, path);
+      await this.saveSettings();
+      for (const leaf of this.app.workspace.getLeavesOfType(REPO_DETAIL_VIEW_TYPE)) {
+        if ((leaf.view as RepoDetailView).getRepoPath() === path) leaf.detach();
+      }
+      await this.refreshDashboards();
+      new Notice(`Hid ${name}`);
+    } finally {
+      this.hiding = false;
+    }
+  }
+
+  async unhideRepo(path: string): Promise<void> {
+    this.settings.hiddenRepos = removeHidden(this.settings.hiddenRepos, path);
+    await this.saveSettings();
+    await this.refreshDashboards();
+  }
+
+  private async refreshDashboards(): Promise<void> {
+    for (const leaf of this.app.workspace.getLeavesOfType(DASHBOARD_VIEW_TYPE)) {
+      await (leaf.view as DashboardView).refreshNow();
+    }
   }
 
   async loadSettings(): Promise<void> {
@@ -97,5 +147,20 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
+
+    new Setting(this.containerEl).setName("Hidden repos").setHeading();
+    const hidden = this.plugin.settings.hiddenRepos;
+    if (hidden.length === 0) {
+      this.containerEl.createEl("p", { text: "None", cls: "setting-item-description" });
+    }
+    for (const path of hidden) {
+      new Setting(this.containerEl).setName(path.split("/").pop() ?? path).setDesc(path).addButton((button) =>
+        button.setButtonText("Unhide").onClick(async () => {
+          button.setDisabled(true);
+          await this.plugin.unhideRepo(path);
+          this.display();
+        })
+      );
+    }
   }
 }

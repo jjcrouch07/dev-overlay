@@ -108,6 +108,37 @@ describe("renderDashboard", () => {
     expect(card.querySelector(".cd-start-claude")).toBeNull();
   });
 
+  it("hide button on a card calls onHideRepo without opening the repo", () => {
+    const container = document.createElement("div");
+    const onOpenRepo = vi.fn();
+    const onHideRepo = vi.fn();
+    renderDashboard(container, repos, { onOpenRepo, onStartClaudeCode: () => {}, onHideRepo });
+    const btn = container.querySelector(".cd-hide-repo") as HTMLButtonElement;
+    expect(btn.getAttribute("aria-label")).toBe("Hide sample-repo");
+    btn.click();
+    expect(onHideRepo).toHaveBeenCalledWith(repos[0]);
+    expect(onOpenRepo).not.toHaveBeenCalled();
+  });
+
+  it("renders no hide button when onHideRepo is not provided", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, repos, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
+    expect(container.querySelector(".cd-hide-repo")).toBeNull();
+  });
+
+  it("shows a hide button on error cards too", () => {
+    const container = document.createElement("div");
+    const broken: RepoSummary[] = [
+      { name: "bad", path: "/vault/bad", activity: "idle", worktrees: [], error: "boom" },
+    ];
+    renderDashboard(container, broken, {
+      onOpenRepo: () => {},
+      onStartClaudeCode: () => {},
+      onHideRepo: () => {},
+    });
+    expect(container.querySelector(".cd-card-error .cd-hide-repo")).not.toBeNull();
+  });
+
   describe("double-submit guard on Start Claude Code", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());

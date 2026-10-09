@@ -70,9 +70,17 @@ export class RepoDetailView extends ItemView {
   // DOM. One-shot: never carried into a later, unrelated re-render.
   private pendingScrollToHash: string | undefined;
 
-  constructor(leaf: WorkspaceLeaf, githubToken: string) {
+  constructor(
+    leaf: WorkspaceLeaf,
+    githubToken: string,
+    private onHideRepo?: (repoPath: string) => void
+  ) {
     super(leaf);
     this.githubToken = githubToken;
+  }
+
+  getRepoPath(): string {
+    return this.repoPath;
   }
 
   getViewType(): string {
@@ -296,6 +304,7 @@ export class RepoDetailView extends ItemView {
 
   private callbacks() {
     return {
+      onHideRepo: this.onHideRepo,
       onStartClaudeCode: (repoPath: string) => {
         startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
           new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);

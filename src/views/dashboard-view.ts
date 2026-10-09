@@ -5,6 +5,7 @@ import { listRepos, listWorktrees } from "../scanner/repo-scanner";
 import { getHeadCommit } from "../scanner/git-log";
 import { getActivityLevel, combineActivity, hasSessionHistory } from "../scanner/session-status";
 import { renderDashboard } from "./dashboard-render";
+import { filterHidden } from "../hidden-repos";
 import { startClaudeCode } from "../actions/claude-launcher";
 import type { RepoSummary, WorktreeInfo, ActivityLevel } from "../types";
 import { join } from "node:path";
@@ -27,12 +28,20 @@ export class DashboardView extends ItemView {
     leaf: WorkspaceLeaf,
     vaultRoot: string,
     pollIntervalMs: number,
-    onOpenRepo: (repo: RepoSummary) => void
+    onOpenRepo: (repo: RepoSummary) => void,
+    private getHiddenRepos: () => string[] = () => [],
+    private onHideRepo?: (repo: RepoSummary) => void
   ) {
     super(leaf);
     this.vaultRoot = vaultRoot;
     this.pollIntervalMs = pollIntervalMs;
     this.onOpenRepo = onOpenRepo;
+  }
+
+  /** Re-render now, e.g. after the hidden list changed. */
+  async refreshNow(): Promise<void> {
+    this.lastRenderedJson = null;
+    await this.refresh();
   }
 
   getViewType(): string {
@@ -99,6 +108,8 @@ export class DashboardView extends ItemView {
         return;
       }
 
+      repoEntries = filterHidden(repoEntries, this.getHiddenRepos());
+
       const results = await Promise.allSettled(
         repoEntries.map((entry) => this.scanRepo(entry.name, entry.path))
       );
@@ -120,6 +131,7 @@ export class DashboardView extends ItemView {
 
       renderDashboard(this.contentEl, repos, {
         onOpenRepo: this.onOpenRepo,
+        onHideRepo: this.onHideRepo,
         onStartClaudeCode: (repoPath) => {
           startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
             new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);

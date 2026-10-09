@@ -142,8 +142,54 @@
   flex: 1 1 auto;
   overflow-wrap: anywhere;
 }
-.cd-detail-header .cd-start-claude {
+.cd-detail-header .cd-start-claude,
+.cd-detail-header .cd-hide-repo-detail {
   flex-shrink: 0;
+}
+.cd-hide-repo-detail:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- hide repo ---------- */
+.cd-card {
+  position: relative;
+}
+.cd-hide-repo {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  line-height: 1;
+  font-size: 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.cd-card:hover .cd-hide-repo,
+.cd-hide-repo:focus-visible {
+  opacity: 1;
+}
+.cd-hide-repo:hover {
+  color: var(--text-error);
+}
+.cd-hide-repo:disabled {
+  cursor: default;
+}
+@media (hover: none) {
+  .cd-hide-repo {
+    opacity: 1;
+  }
+}
+.cd-confirm-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
 }
 .cd-github-sync {
   font-family: var(--font-monospace);
