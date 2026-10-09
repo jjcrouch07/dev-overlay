@@ -1,0 +1,134 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { checkGasLive, orderCandidates } from "../../src/gas/gas-live";
+import type { ClaspApi, GasProject } from "../../src/gas/types";
+
+const execFileAsync = promisify(execFile);
+let repo: string;
+const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: repo })).stdout.trim();
+let c1: string, c2: string;
+beforeAll(async () => {
+  repo = await mkdtemp(join(tmpdir(), "coding-dashboard-gaslive-"));
+  await git("init", "-q", "-b", "main");
+  await git("config", "user.email", "t@t");
+  await git("config", "user.name", "t");
+  await writeFile(join(repo, "Code.js"), "v1");
+  await git("add", "-A");
+  await git("commit", "-q", "-m", "one");
+  c1 = await git("rev-parse", "HEAD");
+  await writeFile(join(repo, "Code.js"), "v2");
+  await git("add", "-A");
+  await git("commit", "-q", "-m", "two");
+  c2 = await git("rev-parse", "HEAD");
+});
+afterAll(async () => {
+  await rm(repo, { recursive: true, force: true });
+});
+
+const project: GasProject = { name: "", dir: "/x", scriptId: "S1", rootDir: "", gitPrefix: "" };
+
+/** A fake clasp whose "live" versions are folders of files written on demand. */
+function fakeApi(versions: Record<string, string | Error>, listed?: string[]): ClaspApi & { pulls: string[] } {
+  const pulls: string[] = [];
+  return {
+    pulls,
+    listDeployments: async () => (listed ?? Object.keys(versions)).map((ver) => ({ id: `id${ver}`, ver, description: "" })),
+    pullVersion: async (_p, ver) => {
+      pulls.push(ver);
+      const body = versions[ver];
+      if (body instanceof Error) throw body;
+      const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-fake-"));
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "Code.js"), body);
+      return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
+    },
+  };
+}
+
+describe("orderCandidates", () => {
+  it("puts main commits first, each group newest first", () => {
+    const commits = [
+      { hash: "b-new", lane: 1, authorDate: "2026-09-05T00:00:00Z" },
+      { hash: "m-old", lane: 0, authorDate: "2026-09-01T00:00:00Z" },
+      { hash: "m-new", lane: 0, authorDate: "2026-09-03T00:00:00Z" },
+      { hash: "b-old", lane: 2, authorDate: "2026-09-02T00:00:00Z" },
+    ];
+    expect(orderCandidates(commits)).toEqual(["m-new", "m-old", "b-new", "b-old"]);
+  });
+});
+
+describe("checkGasLive", () => {
+  // A getter, so every spread gets a fresh cache and tests cannot leak cached versions into each other.
+  const base = {
+    repoPath: "",
+    projects: [project],
+    candidates: [] as string[],
+    trunkTip: null as string | null,
+    get cache() {
+      return {};
+    },
+  };
+
+  it("matches each live version to its commit and labels it", async () => {
+    const api = fakeApi({ "5": "v1", "6": "v2" });
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api });
+    expect(live.projects[0].deployments).toEqual([
+      { ver: "6", label: "v6", matchHash: c2, differing: [] },
+      { ver: "5", label: "v5", matchHash: c1, differing: [] },
+    ]);
+  });
+
+  it("reports differing files when nothing matches", async () => {
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api: fakeApi({ "7": "uncommitted" }) });
+    expect(live.projects[0].deployments[0]).toEqual({ ver: "7", label: "v7", matchHash: null, differing: ["Code.js"] });
+  });
+
+  it("labels @HEAD as pushed and lists it first", async () => {
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2], trunkTip: c2, api: fakeApi({ "5": "v1", HEAD: "v2" }) });
+    expect(live.projects[0].deployments.map((d) => d.label)).toEqual(["pushed", "v5"]);
+  });
+
+  it("keeps the other versions when one fails to pull", async () => {
+    const api = fakeApi({ "5": "v1", "6": new Error("quota") });
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api });
+    const [six, five] = live.projects[0].deployments;
+    expect(six.error).toBe("quota");
+    expect(five.matchHash).toBe(c1);
+  });
+
+  it("reports a project-level error when deployments cannot be listed", async () => {
+    const api: ClaspApi = {
+      listDeployments: async () => {
+        throw new Error("Not logged in.");
+      },
+      pullVersion: async () => {
+        throw new Error("unused");
+      },
+    };
+    const live = await checkGasLive({ ...base, repoPath: repo, api });
+    expect(live.projects[0]).toMatchObject({ error: "Not logged in.", deployments: [] });
+  });
+
+  it("caches numbered versions (not HEAD) and does not pull them twice", async () => {
+    const cache = {};
+    const onCache = vi.fn();
+    const api = fakeApi({ "5": "v1", HEAD: "v2" });
+    await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, cache, api, onCache });
+    expect(Object.keys((cache as Record<string, Record<string, unknown>>).S1)).toEqual(["5"]);
+    const api2 = fakeApi({ "5": "v1", HEAD: "v2" });
+    await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, cache, api: api2 });
+    expect(api2.pulls).toEqual(["HEAD"]);
+  });
+
+  it("checks only the newest versions and reports how many exist", async () => {
+    const versions: Record<string, string> = {};
+    for (let i = 1; i <= 15; i++) versions[String(i)] = "v1";
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c1], trunkTip: c1, api: fakeApi(versions), maxVersions: 3 });
+    expect(live.projects[0].deployments.map((d) => d.ver)).toEqual(["15", "14", "13"]);
+    expect(live.projects[0].totalVersions).toBe(15);
+  });
+});
