@@ -43,12 +43,12 @@ describe("what a branch's ledger row says about merging", () => {
     expect(rowTip(render(), "open-work")).toContain("not merged into main");
   });
 
-  it("says in the Ended column that an unmerged branch is not in main, and that a merged one is", () => {
+  it("says in the route line under the ledger that an unmerged branch went nowhere yet", () => {
     const c = render();
-    const ended = (lane: number) => c.querySelector(`g.cd-ledger-rightrow[data-row-id="lane:${lane}"]`)!.textContent;
-    expect(ended(1)).toContain("not in main");
-    expect(ended(2)).toContain("in main");
-    expect(ended(2)).not.toContain("not in main");
+    const cell = Array.from(c.querySelectorAll("g.cd-ledger-name")).find((r) => r.textContent!.includes("open-work"))!;
+    cell.dispatchEvent(new Event("mouseenter"));
+    cell.dispatchEvent(new Event("focus"));
+    expect((c.querySelector(".cd-route-bar") as HTMLElement).textContent).toContain("nowhere yet");
   });
 });
 

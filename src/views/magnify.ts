@@ -31,8 +31,3 @@ export function svgUserScale(svg: SVGSVGElement): number {
 export function railTransform(scrollLeft: number, magnify: number): string {
   return `translate(${scrollLeft / magnify} 0) scale(${1 / magnify})`;
 }
-
-/** Pins the ledger's right columns to the right edge of the view at normal size: the drawing's right edge lands on the view's. */
-export function rightColumnsTransform(scrollLeft: number, magnify: number, viewWidth: number, drawingWidth: number): string {
-  return `translate(${(scrollLeft + viewWidth - drawingWidth) / magnify} 0) scale(${1 / magnify})`;
-}

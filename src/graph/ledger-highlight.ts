@@ -1,5 +1,5 @@
 import type { CommitGraph, TrackModel } from "../types";
-import type { Ledger } from "./ledger-model";
+import type { Ledger, LedgerBranchRow } from "./ledger-model";
 import type { ReachFn } from "./reach";
 
 /** A merge on the route: `rowId` joined `intoRowId` ("main" for the trunk) at the merge commit `hash`. */
@@ -23,6 +23,61 @@ export interface Highlight {
   /** What fed the branch (every branch merged into it, and into those) and where it went on to, up to main. */
   route: { feeders: RouteStep[]; exit: RouteStep[] };
   carried: Carried[];
+}
+
+interface Container {
+  rowId: string;
+  hash: string;
+}
+
+const containerCache = new WeakMap<Ledger, (row: LedgerBranchRow) => Container | undefined>();
+
+/**
+ * Which branch each branch went into, from git's parent links and not from the model's single merge target (which can say
+ * a branch merged into a later branch when it had already gone into an earlier one). Branch B went into C when a merge
+ * commit on C's history, that is not on B's own, has B's tip in its history through one parent only: that merge brought B
+ * in. A branch forked off another's tip did not join it. When several qualify the nearest (smallest history) wins, so a
+ * branch that went into newest and, through it, into exp reads as going into newest. Main counts as a container too.
+ */
+function containersFor(graph: CommitGraph, model: TrackModel, ledger: Ledger, reach: ReachFn): (row: LedgerBranchRow) => Container | undefined {
+  const cached = containerCache.get(ledger);
+  if (cached) return cached;
+  const mainTips = (model.tracks.find((t) => t.laneIndex === 0)?.strands ?? []).map((s) => s.tipHash);
+  const candidates = [...ledger.branches.map((r) => ({ id: r.id, tips: r.tips })), { id: "main", tips: mainTips }];
+  const sizes = new Map(candidates.map((c) => [c.id, reach(c.tips)] as const));
+  const merges = graph.commits.filter((c) => (c.parents?.length ?? 0) >= 2);
+  const results = new Map<string, Container | undefined>();
+  const fn = (row: LedgerBranchRow): Container | undefined => {
+    if (results.has(row.id)) return results.get(row.id);
+    const own = reach(row.tips);
+    const has = (set: Set<string>): boolean => row.tips.length > 0 && row.tips.every((t) => set.has(t));
+    let best: Container | undefined;
+    let bestSize = Infinity;
+    for (const cand of candidates) {
+      if (cand.id === row.id) continue;
+      const rc = sizes.get(cand.id)!;
+      if (rc.size >= bestSize || !has(rc)) continue;
+      let hash: string | undefined;
+      let when = Infinity;
+      for (const m of merges) {
+        if (!rc.has(m.hash) || own.has(m.hash) || !has(reach([m.hash]))) continue;
+        if (!(m.parents ?? []).some((p) => !has(reach([p])))) continue;
+        const t = Date.parse(m.authorDate);
+        if (t < when) {
+          when = t;
+          hash = m.hash;
+        }
+      }
+      if (hash) {
+        best = { rowId: cand.id, hash };
+        bestSize = rc.size;
+      }
+    }
+    results.set(row.id, best);
+    return best;
+  };
+  containerCache.set(ledger, fn);
+  return fn;
 }
 
 const nothing = (): Highlight => ({ neutral: new Set(), added: new Set(), bandEndHash: null, ring: null, route: { feeders: [], exit: [] }, carried: [] });
@@ -56,39 +111,40 @@ export function highlightFor(graph: CommitGraph, model: TrackModel, ledger: Ledg
     }
   }
 
-  const rowIdOfLane = (lane: number): string => (lane === 0 ? "main" : `lane:${lane}`);
   const route: Highlight["route"] = { feeders: [], exit: [] };
   const carried: Carried[] = [];
   if (branch) {
-    const rowOfLane = new Map(ledger.branches.map((r) => [r.laneIndex, r]));
-    const seen = new Set<number>([branch.laneIndex]);
-    const walk = (lane: number): void => {
+    const containerOf = containersFor(graph, model, ledger, reach);
+    const walk = (id: string, seen: Set<string>): void => {
       for (const r of ledger.branches) {
-        if (r.targetLane !== lane || seen.has(r.laneIndex) || !r.mergeHash) continue;
-        seen.add(r.laneIndex);
-        route.feeders.push({ rowId: r.id, intoRowId: rowIdOfLane(lane), hash: r.mergeHash });
-        walk(r.laneIndex);
+        const c = containerOf(r);
+        if (!c || c.rowId !== id || seen.has(r.id)) continue;
+        seen.add(r.id);
+        route.feeders.push({ rowId: r.id, intoRowId: id, hash: c.hash });
+        walk(r.id, seen);
       }
     };
-    walk(branch.laneIndex);
-    const gone = new Set<number>([branch.laneIndex]);
-    for (let cur: typeof branch | undefined = branch; cur && cur.targetLane !== null && cur.mergeHash; ) {
-      route.exit.push({ rowId: cur.id, intoRowId: rowIdOfLane(cur.targetLane), hash: cur.mergeHash });
-      if (cur.targetLane === 0 || gone.has(cur.targetLane)) break;
-      gone.add(cur.targetLane);
-      cur = rowOfLane.get(cur.targetLane);
+    walk(branch.id, new Set([branch.id]));
+    const gone = new Set<string>([branch.id]);
+    for (let cur: typeof branch | undefined = branch; cur; ) {
+      const c = containerOf(cur);
+      if (!c) break;
+      route.exit.push({ rowId: cur.id, intoRowId: c.rowId, hash: c.hash });
+      if (c.rowId === "main" || gone.has(c.rowId)) break;
+      gone.add(c.rowId);
+      cur = ledger.branches.find((r) => r.id === c.rowId);
     }
-    // Main commits the branch has: those from its fork point, and those a merged-in branch brought with it.
+    // Main commits the branch has: those from its fork point, and those a branch that merged into it brought with it.
     if (branch.forkHash) {
       const mainTicks = new Set(model.tracks.find((t) => t.laneIndex === 0)?.ticks ?? []);
-      const claimed = new Set<string>();
-      for (const hash of reach([branch.forkHash])) claimed.add(hash);
-      for (const f of ledger.branches) {
-        if (f.targetLane !== branch.laneIndex) continue;
+      const claimed = new Set<string>(reach([branch.forkHash]));
+      for (const f of route.feeders) {
+        if (f.intoRowId !== branch.id) continue;
+        const tips = ledger.branches.find((r) => r.id === f.rowId)?.tips ?? [];
         const hashes = new Set<string>();
-        for (const hash of reach(f.tips)) if (mainTicks.has(hash) && !claimed.has(hash)) hashes.add(hash);
+        for (const hash of reach(tips)) if (mainTicks.has(hash) && !claimed.has(hash)) hashes.add(hash);
         for (const hash of hashes) claimed.add(hash);
-        if (hashes.size > 0) carried.push({ rowId: f.id, hashes });
+        if (hashes.size > 0) carried.push({ rowId: f.rowId, hashes });
       }
     }
   }

@@ -54,16 +54,12 @@ const tip = (c: HTMLElement, el: Element): string => {
 };
 
 describe("a branch that merged into another branch on its way to main", () => {
-  it("lands its merge on the merge into that branch, not on the main commit, and its row says where it ended", () => {
+  it("lands its merge on the merge into that branch, not on the main commit", () => {
     expect(mergeHash(graph, "inner")).toBe("x1");
-    const ended = render().querySelector('g.cd-ledger-rightrow[data-row-id="lane:1"]')!.textContent!;
-    expect(ended).toContain("→ combined");
   });
 
   it("leaves the branch that reached main directly landing on the main commit", () => {
     expect(mergeHash(graph, "combined")).toBe("m1");
-    const ended = render().querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!.textContent!;
-    expect(ended).toContain("→ main");
   });
 
   it("sits the inner branch under the one it merged into", () => {

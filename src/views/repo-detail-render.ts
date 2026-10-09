@@ -11,7 +11,7 @@ import type { BranchSync } from "../scanner/git-log";
 import { renderGraphFilter } from "./graph-filter";
 import { drawTrackScene, wireHairline, type TrackDrawEnv } from "./track-graph-draw";
 import { columnLayout, drawLedger } from "./ledger-draw";
-import { nextMagnify, railTransform, rightColumnsTransform, scrollForAnchor, svgUserScale } from "./magnify";
+import { nextMagnify, railTransform, scrollForAnchor, svgUserScale } from "./magnify";
 import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, formatShortDate, shortHash } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
@@ -554,13 +554,10 @@ export function renderRepoDetail(
   // back to 1x to stay on its edge at normal size.
   function pinColumns(): void {
     const left = svg.querySelector("g.cd-ledger-left");
-    const right = svg.querySelector("g.cd-ledger-right");
     if (magnify > 1) {
       left?.setAttribute("transform", railTransform(graphCanvas.scrollLeft, magnify));
-      right?.setAttribute("transform", rightColumnsTransform(graphCanvas.scrollLeft, magnify, graphCanvas.clientWidth || currentContainerWidth(), currentContainerWidth()));
     } else {
       left?.removeAttribute("transform");
-      right?.removeAttribute("transform");
     }
   }
   graphCanvas.addEventListener("scroll", () => {

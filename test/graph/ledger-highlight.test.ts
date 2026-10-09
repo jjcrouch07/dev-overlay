@@ -127,6 +127,53 @@ describe("highlightFor, how commits reached a branch", () => {
     expect(h.carried).toEqual([]);
   });
 
+  it("joins a branch to the nearest branch it went into, not the one the model picked as its single merge", () => {
+    // like talon-hub: standings went into newest, newest into exp, exp into main; exp's own merge also contains standings
+    const d = [
+      commit("m1", [], "2026-02-01T00:00:00Z"),
+      commit("m2", ["m1"], "2026-02-02T00:00:00Z"),
+      commit("m3", ["m2"], "2026-02-03T00:00:00Z"),
+      commit("m4", ["m3"], "2026-02-06T00:00:00Z"),
+      commit("n1", ["m1"], "2026-02-02T12:00:00Z"),
+      commit("s1", ["m3"], "2026-02-04T00:00:00Z"),
+      commit("n2", ["n1", "s1"], "2026-02-05T00:00:00Z"),
+      commit("e1", ["m4"], "2026-02-06T12:00:00Z"),
+      commit("x", ["e1", "n2"], "2026-02-07T00:00:00Z"),
+      commit("m5", ["m4", "x"], "2026-02-08T00:00:00Z"),
+    ];
+    const t = [{ name: "main", tipHash: "m5" }, { name: "exp", tipHash: "x" }, { name: "newest", tipHash: "n2" }, { name: "standings", tipHash: "s1" }];
+    const { graph: g2, model: m2 } = modelFor(d, t, t);
+    const l2 = buildLedger(g2, m2);
+    const r2 = makeReach(g2);
+    const id = (name: string) => `lane:${trackNamed(m2, name)!.laneIndex}`;
+    const h = highlightFor(g2, m2, l2, id("standings"), r2);
+    expect(h.route.exit).toEqual([
+      { rowId: id("standings"), intoRowId: id("newest"), hash: "n2" },
+      { rowId: id("newest"), intoRowId: id("exp"), hash: "x" },
+      { rowId: id("exp"), intoRowId: "main", hash: "m5" },
+    ]);
+    const e = highlightFor(g2, m2, l2, id("exp"), r2);
+    expect(e.route.feeders).toEqual([
+      { rowId: id("newest"), intoRowId: id("exp"), hash: "x" },
+      { rowId: id("standings"), intoRowId: id("newest"), hash: "n2" },
+    ]);
+  });
+
+  it("a branch that was only forked off another one did not join it", () => {
+    const d = [
+      commit("m1", [], "2026-02-01T00:00:00Z"),
+      commit("a1", ["m1"], "2026-02-02T00:00:00Z"),
+      commit("b1", ["a1"], "2026-02-03T00:00:00Z"), // b forks off a's tip
+    ];
+    const t = [{ name: "main", tipHash: "m1" }, { name: "a", tipHash: "a1" }, { name: "b", tipHash: "b1" }];
+    const { graph: g2, model: m2 } = modelFor(d, t, t);
+    const l2 = buildLedger(g2, m2);
+    const r2 = makeReach(g2);
+    const id = (name: string) => `lane:${trackNamed(m2, name)!.laneIndex}`;
+    expect(highlightFor(g2, m2, l2, id("b"), r2).route).toEqual({ feeders: [], exit: [] });
+    expect(highlightFor(g2, m2, l2, id("a"), r2).route.feeders).toEqual([]);
+  });
+
   it("names and unknown rows have no route and nothing carried", () => {
     for (const id of ["main", "lane:99"]) {
       const h = at(id);

@@ -62,47 +62,26 @@ describe("fit in the columns", () => {
     const { svg } = setup();
     expect(svg.querySelector("text.cd-ledger-sep")!.textContent!.length * 5.6).toBeLessThanOrEqual(200);
   });
-
-  it("Ended text leaves room for its chip inside the column", () => {
-    const { svg } = setup();
-    for (const row of Array.from(svg.querySelectorAll("g.cd-ledger-rightrow"))) {
-      const chip = row.querySelector("rect.cd-ledger-chip");
-      const muted = row.querySelector("text.cd-ledger-muted");
-      if (!chip || !muted || muted.textContent === "—") continue;
-      const rightX = 1400 - 380;
-      const right = Number(muted.getAttribute("x")) + muted.textContent!.length * 5.6;
-      if (Number(muted.getAttribute("x")) < rightX + 230) expect(right, row.textContent!).toBeLessThanOrEqual(rightX + 230 - 6);
-    }
-  });
 });
 
 describe("review fixes", () => {
-  it("a very narrow pane drops the Ended column too, so the timeline keeps room", () => {
-    expect(columnLayout(600)).toMatchObject({ showEnded: false, showWhere: false, showStarted: false, left: 220, right: 0 });
-    expect(columnLayout(800)).toMatchObject({ showEnded: true, right: 230 });
+  it("there is no Ended or Where column at any width, so the timeline keeps the room", () => {
+    for (const w of [600, 800, 1000, 1400]) expect(columnLayout(w).right, String(w)).toBe(0);
     const { svg } = setup({ width: 600 });
-    expect([...svg.querySelectorAll("g.cd-ledger-right text")].map((t) => t.textContent)).toEqual([]);
+    expect(svg.querySelector("g.cd-ledger-right")).toBeNull();
+    expect(svg.textContent).not.toMatch(/Ended|Where/);
     expect(svg.querySelectorAll("g.cd-ledger-row")).toHaveLength(6); // rows and hover still work
   });
 
-  it("the Where column shows its words in full, not cut to 20 characters", () => {
+  it("a long Started text is cut in the name, never in the date", () => {
     const { svg } = setup();
-    const main = svg.querySelector('g.cd-ledger-rightrow[data-row-id="main"]')!.textContent!;
-    expect(main).toContain("GitHub and your machine");
-    expect(main).not.toContain("your mac…");
-  });
-
-  it("a long Started or Ended text is cut in the name, never in the date", () => {
-    const { svg } = setup();
-    const ended = svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!.textContent!;
-    expect(ended).toMatch(/→ feature\/.*… · [A-Z][a-z]{2} \d+/);
     const started = svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:4"]')!.textContent!;
     expect(started).toMatch(/… · [A-Z][a-z]{2} \d+/);
   });
 
   it("a name on a main commit says so, with the date", () => {
     const { svg } = setup();
-    const jv = svg.querySelector('g.cd-ledger-rightrow[data-row-id^="name:feature/jv"]')!.textContent!;
+    const jv = svg.querySelector('g.cd-ledger-leftrow[data-row-id^="name:feature/jv"]')!.textContent!;
     expect(jv).toContain("main commit · ");
     expect(jv).toMatch(/[A-Z][a-z]{2} \d+/);
   });
@@ -117,7 +96,7 @@ describe("review fixes", () => {
     const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
     const env: LedgerDrawEnv = { showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: () => "", tickText: () => "", isDimmed: () => false, worktreeBranches: new Set(), highlightOf: () => ({ neutral: new Set(), added: new Set(), bandEndHash: null, ring: null, route: { feeders: [], exit: [] }, carried: [] }) };
     drawLedger(svg, scene, ledger, { width: 1400, columns: columnLayout(1400), timelineLeft: 400, timelineRight: 1000, yScale: 1 }, env);
-    const row = svg.querySelector('g.cd-ledger-rightrow[data-row-id^="name:ptr"]')!.textContent!;
+    const row = svg.querySelector('g.cd-ledger-leftrow[data-row-id^="name:ptr"]')!.textContent!;
     expect(row).not.toContain("main commit");
     expect(row).toContain("branch commit · ");
   });
@@ -133,10 +112,9 @@ describe("review fixes", () => {
 });
 
 describe("columnLayout", () => {
-  it("drops Where under 1100px and Started from under 900px", () => {
-    expect(columnLayout(1400)).toMatchObject({ showStarted: true, showWhere: true, left: 370, right: 380 });
-    expect(columnLayout(1000)).toMatchObject({ showStarted: true, showWhere: false, left: 370, right: 230 });
-    expect(columnLayout(800)).toMatchObject({ showStarted: false, showWhere: false, left: 220, right: 230 });
+  it("drops Started from under 900px, and never has a right column", () => {
+    expect(columnLayout(1400)).toMatchObject({ showStarted: true, left: 370, right: 0 });
+    expect(columnLayout(800)).toMatchObject({ showStarted: false, left: 220, right: 0 });
   });
 });
 
@@ -144,9 +122,7 @@ describe("drawLedger structure", () => {
   it("draws pinned left and right column groups with headings and a row group per branch and name", () => {
     const { svg, ledger } = setup();
     const left = svg.querySelector("g.cd-ledger-left")!;
-    const right = svg.querySelector("g.cd-ledger-right")!;
     expect([...left.querySelectorAll("text.cd-ledger-head")].map((t) => t.textContent)).toEqual(["Branch", "Started from"]);
-    expect([...right.querySelectorAll("text.cd-ledger-head")].map((t) => t.textContent)).toEqual(["Ended", "Where"]);
     expect(svg.querySelectorAll("g.cd-ledger-row")).toHaveLength(ledger.branches.length + ledger.names.length);
     expect(left.querySelectorAll("g.cd-ledger-leftrow")).toHaveLength(ledger.branches.length + ledger.names.length + 1); // + main
   });
@@ -156,12 +132,8 @@ describe("drawLedger structure", () => {
     const row = svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:2"]')!;
     expect(row.textContent).toContain("feature/standings-"); // cut to fit the column at depth 1; the tooltip has the full name
     expect(row.textContent).toContain("main · Aug");
-    const right = svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!;
-    expect(right.textContent).toContain("in main");
-    expect(right.textContent).toContain("→ feature/physic");
-    expect(right.textContent).toContain("only on your machine");
-    const name = svg.querySelector('g.cd-ledger-rightrow[data-row-id^="name:feature/jv"]')!;
-    expect(name.textContent).toContain("name only");
+    const started = svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:4"]')!;
+    expect(started.textContent).toMatch(/feature\/sta.*… · [A-Z][a-z]{2} \d+/); // tryout started off standings' commit (named, cut to fit, with its date)
   });
 
   it("branch ticks keep the tick contract so a commit can be flashed and read", () => {
@@ -202,13 +174,19 @@ describe("drawLedger hover", () => {
     expect(litHashes(svg)).toEqual(expectedLit(scene, ["m1", "m2", "m3"]));
     expect(partHashes(svg)).toEqual(expectedPart(scene, ["m1", "m2", "m3"]));
     // a soft column behind each lit tick, not a band over everything between
-    expect(layer.querySelectorAll("rect.cd-ledger-litcol").length).toBe(litHashes(svg).length + partHashes(svg).length);
+    // (ticks close together share one column, so the tint does not pile up into a solid block)
+    const cols = [...layer.querySelectorAll("rect.cd-ledger-litcol")].map((r) => [Number(r.getAttribute("x")), Number(r.getAttribute("x")) + Number(r.getAttribute("width"))]);
+    expect(cols.length).toBeGreaterThan(0);
+    for (const t of scene.trunk.ticks.filter((tk) => [...litHashes(svg), ...partHashes(svg)].includes(tk.hash))) {
+      expect(cols.some(([a, b]) => a <= t.x && t.x <= b), t.hash).toBe(true);
+    }
+    for (let i = 1; i < cols.length; i++) expect(cols[i][0]).toBeGreaterThan(cols[i - 1][1]); // none overlap
     expect(layer.querySelector("rect.cd-ledger-band")).toBeNull();
     expect(layer.querySelector("circle.cd-ledger-ring")).toBeNull();
     const groups = svg.querySelectorAll(
-      'g.cd-ledger-row[data-row-id="lane:2"], g.cd-ledger-leftrow[data-row-id="lane:2"], g.cd-ledger-rightrow[data-row-id="lane:2"]'
+      'g.cd-ledger-row[data-row-id="lane:2"], g.cd-ledger-leftrow[data-row-id="lane:2"]'
     );
-    expect(groups).toHaveLength(3);
+    expect(groups).toHaveLength(2);
     for (const g of groups) expect(g.classList.contains("cd-ledger-row-on")).toBe(true);
   });
 
@@ -240,9 +218,9 @@ describe("drawLedger hover", () => {
 
   it("the left and right cells of a row light it too, and keyboard focus on the name cell does the same", () => {
     const { svg } = setup();
-    fire(svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!, "mouseenter");
+    fire(svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:2"]')!, "mouseenter");
     expect(svg.querySelectorAll("g.cd-ledger-highlight rect.cd-ledger-litcol").length).toBeGreaterThan(0);
-    fire(svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!, "mouseleave");
+    fire(svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:2"]')!, "mouseleave");
     fire(svg.querySelector('g.cd-ledger-name[data-row-id="lane:2"]')!, "focus");
     expect(svg.querySelectorAll("g.cd-ledger-highlight rect.cd-ledger-litcol").length).toBeGreaterThan(0);
     fire(svg.querySelector('g.cd-ledger-name[data-row-id="lane:2"]')!, "blur");
@@ -259,11 +237,11 @@ describe("drawLedger hover", () => {
     expect(layer.querySelectorAll("circle.cd-ledger-ring")).toHaveLength(1);
   });
 
-  it("the row's hover area runs edge to edge, from the left column to the right column", () => {
+  it("the row's hover area runs edge to edge, from the left column to the edge", () => {
     const { svg } = setup();
     const hit = svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"] rect.cd-ledger-hit')!;
     expect(Number(hit.getAttribute("x"))).toBe(370);
-    expect(Number(hit.getAttribute("x")) + Number(hit.getAttribute("width"))).toBe(1400 - 380);
+    expect(Number(hit.getAttribute("x")) + Number(hit.getAttribute("width"))).toBe(1400);
   });
 
   it("the main row lights nothing", () => {
@@ -356,7 +334,7 @@ describe("drawLedger route (option D)", () => {
   it("tints the rows that fed in, and says the route to the page", () => {
     const { svg, idOf, onRoute } = routeSetup();
     fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!, "mouseenter");
-    for (const sel of [`g.cd-ledger-row`, `g.cd-ledger-leftrow`, `g.cd-ledger-rightrow`]) {
+    for (const sel of [`g.cd-ledger-row`, `g.cd-ledger-leftrow`]) {
       expect(svg.querySelector(`${sel}[data-row-id="${idOf("standings")}"]`)!.classList.contains("cd-ledger-row-feed")).toBe(true);
       expect(svg.querySelector(`${sel}[data-row-id="${idOf("newest")}"]`)!.classList.contains("cd-ledger-row-feed")).toBe(false);
     }
