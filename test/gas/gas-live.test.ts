@@ -110,9 +110,17 @@ describe("checkGasLive", () => {
     },
   };
 
+  it("by default checks only the newest numbered version (plus @HEAD), never pulling older ones", async () => {
+    const api = fakeApi({ "5": "v1", "6": "v2", "7": "v2", HEAD: "v2" });
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api });
+    expect(live.projects[0].deployments.map((d) => d.ver)).toEqual(["HEAD", "7"]);
+    expect(api.pulls.sort()).toEqual(["7", "HEAD"]);
+    expect(live.projects[0].totalVersions).toBe(3);
+  });
+
   it("matches each live version to its commit and labels it", async () => {
     const api = fakeApi({ "5": "v1", "6": "v2" });
-    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api });
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api, maxVersions: 2 });
     expect(live.projects[0].deployments).toEqual([
       { ver: "6", label: "v6", matchHash: c2, differing: [] },
       { ver: "5", label: "v5", matchHash: c1, differing: [] },
@@ -131,7 +139,7 @@ describe("checkGasLive", () => {
 
   it("keeps the other versions when one fails to pull", async () => {
     const api = fakeApi({ "5": "v1", "6": new Error("quota") });
-    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api });
+    const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api, maxVersions: 2 });
     const [six, five] = live.projects[0].deployments;
     expect(six.error).toBe("quota");
     expect(five.matchHash).toBe(c1);

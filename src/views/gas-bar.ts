@@ -78,7 +78,7 @@ export function gasBarContent(view: GasView, markers: GasMarkers, mainName: stri
       raise("warn");
     }
     const checked = project.deployments.filter((d) => d.ver !== "HEAD").length;
-    if (project.totalVersions > checked) lines.push([t(`Checked the newest ${checked} of ${project.totalVersions} versions.`)]);
+    if (project.totalVersions > checked) lines.push([t(`Showing the newest of ${project.totalVersions} live versions.`)]);
   }
   if (view.error) {
     lines.push([t(`Last check failed: ${view.error}`)]);
