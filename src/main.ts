@@ -71,19 +71,25 @@ export default class CodingDashboardPlugin extends Plugin {
     if (this.hiding) return;
     this.hiding = true;
     try {
-      const ok = await confirmDialog(this.app, {
-        title: `Hide ${name}?`,
-        message: "It will disappear from the dashboard. Files stay on disk. Unhide it any time in the plugin settings.",
-        confirmText: "Hide",
-      });
-      if (!ok) return;
-      this.settings.hiddenRepos = addHidden(this.settings.hiddenRepos, path);
-      await this.saveSettings();
-      for (const leaf of this.app.workspace.getLeavesOfType(REPO_DETAIL_VIEW_TYPE)) {
-        if ((leaf.view as RepoDetailView).getRepoPath() === path) leaf.detach();
-      }
-      await this.refreshDashboards();
-      new Notice(`Hid ${name}`);
+      const ok = await confirmDialog(
+        this.app,
+        {
+          title: `Hide ${name}?`,
+          message:
+            "It will disappear from the dashboard. Files stay on disk. Unhide it any time in the plugin settings.",
+          confirmText: "Hide",
+          busyText: "Hiding…",
+        },
+        async () => {
+          this.settings.hiddenRepos = addHidden(this.settings.hiddenRepos, path);
+          await this.saveSettings();
+          for (const leaf of this.app.workspace.getLeavesOfType(REPO_DETAIL_VIEW_TYPE)) {
+            if ((leaf.view as RepoDetailView).getRepoPath() === path) leaf.detach();
+          }
+          this.refreshDashboards(); // instant redraw; the rescan runs behind the loading bar
+        }
+      );
+      if (ok) new Notice(`Hid ${name}`);
     } finally {
       this.hiding = false;
     }
@@ -92,12 +98,12 @@ export default class CodingDashboardPlugin extends Plugin {
   async unhideRepo(path: string): Promise<void> {
     this.settings.hiddenRepos = removeHidden(this.settings.hiddenRepos, path);
     await this.saveSettings();
-    await this.refreshDashboards();
+    this.refreshDashboards();
   }
 
-  private async refreshDashboards(): Promise<void> {
+  private refreshDashboards(): void {
     for (const leaf of this.app.workspace.getLeavesOfType(DASHBOARD_VIEW_TYPE)) {
-      await (leaf.view as DashboardView).refreshNow();
+      (leaf.view as DashboardView).refreshNow();
     }
   }
 
