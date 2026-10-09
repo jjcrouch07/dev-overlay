@@ -120,7 +120,15 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     if (g && geom) el(g, "circle", { cx: mark.x, cy: geom.y, r: 5 }, `cd-ledger-name-ring cd-lane-${mark.colorSlot}`);
     if (mark.onMain) el(svg, "rect", { x: mark.x - 8, y: mainRow.y - 17, width: 16, height: 7, rx: 3.5 }, `cd-ledger-name-pill cd-lane-${mark.colorSlot}`);
   }
-  for (const ring of scene.mainRings) el(svg, "circle", { cx: ring.x, cy: mainRow.y, r: 5 }, `cd-ledger-merge-ring cd-lane-${ring.colorSlot}`);
+  // A ring on main: where that branch merged into it. Said in words when pointed at, since nothing else explains it.
+  for (const ring of scene.mainRings) {
+    const c = el(svg, "circle", { cx: ring.x, cy: mainRow.y, r: 5, "data-row-id": ring.rowId }, `cd-ledger-merge-ring cd-lane-${ring.colorSlot}`);
+    const words = `${branchById.get(ring.rowId)?.names.map((n) => n.name).join(" / ") ?? ""} merged into ${ledger.mainName} here`;
+    const show = (event: Event): void => env.showTooltip(event as MouseEvent, words);
+    c.addEventListener("mouseenter", show);
+    c.addEventListener("mousemove", show);
+    c.addEventListener("mouseleave", () => env.hideTooltip());
+  }
 
   // ---- the highlight layer, refilled on every hover
   const layer = el(svg, "g", { "pointer-events": "none" }, "cd-ledger-highlight");

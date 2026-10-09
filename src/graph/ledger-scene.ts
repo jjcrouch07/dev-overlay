@@ -27,7 +27,7 @@ export interface LedgerRowGeom { id: string; kind: "main" | "branch" | "name"; t
 export interface LedgerBar { rowId: string; colorSlot: number; x0: number; x1: number; merged: boolean }
 export interface LedgerTick { rowId: string; hash: string; x: number }
 export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number }
-export interface LedgerRing { x: number; colorSlot: number }
+export interface LedgerRing { rowId: string; x: number; colorSlot: number }
 export interface LedgerNameMark { rowId: string; hash: string; x: number; colorSlot: number; onMain: boolean }
 
 export interface LedgerScene {
@@ -103,7 +103,7 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
     }
     if (forkX !== undefined) links.push({ rowId: row.id, kind: "fork", x: forkX, colorSlot: row.colorSlot });
     if (mergeX !== undefined) links.push({ rowId: row.id, kind: "merge", x: mergeX, colorSlot: row.colorSlot });
-    if (row.targetLane === 0 && mergeX !== undefined) mainRings.push({ x: mergeX, colorSlot: row.colorSlot });
+    if (row.targetLane === 0 && mergeX !== undefined) mainRings.push({ rowId: row.id, x: mergeX, colorSlot: row.colorSlot });
   }
 
   let separatorY: number | null = null;

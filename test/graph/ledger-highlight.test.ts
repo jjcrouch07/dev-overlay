@@ -159,6 +159,28 @@ describe("highlightFor, how commits reached a branch", () => {
     ]);
   });
 
+  it("a branch that went into main and also into a branch that never reached main goes on to main", () => {
+    // like hcs response-sheet-v3: main merged it (m4), and an unmerged mirror branch merged it later (mr)
+    const d = [
+      commit("m1", [], "2026-02-01T00:00:00Z"),
+      commit("m2", ["m1"], "2026-02-02T00:00:00Z"),
+      commit("m3", ["m2"], "2026-02-03T00:00:00Z"),
+      commit("v1", ["m1"], "2026-02-02T12:00:00Z"),
+      commit("p1", ["m1"], "2026-02-04T00:00:00Z"),
+      commit("m4", ["m3", "v1"], "2026-02-05T00:00:00Z"),
+      commit("mr", ["p1", "v1"], "2026-02-06T00:00:00Z"),
+    ];
+    const t = [{ name: "main", tipHash: "m4" }, { name: "v3", tipHash: "v1" }, { name: "mirror", tipHash: "mr" }];
+    const { graph: g2, model: m2 } = modelFor(d, t, t);
+    const l2 = buildLedger(g2, m2);
+    const r2 = makeReach(g2);
+    const id = (name: string) => `lane:${trackNamed(m2, name)!.laneIndex}`;
+    expect(highlightFor(g2, m2, l2, id("v3"), r2).route.exit).toEqual([{ rowId: id("v3"), intoRowId: "main", hash: "m4" }]);
+    // the mirror branch did take it in, and says so as something that fed it
+    expect(highlightFor(g2, m2, l2, id("mirror"), r2).route.feeders).toEqual([{ rowId: id("v3"), intoRowId: id("mirror"), hash: "mr" }]);
+    expect(highlightFor(g2, m2, l2, id("mirror"), r2).route.exit).toEqual([]);
+  });
+
   it("a branch that was only forked off another one did not join it", () => {
     const d = [
       commit("m1", [], "2026-02-01T00:00:00Z"),
