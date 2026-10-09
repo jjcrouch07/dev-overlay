@@ -1,0 +1,74 @@
+import type { GasLive } from "../gas/types";
+import type { Ledger } from "./ledger-model";
+import type { LedgerScene } from "./ledger-scene";
+import type { CommitGraph } from "../types";
+
+export interface GasMark {
+  hash: string;
+  shortHash: string;
+  rowId: string;
+  x: number;
+  y: number;
+  label: string;
+  ver: string;
+  onMain: boolean;
+  notLive: number;
+  branchName?: string;
+}
+export interface GasNoMatch {
+  label: string;
+  ver: string;
+  differing: string[];
+}
+export interface GasMarkers {
+  marks: GasMark[];
+  zone: { x: number; notLive: number } | null;
+  noMatch: GasNoMatch[];
+}
+
+export function deployLabel(projectName: string, d: { label: string }): string {
+  return projectName ? `${d.label} · ${projectName}` : d.label;
+}
+
+export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: CommitGraph; live: GasLive | undefined }): GasMarkers {
+  const out: GasMarkers = { marks: [], zone: null, noMatch: [] };
+  if (!i.live) return out;
+  const byHash = new Map(i.graph.commits.map((c) => [c.hash, c]));
+  const mainTimes = i.graph.commits.filter((c) => c.lane === 0).map((c) => Date.parse(c.authorDate));
+  const rowY = new Map(i.scene.rows.map((r) => [r.id, r.y]));
+
+  for (const project of i.live.projects) {
+    for (const d of project.deployments) {
+      if (d.error) continue;
+      const label = deployLabel(project.name, d);
+      if (d.matchHash === null) {
+        out.noMatch.push({ label, ver: d.ver, differing: d.differing });
+        continue;
+      }
+      const hash = d.matchHash;
+      const commit = byHash.get(hash);
+      const x = i.scene.xOfHash(hash);
+      if (!commit || x === undefined) continue;
+      const branch = commit.lane === 0 ? undefined : i.ledger.branches.find((r) => r.commitHashes.includes(hash));
+      const rowId = branch ? branch.id : "main";
+      const y = rowY.get(rowId) ?? rowY.get("main");
+      if (y === undefined) continue;
+      const onMain = rowId === "main";
+      const t = Date.parse(commit.authorDate);
+      const notLive = onMain && d.ver !== "HEAD" ? mainTimes.filter((m) => m > t).length : 0;
+      const mark: GasMark = { hash, shortHash: hash.slice(0, 7), rowId, x, y, label, ver: d.ver, onMain, notLive };
+      const branchName = branch?.names[0]?.name;
+      if (branchName) mark.branchName = branchName;
+      out.marks.push(mark);
+    }
+  }
+
+  // The zone follows the newest numbered version on main. An older deployment lagging behind must not
+  // paint a zone while the newest one is already up to date.
+  const numbered = out.marks.filter((m) => m.onMain && m.ver !== "HEAD");
+  if (numbered.length > 0) {
+    const newest = numbered.reduce((a, b) => (b.x > a.x ? b : a));
+    if (newest.notLive > 0) out.zone = { x: newest.x, notLive: newest.notLive };
+  }
+  return out;
+}

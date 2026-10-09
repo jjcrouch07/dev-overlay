@@ -723,3 +723,23 @@
 .cd-route-text, .cd-route-when { color: var(--text-muted); }
 .cd-route-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--background-modifier-border); border-radius: 999px; font-family: var(--font-monospace); font-size: 11px; }
 .cd-route-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cd-lane-color, var(--text-normal)); display: inline-block; }
+
+/* ---------- live Apps Script version ---------- */
+.cd-gas-bar { display: flex; gap: 10px; align-items: flex-start; flex-shrink: 0; padding: 8px 2px; font-size: 12px; line-height: 1.5; position: relative; }
+.cd-gas-bar .cd-loading-bar { position: absolute; left: 0; right: 0; top: 0; }
+.cd-gas-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: var(--text-faint); }
+.cd-gas-ok .cd-gas-dot { background: var(--color-green); }
+.cd-gas-warn .cd-gas-dot { background: var(--color-orange); }
+.cd-gas-bad .cd-gas-dot { background: var(--color-red); }
+.cd-gas-idle { color: var(--text-muted); }
+.cd-gas-bar code { font-family: var(--font-monospace); font-size: 11px; }
+.cd-gas-bar .cd-gas-line { margin: 0; }
+.cd-graph-svg line.cd-gas-hatch-line { stroke: var(--color-orange); stroke-width: 2; stroke-opacity: 0.35; }
+.cd-graph-svg text.cd-gas-zone-text { fill: var(--color-orange); font-size: 11px; font-weight: 600; }
+.cd-graph-svg line.cd-gas-line { stroke: var(--color-green); stroke-width: 1.6; }
+.cd-graph-svg rect.cd-gas-pill { fill: var(--color-green); }
+.cd-graph-svg text.cd-gas-pill-text { fill: var(--background-primary); font-size: 10.5px; font-weight: 600; font-family: var(--font-monospace); }
+.cd-graph-svg circle.cd-gas-ring { fill: none; stroke: var(--color-green); stroke-width: 2.2; }
+.cd-graph-svg circle.cd-gas-nomatch { fill: var(--background-primary); stroke: var(--color-red); stroke-width: 2; stroke-dasharray: 3 3; }
+.cd-graph-svg text.cd-gas-nomatch-q { fill: var(--color-red); font-weight: 700; }
+.cd-graph-svg text.cd-gas-nomatch-text { fill: var(--color-red); font-size: 10.5px; font-weight: 600; font-family: var(--font-monospace); }

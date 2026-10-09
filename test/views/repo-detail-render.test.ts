@@ -211,6 +211,39 @@ describe("renderRepoDetail", () => {
     expect(onHideRepo).toHaveBeenCalledWith("/repo");
   });
 
+  it("has no Apps Script bar when the repo has no .clasp.json", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(container, data, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
+    expect(container.querySelector(".cd-gas-bar")).toBeNull();
+  });
+
+  it("shows a checking bar under the route bar while the first Apps Script check runs", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(container, { ...data, gas: { checking: true } }, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
+    const bar = container.querySelector(".cd-gas-bar")!;
+    expect(bar.textContent).toContain("Checking Apps Script…");
+    expect(bar.previousElementSibling!.classList.contains("cd-route-bar")).toBe(true);
+  });
+
+  it("shows the clasp error when the check failed", () => {
+    const container = document.createElement("div");
+    renderRepoDetail(container, { ...data, gas: { checking: false, error: "clasp not found. Set its path in plugin settings." } }, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
+    expect(container.querySelector(".cd-gas-bar.cd-gas-bad")!.textContent).toContain("clasp not found");
+    expect(container.querySelector(".cd-gas-marks")).toBeNull();
+  });
+
+  it("draws a marker on the matching commit and says so in the bar", () => {
+    const container = document.createElement("div");
+    const gas = { checking: false, live: { projects: [{ name: "", totalVersions: 1, deployments: [{ ver: "97", label: "v97", matchHash: "c1", differing: [] }] }] } };
+    renderRepoDetail(container, { ...data, gas }, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
+    expect(container.querySelector(".cd-gas-marks .cd-gas-pill-text")!.textContent).toBe("LIVE v97");
+    expect(container.querySelector(".cd-gas-bar")!.textContent).toContain("Live: v97 matches c1");
+  });
+
+  it("re-renders when the Apps Script result changes", () => {
+    expect(repoDetailRenderKey({ ...data, gas: { checking: true } })).not.toBe(repoDetailRenderKey({ ...data, gas: { checking: false, error: "x" } }));
+  });
+
   it("sizes the SVG viewBox to fit every row", () => {
     const multiLaneGraph: CommitGraph = {
       lanes: [

@@ -16,6 +16,10 @@ import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, formatShortDate, shortHash } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
+import type { GasView } from "../gas/types";
+import { buildGasMarkers } from "../graph/gas-markers";
+import { drawGasZone, drawGasMarks, type GasBounds } from "./gas-draw";
+import { gasBarContent, renderGasBar } from "./gas-bar";
 
 export type { CommitGraph, FileTreeNode };
 
@@ -40,6 +44,8 @@ export interface RepoDetailData {
   githubSyncStatus?: GithubSyncStatus;
   /** Per-branch comparison with origin; feeds the attention banner above the graph. */
   branchSync?: BranchSync[];
+  /** Apps Script live-version check. Absent when the repo has no .clasp.json. */
+  gas?: GasView;
   /**
    * One-shot instruction: scroll to and flash this commit hash on this
    * render. Set by the caller right after a worktree-switch click, which
@@ -71,6 +77,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     selectedWorktreePath: data.selectedWorktreePath,
     githubStatus: data.githubStatus,
     branchSync: data.branchSync,
+    gas: data.gas,
     // Only the state, not the timestamp — a sync attempt that lands on the
     // same state (e.g. still "synced") must not force a re-render just
     // because time passed, or the diff guard above stops protecting
@@ -447,6 +454,10 @@ export function renderRepoDetail(
     }
   }
   showRoute(null);
+
+  // Apps Script: only for repos that deploy there. Always present for them, so the height never changes.
+  const gasBar = data.gas ? document.createElement("div") : null;
+  if (gasBar) graphContainer.appendChild(gasBar);
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "cd-graph-svg");
@@ -984,6 +995,17 @@ export function renderRepoDetail(
     }
 
     // Main's row is drawn as the trunk scene, but its newest-commit line and the hairline run the whole height of the ledger.
+    const gasMarkers = buildGasMarkers({ scene: ledgerScene, ledger, graph: data.graph, live: data.gas?.live });
+    const gasBounds: GasBounds = {
+      top: ledgerScene.rows[0].top,
+      bottom: ledgerScene.bottom,
+      left: graphLeftPx,
+      right: containerWidth - graphRightPx,
+      headerY: ledgerScene.headerY,
+      mainY: ledgerScene.rows[0].y,
+    };
+    drawGasZone(svg, gasMarkers, gasBounds);
+    if (gasBar && data.gas) renderGasBar(gasBar, gasBarContent(data.gas, gasMarkers, ledger.mainName));
     drawTrackScene(svg, { ...ledgerScene.trunk, top: ledgerScene.top, bottom: ledgerScene.bottom }, drawEnv);
     wireHairline(svg);
     drawLedger(
@@ -993,6 +1015,7 @@ export function renderRepoDetail(
       { width: containerWidth, columns, timelineLeft: graphLeftPx, timelineRight: containerWidth - graphRightPx, yScale: magnify },
       { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf, onRoute: showRoute }
     );
+    drawGasMarks(svg, gasMarkers, gasBounds);
     pinColumns();
     if (focusedRowId) {
       const cell = Array.from(svg.querySelectorAll<SVGGElement>("g.cd-ledger-name")).find((c) => c.getAttribute("data-row-id") === focusedRowId);

@@ -30,8 +30,18 @@ export default class CodingDashboardPlugin extends Plugin {
     this.registerView(
       REPO_DETAIL_VIEW_TYPE,
       (leaf) =>
-        new RepoDetailView(leaf, this.settings.githubToken, (repoPath) =>
-          void this.hideRepo(repoPath.split("/").pop() ?? repoPath, repoPath)
+        new RepoDetailView(
+          leaf,
+          this.settings.githubToken,
+          (repoPath) => void this.hideRepo(repoPath.split("/").pop() ?? repoPath, repoPath),
+          {
+            getClaspPath: () => this.settings.claspPath,
+            getCache: () => this.settings.gasCache,
+            saveCache: (cache) => {
+              this.settings.gasCache = cache;
+              void this.saveSettings();
+            },
+          }
         )
     );
 
@@ -108,7 +118,9 @@ export default class CodingDashboardPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const saved = (await this.loadData()) ?? {};
+    // Fresh array/object per load so the shared defaults are never mutated.
+    this.settings = { ...DEFAULT_SETTINGS, ...saved, hiddenRepos: saved.hiddenRepos ?? [], gasCache: saved.gasCache ?? {} };
   }
 
   async saveSettings(): Promise<void> {
@@ -153,6 +165,21 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
+
+    new Setting(this.containerEl)
+      .setName("clasp path")
+      .setDesc(
+        "Where the clasp command lives, used to show which commit is live in Google Apps Script. Leave blank to find it automatically."
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("/Users/you/.nvm/versions/node/v22/bin/clasp")
+          .setValue(this.plugin.settings.claspPath)
+          .onChange(async (value) => {
+            this.plugin.settings.claspPath = value.trim();
+            await this.plugin.saveSettings();
+          })
+      );
 
     new Setting(this.containerEl).setName("Hidden repos").setHeading();
     const hidden = this.plugin.settings.hiddenRepos;
