@@ -11,6 +11,8 @@ export interface GasMark {
   y: number;
   label: string;
   ver: string;
+  /** Name of the Apps Script project (empty for a repo's root project). */
+  project: string;
   onMain: boolean;
   notLive: number;
   branchName?: string;
@@ -22,7 +24,8 @@ export interface GasNoMatch {
 }
 export interface GasMarkers {
   marks: GasMark[];
-  zone: { x: number; notLive: number } | null;
+  /** From the newest live version on main to main's newest commit (x of both), with the commit count between. */
+  zone: { x: number; x1: number; notLive: number } | null;
   noMatch: GasNoMatch[];
 }
 
@@ -56,7 +59,7 @@ export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: 
       const onMain = rowId === "main";
       const t = Date.parse(commit.authorDate);
       const notLive = onMain && d.ver !== "HEAD" ? mainTimes.filter((m) => m > t).length : 0;
-      const mark: GasMark = { hash, shortHash: hash.slice(0, 7), rowId, x, y, label, ver: d.ver, onMain, notLive };
+      const mark: GasMark = { hash, shortHash: hash.slice(0, 7), rowId, x, y, label, ver: d.ver, project: project.name, onMain, notLive };
       const branchName = branch?.names[0]?.name;
       if (branchName) mark.branchName = branchName;
       out.marks.push(mark);
@@ -68,7 +71,10 @@ export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: 
   const numbered = out.marks.filter((m) => m.onMain && m.ver !== "HEAD");
   if (numbered.length > 0) {
     const newest = numbered.reduce((a, b) => (b.x > a.x ? b : a));
-    if (newest.notLive > 0) out.zone = { x: newest.x, notLive: newest.notLive };
+    if (newest.notLive > 0) {
+      const mainXs = i.graph.commits.filter((c) => c.lane === 0).map((c) => i.scene.xOfHash(c.hash)).filter((x): x is number => x !== undefined);
+      out.zone = { x: newest.x, x1: Math.max(newest.x, ...mainXs), notLive: newest.notLive };
+    }
   }
   return out;
 }

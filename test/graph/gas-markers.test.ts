@@ -39,8 +39,8 @@ describe("buildGasMarkers", () => {
 
   it("marks a commit on main, counts the main commits after it and starts the zone there", () => {
     const m = buildGasMarkers({ scene, ledger, graph, live: live(dep("97", "m2")) });
-    expect(m.marks).toEqual([{ hash: "m2", shortHash: "m2", rowId: "main", x: 200, y: 60, label: "v97", ver: "97", onMain: true, notLive: 2 }]);
-    expect(m.zone).toEqual({ x: 200, notLive: 2 });
+    expect(m.marks).toEqual([{ hash: "m2", shortHash: "m2", rowId: "main", x: 200, y: 60, label: "v97", ver: "97", project: "", onMain: true, notLive: 2 }]);
+    expect(m.zone).toEqual({ x: 200, x1: 400, notLive: 2 });
   });
 
   it("has no zone when the marker is on the newest main commit", () => {
@@ -57,7 +57,7 @@ describe("buildGasMarkers", () => {
 
   it("uses the newest main marker for the zone when several versions are live", () => {
     const m = buildGasMarkers({ scene, ledger, graph, live: live(dep("97", "m3"), dep("63", "m1")) });
-    expect(m.zone).toEqual({ x: 300, notLive: 1 });
+    expect(m.zone).toEqual({ x: 300, x1: 400, notLive: 1 });
     expect(m.marks.map((x) => x.label)).toEqual(["v97", "v63"]);
   });
 
