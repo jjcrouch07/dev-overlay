@@ -41,6 +41,51 @@ describe("findGasProjects", () => {
     ]);
   });
 
+  it("finds projects that sit directly in the repo's top-level folders (campus-control style)", async () => {
+    for (const [dir, id] of [["lockdown", "L1"], ["bell-schedule", "B1"]]) {
+      await mkdir(join(root, dir), { recursive: true });
+      await writeFile(join(root, dir, ".clasp.json"), clasp(id, "src"));
+    }
+    const found = await findGasProjects(root);
+    expect(found.map((p) => [p.name, p.scriptId, p.gitPrefix])).toEqual([
+      ["bell-schedule", "B1", "bell-schedule/src"],
+      ["lockdown", "L1", "lockdown/src"],
+    ]);
+  });
+
+  it("finds the root project, top-level folders and apps/* together, root first", async () => {
+    await writeFile(join(root, ".clasp.json"), clasp("ROOT1"));
+    await mkdir(join(root, "door"), { recursive: true });
+    await writeFile(join(root, "door", ".clasp.json"), clasp("D1"));
+    await mkdir(join(root, "apps", "fan"), { recursive: true });
+    await writeFile(join(root, "apps", "fan", ".clasp.json"), clasp("F1"));
+    expect((await findGasProjects(root)).map((p) => p.name)).toEqual(["", "door", "fan"]);
+  });
+
+  it("does not look inside hidden folders (worktrees hold full copies of the repo), node_modules or .git", async () => {
+    for (const dir of [".claude/worktrees/x", "node_modules/pkg", ".git/hooks"]) {
+      await mkdir(join(root, dir), { recursive: true });
+      await writeFile(join(root, dir, ".clasp.json"), clasp("HIDDEN"));
+    }
+    expect(await findGasProjects(root)).toEqual([]);
+  });
+
+  it("lists a script once when two folders point at the same scriptId", async () => {
+    for (const dir of ["door-automation", "door-automation-old"]) {
+      await mkdir(join(root, dir), { recursive: true });
+      await writeFile(join(root, dir, ".clasp.json"), clasp("SAME"));
+    }
+    const found = await findGasProjects(root);
+    expect(found).toHaveLength(1);
+    expect(found[0].name).toBe("door-automation");
+  });
+
+  it("does not treat apps itself as a project folder twice", async () => {
+    await mkdir(join(root, "apps", "fan"), { recursive: true });
+    await writeFile(join(root, "apps", "fan", ".clasp.json"), clasp("F1"));
+    expect((await findGasProjects(root)).filter((p) => p.name === "apps")).toEqual([]);
+  });
+
   it("ignores a .clasp.json that is not valid JSON or has no scriptId", async () => {
     await writeFile(join(root, ".clasp.json"), "{ not json");
     await mkdir(join(root, "apps", "x"), { recursive: true });
