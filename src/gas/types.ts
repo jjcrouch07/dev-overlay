@@ -1,0 +1,44 @@
+export interface GasProject {
+  name: string;
+  dir: string;
+  scriptId: string;
+  rootDir: string;
+  gitPrefix: string;
+}
+export interface GasDeployment {
+  id: string;
+  ver: string;
+  description: string;
+}
+export type FileHashes = Record<string, string>;
+export interface GasDeploymentResult {
+  ver: string;
+  label: string;
+  matchHash: string | null;
+  differing: string[];
+  error?: string;
+}
+export interface GasProjectResult {
+  name: string;
+  error?: string;
+  deployments: GasDeploymentResult[];
+  totalVersions: number;
+}
+export interface GasLive {
+  projects: GasProjectResult[];
+}
+export type GasCache = Record<string, Record<string, FileHashes>>;
+export interface GasView {
+  checking: boolean;
+  live?: GasLive;
+  error?: string;
+}
+export type Exec = (
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string; timeout?: number; env?: NodeJS.ProcessEnv; maxBuffer?: number }
+) => Promise<{ stdout: string; stderr: string }>;
+export interface ClaspApi {
+  listDeployments(p: GasProject): Promise<GasDeployment[]>;
+  pullVersion(p: GasProject, ver: string): Promise<{ dir: string; cleanup: () => Promise<void> }>;
+}
