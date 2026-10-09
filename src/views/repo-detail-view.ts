@@ -25,6 +25,19 @@ import { startClaudeCode } from "../actions/claude-launcher";
 import { fetchGithubStatus } from "../github/github-client";
 import type { GithubStatusMap } from "../github/github-status";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
+import { findGasProjects } from "../gas/gas-projects";
+import { createClasp } from "../gas/clasp";
+import { checkGasLive, orderCandidates } from "../gas/gas-live";
+import type { GasCache, GasProject, GasView } from "../gas/types";
+
+export interface GasHooks {
+  getClaspPath(): string;
+  getCache(): GasCache;
+  saveCache(cache: GasCache): void;
+}
+
+// Apps Script's live version only changes when the user deploys, so a slow cadence is plenty.
+const GAS_INTERVAL_MS = 5 * 60 * 1000;
 
 export const REPO_DETAIL_VIEW_TYPE = "coding-dashboard-repo-detail-view";
 
@@ -51,6 +64,10 @@ export class RepoDetailView extends ItemView {
   private isRefreshing = false;
   private isFetchingGithub = false;
   private isFetchingOrigin = false;
+  private isCheckingGas = false;
+  private lastGasCheckAt = 0;
+  private gasProjects: GasProject[] | null = null;
+  private gasView: GasView | undefined;
   private isClosed = false;
   // Set when a refresh is requested (forced) while one is already running, so the request is
   // honoured once that refresh finishes instead of being dropped by the overlap guard.
@@ -73,7 +90,8 @@ export class RepoDetailView extends ItemView {
   constructor(
     leaf: WorkspaceLeaf,
     githubToken: string,
-    private onHideRepo?: (repoPath: string) => void
+    private onHideRepo?: (repoPath: string) => void,
+    private gasHooks?: GasHooks
   ) {
     super(leaf);
     this.githubToken = githubToken;
@@ -135,7 +153,7 @@ export class RepoDetailView extends ItemView {
   private renderIfChanged(payload: RepoDetailData): void {
     // `now` ends the timeline at today instead of at the last commit; the key only changes with
     // the day, so the 15s poll still skips redundant renders.
-    const withNow = { ...payload, now: Date.now() };
+    const withNow = { ...payload, gas: this.gasView, now: Date.now() };
     const key = repoDetailRenderKey(withNow);
     if (key === this.lastRenderedKey) return;
     this.lastRenderedKey = key;
@@ -237,6 +255,7 @@ export class RepoDetailView extends ItemView {
       this.pendingScrollToHash = undefined;
 
       void this.refreshGithubStatus(graph);
+      void this.refreshGas(graph);
       void this.fetchOriginIfDue();
     } catch (err) {
       this.contentEl.empty();
@@ -300,6 +319,49 @@ export class RepoDetailView extends ItemView {
         githubSyncStatus: this.githubSyncStatus,
       });
     }
+  }
+
+  private rerender(): void {
+    if (this.lastLocalData && !this.isClosed) {
+      this.renderIfChanged({ ...this.lastLocalData, githubStatus: this.githubStatus, githubSyncStatus: this.githubSyncStatus });
+    }
+  }
+
+  // Fire-and-forget like the GitHub fetch: never holds `isRefreshing`. Stamped before the call so a failing
+  // clasp is retried on the interval, not on every 15s poll. Only the FIRST check shows "Checking…" (a re-render
+  // resets zoom and scroll, so later checks re-render only if the result changed).
+  private async refreshGas(graph: CommitGraph): Promise<void> {
+    const hooks = this.gasHooks;
+    if (!hooks || this.isCheckingGas || this.isClosed) return;
+    if (Date.now() - this.lastGasCheckAt < GAS_INTERVAL_MS) return;
+    this.isCheckingGas = true;
+    this.lastGasCheckAt = Date.now();
+    try {
+      if (this.gasProjects === null) this.gasProjects = await findGasProjects(this.repoPath);
+      if (this.gasProjects.length === 0) return;
+      if (!this.gasView) {
+        this.gasView = { checking: true };
+        this.rerender();
+      }
+      const trunk = graph.commits
+        .filter((c) => c.lane === 0)
+        .sort((a, b) => Date.parse(b.authorDate) - Date.parse(a.authorDate))[0];
+      const live = await checkGasLive({
+        repoPath: this.repoPath,
+        projects: this.gasProjects,
+        candidates: orderCandidates(graph.commits),
+        trunkTip: trunk?.hash ?? null,
+        cache: hooks.getCache(),
+        api: createClasp(() => hooks.getClaspPath()),
+        onCache: (cache) => hooks.saveCache(cache),
+      });
+      this.gasView = { checking: false, live };
+    } catch (err) {
+      this.gasView = { checking: false, ...(this.gasView?.live ? { live: this.gasView.live } : {}), error: (err as Error).message };
+    } finally {
+      this.isCheckingGas = false;
+    }
+    this.rerender();
   }
 
   private callbacks() {
