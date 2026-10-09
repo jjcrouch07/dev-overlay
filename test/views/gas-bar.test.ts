@@ -70,6 +70,25 @@ describe("gasBarContent", () => {
     expect(c.tone).toBe("warn");
     expect(text(c)).toContain("Last check failed: offline");
   });
+  it("only warns about the newest numbered version being behind, not an older lagging one", () => {
+    const l: GasLive = { projects: [{ name: "", totalVersions: 2, deployments: [dep("97", "4be91d0aaaa"), dep("90", "1d7a5c3bbbb")] }] };
+    const markers: GasMarkers = {
+      marks: [mark({ x: 400 }), mark({ hash: "1d7a5c3bbbb", shortHash: "1d7a5c3", ver: "90", label: "v90", x: 100, notLive: 3 })],
+      zone: null,
+      noMatch: [],
+    };
+    expect(gasBarContent(view(l), markers, "main").tone).toBe("ok");
+  });
+  it("keeps showing a result and adds the reason when a refresh failed (stale)", () => {
+    const l: GasLive = {
+      projects: [{ name: "", totalVersions: 1, staleError: "offline", deployments: [{ ver: "97", label: "v97", matchHash: "4be91d0aaaa", differing: [], staleError: "quota" }] }],
+    };
+    const c = gasBarContent(view(l), { marks: [mark()], zone: null, noMatch: [] }, "main");
+    expect(c.tone).toBe("warn");
+    expect(text(c)).toContain("Live: v97 matches 4be91d0 on main. Up to date.");
+    expect(text(c)).toContain("Couldn't refresh v97: quota");
+    expect(text(c)).toContain("Couldn't refresh Apps Script: offline");
+  });
   it("labels @HEAD as pushed code", () => {
     const l = live(dep("HEAD", "4be91d0aaaa"));
     const c = gasBarContent(view(l), { marks: [mark({ ver: "HEAD", label: "pushed" })], zone: null, noMatch: [] }, "main");

@@ -61,6 +61,12 @@ describe("buildGasMarkers", () => {
     expect(m.marks.map((x) => x.label)).toEqual(["v97", "v63"]);
   });
 
+  it("draws no zone when the newest numbered version is already on the newest main commit, even if an older one lags", () => {
+    const m = buildGasMarkers({ scene, ledger, graph, live: live(dep("97", "m4"), dep("90", "m1")) });
+    expect(m.marks.find((x) => x.ver === "90")!.notLive).toBe(3);
+    expect(m.zone).toBeNull();
+  });
+
   it("ignores @HEAD for the zone", () => {
     const m = buildGasMarkers({ scene, ledger, graph, live: live(dep("HEAD", "m1")) });
     expect(m.marks[0].notLive).toBe(0);

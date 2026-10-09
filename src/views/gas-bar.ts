@@ -27,6 +27,9 @@ export function gasBarContent(view: GasView, markers: GasMarkers, mainName: stri
   };
   const lines: GasSeg[][] = [];
   const live: GasLive = view.live;
+  // Only the newest numbered version on main decides the warning; an older deployment may lag on purpose.
+  const mainNumbered = markers.marks.filter((m) => m.onMain && m.ver !== "HEAD");
+  const newestX = mainNumbered.length > 0 ? Math.max(...mainNumbered.map((m) => m.x)) : -Infinity;
   for (const project of live.projects) {
     if (project.error) {
       lines.push([b(`${project.name || "Apps Script"}: `), t(`couldn't check. ${project.error}`)]);
@@ -57,7 +60,7 @@ export function gasBarContent(view: GasView, markers: GasMarkers, mainName: stri
         } else if (mark && mark.notLive > 0) {
           const n = mark.notLive;
           lines.push([b(head), t(" matches "), code(short), t(` on ${mainName}. `), b(`${n} ${n === 1 ? "commit" : "commits"} on ${mainName} not live yet.`)]);
-          raise("warn");
+          if (mark.x === newestX) raise("warn");
         } else {
           lines.push([b(head), t(" matches "), code(short), t(` on ${mainName}. Up to date.`)]);
         }
@@ -65,6 +68,14 @@ export function gasBarContent(view: GasView, markers: GasMarkers, mainName: stri
         lines.push([b(head), t(" matches "), code(short), t(" on "), code(mark.branchName ?? "a branch"), t(`. Not on ${mainName} yet.`)]);
         raise("warn");
       }
+      if (d.staleError) {
+        lines.push([t(`Couldn't refresh ${label}: ${d.staleError}`)]);
+        raise("warn");
+      }
+    }
+    if (project.staleError) {
+      lines.push([t(`Couldn't refresh ${project.name || "Apps Script"}: ${project.staleError}`)]);
+      raise("warn");
     }
     const checked = project.deployments.filter((d) => d.ver !== "HEAD").length;
     if (project.totalVersions > checked) lines.push([t(`Checked the newest ${checked} of ${project.totalVersions} versions.`)]);

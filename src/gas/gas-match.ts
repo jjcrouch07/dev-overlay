@@ -30,7 +30,18 @@ export async function hashLiveDir(dir: string, sub = ""): Promise<FileHashes> {
   return out;
 }
 
-async function treeOf(repoPath: string, hash: string, prefix: string): Promise<FileHashes | null> {
+/** Trees already read in this check, by `<hash>\0<prefix>`, shared across versions so a commit is read once. */
+export type TreeCache = Map<string, FileHashes | null>;
+
+async function treeOf(repoPath: string, hash: string, prefix: string, cache?: TreeCache): Promise<FileHashes | null> {
+  const key = `${hash}\0${prefix}`;
+  if (cache?.has(key)) return cache.get(key) ?? null;
+  const tree = await readTree(repoPath, hash, prefix);
+  cache?.set(key, tree);
+  return tree;
+}
+
+async function readTree(repoPath: string, hash: string, prefix: string): Promise<FileHashes | null> {
   try {
     const args = ["ls-tree", "-r", "-z", hash, ...(prefix ? ["--", prefix] : [])];
     const { stdout } = await execFileAsync("git", args, { cwd: repoPath, maxBuffer: 64 * 1024 * 1024 });
@@ -51,12 +62,12 @@ function covers(tree: FileHashes, live: FileHashes): boolean {
 }
 
 /** First candidate (in the given order) whose tree holds every live file unchanged; extra files in the commit are fine. */
-export async function findMatch(repoPath: string, candidates: string[], gitPrefix: string, live: FileHashes): Promise<string | null> {
+export async function findMatch(repoPath: string, candidates: string[], gitPrefix: string, live: FileHashes, cache?: TreeCache): Promise<string | null> {
   if (Object.keys(live).length === 0) return null;
   const list = candidates.slice(0, MAX_CANDIDATES);
   for (let i = 0; i < list.length; i += BATCH) {
     const batch = list.slice(i, i + BATCH);
-    const trees = await Promise.all(batch.map((h) => treeOf(repoPath, h, gitPrefix)));
+    const trees = await Promise.all(batch.map((h) => treeOf(repoPath, h, gitPrefix, cache)));
     const hit = trees.findIndex((t) => t !== null && covers(t, live));
     if (hit >= 0) return batch[hit];
   }
@@ -64,8 +75,8 @@ export async function findMatch(repoPath: string, candidates: string[], gitPrefi
 }
 
 /** Live file names that differ from (or are missing at) the given commit. */
-export async function diffAgainst(repoPath: string, tipHash: string, gitPrefix: string, live: FileHashes): Promise<string[]> {
-  const tree = await treeOf(repoPath, tipHash, gitPrefix);
+export async function diffAgainst(repoPath: string, tipHash: string, gitPrefix: string, live: FileHashes, cache?: TreeCache): Promise<string[]> {
+  const tree = await treeOf(repoPath, tipHash, gitPrefix, cache);
   if (!tree) return [];
   return Object.keys(live).filter((name) => tree[name] !== live[name]).sort();
 }

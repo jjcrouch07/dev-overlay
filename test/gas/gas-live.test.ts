@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { checkGasLive, orderCandidates } from "../../src/gas/gas-live";
-import type { ClaspApi, GasProject } from "../../src/gas/types";
+import { checkGasLive, orderCandidates, keepLastGood } from "../../src/gas/gas-live";
+import type { ClaspApi, GasLive, GasProject } from "../../src/gas/types";
 
 const execFileAsync = promisify(execFile);
 let repo: string;
@@ -58,6 +58,43 @@ describe("orderCandidates", () => {
       { hash: "b-old", lane: 2, authorDate: "2026-09-02T00:00:00Z" },
     ];
     expect(orderCandidates(commits)).toEqual(["m-new", "m-old", "b-new", "b-old"]);
+  });
+});
+
+describe("orderCandidates caps", () => {
+  it("never lets a long main history crowd out branch commits (400 main + 100 branch)", () => {
+    const commits = [
+      ...Array.from({ length: 450 }, (_, i) => ({ hash: `m${i}`, lane: 0, authorDate: new Date(2026, 0, 1, 0, 450 - i).toISOString() })),
+      ...Array.from({ length: 150 }, (_, i) => ({ hash: `b${i}`, lane: 1, authorDate: new Date(2026, 0, 1, 0, 150 - i).toISOString() })),
+    ];
+    const out = orderCandidates(commits);
+    expect(out).toHaveLength(500);
+    expect(out.slice(0, 400).every((h) => h.startsWith("m"))).toBe(true);
+    expect(out.slice(400).every((h) => h.startsWith("b"))).toBe(true);
+  });
+});
+
+describe("keepLastGood", () => {
+  const good = (): GasLive => ({
+    projects: [{ name: "", totalVersions: 1, deployments: [{ ver: "97", label: "v97", matchHash: "abc", differing: [] }] }],
+  });
+  it("keeps the previous project result when the new check could not list deployments", () => {
+    const next: GasLive = { projects: [{ name: "", error: "offline", deployments: [], totalVersions: 0 }] };
+    const merged = keepLastGood(good(), next);
+    expect(merged.projects[0].deployments[0].matchHash).toBe("abc");
+    expect(merged.projects[0].error).toBeUndefined();
+    expect(merged.projects[0].staleError).toBe("offline");
+  });
+  it("keeps the previous result for a single version that failed this time", () => {
+    const next: GasLive = { projects: [{ name: "", totalVersions: 1, deployments: [{ ver: "97", label: "v97", matchHash: null, differing: [], error: "quota" }] }] };
+    const merged = keepLastGood(good(), next);
+    expect(merged.projects[0].deployments[0]).toMatchObject({ matchHash: "abc", staleError: "quota" });
+    expect(merged.projects[0].deployments[0].error).toBeUndefined();
+  });
+  it("uses the new result as is when there is nothing earlier or nothing failed", () => {
+    const next = good();
+    expect(keepLastGood(undefined, { projects: [{ name: "", error: "offline", deployments: [], totalVersions: 0 }] }).projects[0].error).toBe("offline");
+    expect(keepLastGood(good(), next)).toEqual(next);
   });
 });
 

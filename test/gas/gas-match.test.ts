@@ -75,6 +75,19 @@ describe("findMatch", () => {
   });
 });
 
+describe("tree cache", () => {
+  it("reuses a commit's tree across calls instead of asking git again", async () => {
+    const treeCache = new Map();
+    treeCache.set("fakehash\0", { "Code.js": blob("v9") }); // not a real commit: only the cache can answer
+    expect(await findMatch(repo, ["fakehash"], "", { "Code.js": blob("v9") }, treeCache)).toBe("fakehash");
+  });
+  it("fills the cache for real commits", async () => {
+    const treeCache = new Map();
+    await findMatch(repo, [c2], "", { "Code.js": blob("v2") }, treeCache);
+    expect(treeCache.has(`${c2}\0`)).toBe(true);
+  });
+});
+
 describe("diffAgainst", () => {
   it("lists live files that differ from, or are missing at, the tip", async () => {
     const live = { "Code.js": blob("old"), "Gone.js": blob("g") };

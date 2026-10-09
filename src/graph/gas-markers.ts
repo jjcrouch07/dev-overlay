@@ -63,10 +63,12 @@ export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: 
     }
   }
 
-  const behind = out.marks.filter((m) => m.onMain && m.ver !== "HEAD" && m.notLive > 0);
-  if (behind.length > 0) {
-    const newest = behind.reduce((a, b) => (b.x > a.x ? b : a));
-    out.zone = { x: newest.x, notLive: newest.notLive };
+  // The zone follows the newest numbered version on main. An older deployment lagging behind must not
+  // paint a zone while the newest one is already up to date.
+  const numbered = out.marks.filter((m) => m.onMain && m.ver !== "HEAD");
+  if (numbered.length > 0) {
+    const newest = numbered.reduce((a, b) => (b.x > a.x ? b : a));
+    if (newest.notLive > 0) out.zone = { x: newest.x, notLive: newest.notLive };
   }
   return out;
 }

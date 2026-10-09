@@ -27,7 +27,7 @@ import type { GithubStatusMap } from "../github/github-status";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import { findGasProjects } from "../gas/gas-projects";
 import { createClasp } from "../gas/clasp";
-import { checkGasLive, orderCandidates } from "../gas/gas-live";
+import { checkGasLive, orderCandidates, keepLastGood } from "../gas/gas-live";
 import type { GasCache, GasProject, GasView } from "../gas/types";
 
 export interface GasHooks {
@@ -355,7 +355,8 @@ export class RepoDetailView extends ItemView {
         api: createClasp(() => hooks.getClaspPath()),
         onCache: (cache) => hooks.saveCache(cache),
       });
-      this.gasView = { checking: false, live };
+      // A failed recheck (offline, expired login) keeps the last good markers instead of wiping them.
+      this.gasView = { checking: false, live: keepLastGood(this.gasView?.live, live) };
     } catch (err) {
       this.gasView = { checking: false, ...(this.gasView?.live ? { live: this.gasView.live } : {}), error: (err as Error).message };
     } finally {

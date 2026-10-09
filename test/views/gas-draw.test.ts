@@ -30,6 +30,16 @@ describe("drawGasZone", () => {
     drawGasZone(c, markers({ zone: { x: 900, notLive: 2 } }), b);
     expect(c.querySelector(".cd-gas-zone")).toBeNull();
   });
+  it("gives each zone its own hatch pattern id, so two open tabs never share one", () => {
+    const a = newSvg();
+    const c = newSvg();
+    drawGasZone(a, markers(), b);
+    drawGasZone(c, markers(), b);
+    const idA = a.querySelector("pattern")!.getAttribute("id")!;
+    const idC = c.querySelector("pattern")!.getAttribute("id")!;
+    expect(idA).not.toBe(idC);
+    expect(a.querySelector("rect.cd-gas-zone-fill")!.getAttribute("fill")).toBe(`url(#${idA})`);
+  });
   it("clamps a zone that starts left of the visible area", () => {
     const svg = newSvg();
     drawGasZone(svg, markers({ zone: { x: 10, notLive: 2 } }), b);
@@ -50,6 +60,14 @@ describe("drawGasMarks", () => {
     const svg = newSvg();
     drawGasMarks(svg, markers({ marks: [mark({ ver: "HEAD", label: "pushed" })] }), b);
     expect(svg.querySelector("text.cd-gas-pill-text")!.textContent).toBe("pushed");
+  });
+  it("draws one pill, not overlapping ones, when pushed code and a numbered version sit on the same commit", () => {
+    const svg = newSvg();
+    drawGasMarks(svg, markers({ marks: [mark(), mark({ ver: "HEAD", label: "pushed" })] }), b);
+    const pills = svg.querySelectorAll("text.cd-gas-pill-text");
+    expect(pills).toHaveLength(1);
+    expect(pills[0].textContent).toBe("LIVE v97 · pushed");
+    expect(svg.querySelectorAll("circle.cd-gas-ring")).toHaveLength(1);
   });
   it("skips marks outside the visible area", () => {
     const svg = newSvg();

@@ -17,10 +17,14 @@ export interface GasDeploymentResult {
   matchHash: string | null;
   differing: string[];
   error?: string;
+  /** This version could not be rechecked just now; the result shown is from the last good check. */
+  staleError?: string;
 }
 export interface GasProjectResult {
   name: string;
   error?: string;
+  /** The project could not be rechecked just now; the results shown are from the last good check. */
+  staleError?: string;
   deployments: GasDeploymentResult[];
   totalVersions: number;
 }
