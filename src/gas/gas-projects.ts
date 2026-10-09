@@ -15,20 +15,38 @@ async function readProject(repoPath: string, dir: string, name: string): Promise
   }
 }
 
-/** Apps Script projects in a repo: a `.clasp.json` at the root and in each `apps/<name>/`. */
-export async function findGasProjects(repoPath: string): Promise<GasProject[]> {
-  const found: GasProject[] = [];
-  const root = await readProject(repoPath, repoPath, "");
-  if (root) found.push(root);
-  let entries: string[] = [];
+/** Folder names worth looking in: no hidden ones (`.claude/worktrees` holds full copies of the repo, `.git`) and no node_modules. */
+async function folders(dir: string): Promise<string[]> {
   try {
-    entries = await readdir(join(repoPath, "apps"));
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
+      .map((e) => e.name)
+      .sort();
   } catch {
-    // no apps folder
+    return [];
   }
-  for (const entry of entries.sort()) {
-    const project = await readProject(repoPath, join(repoPath, "apps", entry), entry);
-    if (project) found.push(project);
+}
+
+/**
+ * Apps Script projects in a repo: a `.clasp.json` at the root, in each top-level folder (campus-control keeps
+ * seven there) and in each `apps/<name>/`. Named after their folder; a script listed twice is kept once.
+ */
+export async function findGasProjects(repoPath: string): Promise<GasProject[]> {
+  const candidates: (GasProject | null)[] = [await readProject(repoPath, repoPath, "")];
+  for (const name of await folders(repoPath)) {
+    if (name === "apps") continue;
+    candidates.push(await readProject(repoPath, join(repoPath, name), name));
+  }
+  for (const name of await folders(join(repoPath, "apps"))) {
+    candidates.push(await readProject(repoPath, join(repoPath, "apps", name), name));
+  }
+  const seen = new Set<string>();
+  const found: GasProject[] = [];
+  for (const project of candidates) {
+    if (!project || seen.has(project.scriptId)) continue;
+    seen.add(project.scriptId);
+    found.push(project);
   }
   return found;
 }
