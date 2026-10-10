@@ -18,7 +18,7 @@ import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import type { GithubStatusMap } from "../github/github-status";
 import type { GasView } from "../gas/types";
 import { buildGasMarkers } from "../graph/gas-markers";
-import { drawGasZone, drawGasMarks, type GasBounds } from "./gas-draw";
+import { drawGasMarks, type GasBounds } from "./gas-draw";
 import { gasBarContent, renderGasBar } from "./gas-bar";
 
 export type { CommitGraph, FileTreeNode };
@@ -98,6 +98,9 @@ export interface RepoDetailCallbacks {
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** Repos whose old root-level Apps Script is shown right now. Kept here so a re-render does not hide it again. */
+const legacyShown = new Set<string>();
 
 // Sets the `hidden` attribute AND forces `display` inline. Obsidian's own theme CSS resets
 // `display` on <button> elements (for consistent icon-button layout) — ANY author rule for
@@ -1004,8 +1007,17 @@ export function renderRepoDetail(
       headerY: ledgerScene.headerY,
       mainY: ledgerScene.rows[0].y,
     };
-    drawGasZone(svg, gasMarkers, gasBounds);
-    if (gasBar && data.gas) renderGasBar(gasBar, gasBarContent(data.gas, gasMarkers, ledger.mainName));
+    const showLegacy = legacyShown.has(data.repoPath);
+    if (gasBar && data.gas) {
+      renderGasBar(gasBar, gasBarContent(data.gas, gasMarkers, ledger.mainName, { showLegacy }), {
+        svg,
+        onToggleLegacy: () => {
+          if (legacyShown.has(data.repoPath)) legacyShown.delete(data.repoPath);
+          else legacyShown.add(data.repoPath);
+          renderGraphContent();
+        },
+      });
+    }
     drawTrackScene(svg, { ...ledgerScene.trunk, top: ledgerScene.top, bottom: ledgerScene.bottom }, drawEnv);
     wireHairline(svg);
     drawLedger(
@@ -1015,7 +1027,7 @@ export function renderRepoDetail(
       { width: containerWidth, columns, timelineLeft: graphLeftPx, timelineRight: containerWidth - graphRightPx, yScale: magnify },
       { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf, onRoute: showRoute }
     );
-    drawGasMarks(svg, gasMarkers, gasBounds);
+    drawGasMarks(svg, gasMarkers, gasBounds, { showLegacy, hover: { show: showTooltip, hide: hideTooltip } });
     pinColumns();
     if (focusedRowId) {
       const cell = Array.from(svg.querySelectorAll<SVGGElement>("g.cd-ledger-name")).find((c) => c.getAttribute("data-row-id") === focusedRowId);

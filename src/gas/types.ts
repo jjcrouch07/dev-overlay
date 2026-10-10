@@ -4,6 +4,8 @@ export interface GasProject {
   scriptId: string;
   rootDir: string;
   gitPrefix: string;
+  /** The old root-level script of a repo that has moved to one project per app. Shown only on request. */
+  legacy?: boolean;
 }
 export interface GasDeployment {
   id: string;
@@ -35,6 +37,7 @@ export interface GasDeploymentResult {
 }
 export interface GasProjectResult {
   name: string;
+  legacy?: boolean;
   error?: string;
   /** The project could not be rechecked just now; the results shown are from the last good check. */
   staleError?: string;

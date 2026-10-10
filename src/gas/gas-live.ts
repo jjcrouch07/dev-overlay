@@ -114,18 +114,20 @@ async function checkVersion(project: GasProject, ver: string, o: CheckOptions): 
   }
 }
 
+const legacyOf = (p: GasProject): { legacy?: true } => (p.legacy ? { legacy: true } : {});
+
 async function checkProject(project: GasProject, o: CheckOptions): Promise<GasProjectResult> {
   let listed: GasDeployment[];
   try {
     listed = await o.api.listDeployments(project);
   } catch (err) {
-    return { name: project.name, error: (err as Error).message, deployments: [], totalVersions: 0 };
+    return { name: project.name, ...legacyOf(project), error: (err as Error).message, deployments: [], totalVersions: 0 };
   }
   const vers = [...new Set(listed.map((d) => d.ver))];
   const numeric = vers.filter((v) => v !== "HEAD").sort((a, b) => Number(b) - Number(a));
   const chosen = [...(vers.includes("HEAD") ? ["HEAD"] : []), ...numeric.slice(0, o.maxVersions ?? MAX_VERSIONS)];
   const deployments = await mapLimit(chosen, PARALLEL_VERSIONS, (ver) => checkVersion(project, ver, o));
-  return { name: project.name, deployments, totalVersions: numeric.length };
+  return { name: project.name, ...legacyOf(project), deployments, totalVersions: numeric.length };
 }
 
 export async function checkGasLive(options: CheckOptions): Promise<GasLive> {

@@ -99,6 +99,21 @@ describe("keepLastGood", () => {
   });
 });
 
+describe("checkGasLive legacy flag", () => {
+  it("carries a project's legacy flag onto its result, and omits it otherwise", async () => {
+    const api = fakeApi({ "5": "v2" });
+    const legacy: GasProject = { ...project, legacy: true };
+    const result = await checkGasLive({ repoPath: repo, projects: [legacy, { ...project, name: "fan", scriptId: "S2" }], candidates: [c2, c1], trunkTip: c2, cache: {}, api });
+    expect(result.projects[0].legacy).toBe(true);
+    expect(result.projects[1].legacy).toBeUndefined();
+  });
+  it("carries it onto a project that failed to list", async () => {
+    const api: ClaspApi = { listDeployments: async () => { throw new Error("nope"); }, pullVersion: async () => { throw new Error("unused"); } };
+    const result = await checkGasLive({ repoPath: repo, projects: [{ ...project, legacy: true }], candidates: [c2], trunkTip: c2, cache: {}, api });
+    expect(result.projects[0]).toMatchObject({ error: "nope", legacy: true });
+  });
+});
+
 describe("checkGasLive", () => {
   // A getter, so every spread gets a fresh cache and tests cannot leak cached versions into each other.
   const base = {

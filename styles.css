@@ -725,38 +725,30 @@
 .cd-route-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cd-lane-color, var(--text-normal)); display: inline-block; }
 
 /* ---------- live Apps Script version ---------- */
-.cd-gas-bar { display: flex; gap: 10px; align-items: flex-start; flex-shrink: 0; padding: 8px 2px; font-size: 12px; line-height: 1.5; position: relative; }
-.cd-gas-bar .cd-loading-bar { position: absolute; left: 0; right: 0; top: 0; }
-.cd-gas-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: var(--text-faint); }
-.cd-gas-ok .cd-gas-dot { background: var(--color-green); }
-.cd-gas-warn .cd-gas-dot { background: var(--color-orange); }
-.cd-gas-bad .cd-gas-dot { background: var(--color-red); }
-.cd-gas-idle { color: var(--text-muted); }
-.cd-gas-bar code { font-family: var(--font-monospace); font-size: 11px; }
-.cd-gas-bar .cd-gas-line { margin: 0; }
-.cd-graph-svg line.cd-gas-hatch-line { stroke: var(--color-orange); stroke-width: 2; stroke-opacity: 0.35; }
-.cd-graph-svg text.cd-gas-zone-text { fill: var(--color-orange); font-size: 11px; font-weight: 600; }
-.cd-graph-svg line.cd-gas-line { stroke: var(--color-green); stroke-width: 1.6; }
-.cd-graph-svg rect.cd-gas-pill { fill: var(--color-green); }
-.cd-graph-svg text.cd-gas-pill-text { fill: var(--background-primary); font-size: 10.5px; font-weight: 600; font-family: var(--font-monospace); }
-.cd-graph-svg circle.cd-gas-ring { fill: none; stroke: var(--color-green); stroke-width: 2.2; }
-.cd-graph-svg circle.cd-gas-nomatch { fill: var(--background-primary); stroke: var(--color-red); stroke-width: 2; stroke-dasharray: 3 3; }
-.cd-graph-svg text.cd-gas-nomatch-q { fill: var(--color-red); font-weight: 700; }
-.cd-graph-svg text.cd-gas-nomatch-text { fill: var(--color-red); font-size: 10.5px; font-weight: 600; font-family: var(--font-monospace); }
-/* Never let the Apps Script bar squeeze the graph: it scrolls inside a capped height. */
-.cd-gas-bar { max-height: 9em; overflow-y: auto; }
+/* On the graph: one dot per app above main (its own colour), a hollow diamond for pushed code. */
+.cd-graph-svg g.cd-gas-marks line.cd-gas-stem { stroke: var(--text-faint); stroke-width: 1.2; pointer-events: none; }
+.cd-graph-svg g.cd-gas-marks circle.cd-gas-dot { stroke: var(--background-primary); stroke-width: 1.5; cursor: pointer; }
+.cd-graph-svg g.cd-gas-marks circle.cd-gas-legacy { stroke: var(--text-muted); stroke-dasharray: 2 2; fill-opacity: 0.45; }
+.cd-graph-svg g.cd-gas-marks rect.cd-gas-pushed { fill: var(--background-primary); stroke-width: 2; cursor: pointer; }
+.cd-graph-svg g.cd-gas-marks .cd-gas-dim { opacity: 0.2; }
 
-/* ---------- live Apps Script version: chips (replaces the text lines) ---------- */
-.cd-gas-bar { display: block; padding: 8px 2px; }
-.cd-gas-chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
-.cd-gas-chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: default; }
+/* Under the graph: a slim row of chips (dot, name, status badge) and a key to the colours. */
+.cd-gas-bar { display: block; flex-shrink: 0; position: relative; padding: 8px 2px; font-size: 12px; line-height: 1.5; max-height: 9em; overflow-y: auto; }
+.cd-gas-bar .cd-loading-bar { position: absolute; left: 0; right: 0; top: 0; }
+.cd-gas-idle { color: var(--text-muted); }
+.cd-gas-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cd-gas-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--background-modifier-border); background: transparent; border-radius: 999px; padding: 1px 9px; font-size: 12px; cursor: default; }
 .cd-gas-chip:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
-.cd-gas-chip b { font-weight: 600; }
-.cd-gas-chip small { color: var(--text-muted); font-size: 11.5px; }
-.cd-gas-chip .cd-gas-dot { width: 8px; height: 8px; border-radius: 50%; margin: 0; background: var(--text-faint); }
-.cd-gas-chip-ok .cd-gas-dot { background: var(--color-green); }
-.cd-gas-chip-warn .cd-gas-dot { background: var(--color-orange); }
-.cd-gas-chip-bad .cd-gas-dot { background: var(--color-red); }
+.cd-gas-chip b { font-weight: 500; }
+.cd-gas-chip .cd-gas-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.cd-gas-chip .cd-gas-legacy-dot { opacity: 0.5; outline: 1px dashed var(--text-muted); outline-offset: 1px; }
+.cd-gas-badge { font-weight: 600; font-size: 11px; }
+.cd-gas-badge-ok { color: var(--color-green); }
+.cd-gas-badge-warn { color: var(--color-orange); }
+.cd-gas-badge-bad { color: var(--color-red); }
+.cd-gas-badge-idle { color: var(--text-faint); }
+.cd-gas-pushed-mark { color: var(--text-normal); font-size: 11px; }
+.cd-gas-legacy-toggle { background: none; border: none; box-shadow: none; padding: 0 4px; height: auto; color: var(--text-faint); font-size: 11px; cursor: pointer; }
+.cd-gas-legacy-toggle:hover { color: var(--text-muted); background: none; }
+.cd-gas-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; color: var(--text-faint); font-size: 11px; }
 .cd-gas-note { color: var(--text-muted); margin-top: 4px; }
-/* The zone is a thin bracket, not a filled or striped band, so nothing crosses the rows. */
-.cd-graph-svg path.cd-gas-zone-bracket { stroke: var(--color-orange); stroke-width: 2; stroke-linejoin: round; }
