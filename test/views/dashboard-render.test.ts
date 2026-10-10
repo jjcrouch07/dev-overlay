@@ -1,142 +1,184 @@
 // test/views/dashboard-render.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderDashboard } from "../../src/views/dashboard-render";
+import { addGroup, assignRepo, type Grouping } from "../../src/repo-groups";
 import type { RepoSummary } from "../../src/types";
 
-const repos: RepoSummary[] = [
-  {
-    name: "sample-repo",
-    path: "/vault/sample-repo",
-    activity: "active",
-    worktrees: [
-      {
-        path: "/vault/sample-repo",
-        branch: "main",
-        isMain: true,
-        lastCommitHash: "abc1234",
-        lastCommitMessage: "init",
-        lastCommitDate: "2026-01-01T00:00:00Z",
-      },
-    ],
-  },
-];
+const wt = (over = {}) => ({
+  path: "/vault/sample-repo",
+  branch: "main",
+  isMain: true,
+  lastCommitHash: "abc1234",
+  lastCommitMessage: "init",
+  lastCommitDate: "2026-01-01T00:00:00Z",
+  ...over,
+});
+const repo = (name: string, over: Partial<RepoSummary> = {}): RepoSummary => ({
+  name,
+  path: `/vault/${name}`,
+  activity: "idle",
+  worktrees: [wt({ path: `/vault/${name}` })],
+  ...over,
+});
+const repos: RepoSummary[] = [repo("sample-repo", { activity: "active" })];
+const noop = { onOpenRepo: () => {}, onStartClaudeCode: () => {} };
+const empty: Grouping = { groups: [], assignment: {} };
 
-describe("renderDashboard", () => {
-  it("renders one card per repo with name, activity badge, and worktree rows", () => {
+describe("renderDashboard: rows", () => {
+  it("renders one row per repo with its name inside a single plain section when there are no groups", () => {
     const container = document.createElement("div");
-    renderDashboard(container, repos, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
-
-    const cards = container.querySelectorAll(".cd-card");
-    expect(cards).toHaveLength(1);
-    expect(cards[0].querySelector(".cd-repo-name")?.textContent).toBe("sample-repo");
-    expect(cards[0].querySelector(".cd-status")?.textContent).toBe("agent");
-    expect(cards[0].querySelectorAll(".cd-worktree-row")).toHaveLength(1);
+    renderDashboard(container, repos, noop);
+    expect(container.querySelectorAll(".cd-group")).toHaveLength(1);
+    expect(container.querySelector(".cd-group-name")!.textContent).toBe("Repos");
+    const rows = container.querySelectorAll(".cd-group-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].querySelector(".cd-row-name")!.textContent).toBe("sample-repo");
+    expect(container.querySelector(".cd-card")).toBeNull();
   });
 
-  it("shows the worktree's relative last-commit time", () => {
+  it("shows the newest commit time across the repo's worktrees", () => {
     const container = document.createElement("div");
-    const now = new Date("2026-01-01T00:30:00Z").getTime();
-    renderDashboard(container, repos, { onOpenRepo: () => {}, onStartClaudeCode: () => {} }, now);
-    expect(container.querySelector(".cd-worktree-row")?.textContent).toContain("30m ago");
+    const r = repo("a", { worktrees: [wt({ lastCommitDate: "2026-01-01T00:00:00Z" }), wt({ isMain: false, lastCommitDate: "2026-01-01T00:20:00Z" })] });
+    renderDashboard(container, [r], noop, new Date("2026-01-01T00:30:00Z").getTime());
+    expect(container.querySelector(".cd-row-time")!.textContent).toBe("10m ago");
   });
 
-  it("labels recent and idle activity as-is, and active as 'agent'", () => {
-    const variants: RepoSummary[] = [
-      { ...repos[0], activity: "recent" },
-      { ...repos[0], activity: "idle" },
-    ];
-    for (const repo of variants) {
-      const container = document.createElement("div");
-      renderDashboard(container, [repo], { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
-      expect(container.querySelector(".cd-status")?.textContent).toBe(repo.activity);
-    }
+  it("marks a repo with an agent running with a green dot, a recent one differently and the rest plain", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [repo("a", { activity: "active" }), repo("b", { activity: "recent" }), repo("c", { activity: "idle" })], noop);
+    const dots = [...container.querySelectorAll(".cd-row-dot")].map((d) => d.className);
+    expect(dots[0]).toContain("cd-row-dot-active");
+    expect(dots[1]).toContain("cd-row-dot-recent");
+    expect(dots[2]).toContain("cd-row-dot-idle");
   });
 
-  it("omits the activity badge when the repo has never had a Claude Code session", () => {
-    const neverActive: RepoSummary[] = [{ ...repos[0], hasSessionHistory: false }];
+  it("shows no activity dot colour for a repo that never had a Claude Code session", () => {
     const container = document.createElement("div");
-    renderDashboard(container, neverActive, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
-    expect(container.querySelector(".cd-status")).toBeNull();
+    renderDashboard(container, [repo("a", { activity: "idle", hasSessionHistory: false })], noop);
+    expect(container.querySelector(".cd-row-dot")!.className).toContain("cd-row-dot-idle");
+  });
+
+  it("keeps the branch and last commit message in the row's tooltip", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, repos, noop);
+    const title = container.querySelector(".cd-group-row")!.getAttribute("title")!;
+    expect(title).toContain("sample-repo");
+    expect(title).toContain("main · init");
+  });
+
+  it("falls back to the short commit hash for a detached HEAD in the tooltip", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [repo("a", { worktrees: [wt({ branch: null })] })], noop);
+    expect(container.querySelector(".cd-group-row")!.getAttribute("title")).toContain("abc1234 · init");
   });
 
   it("shows an empty-state message when there are no repos", () => {
     const container = document.createElement("div");
-    renderDashboard(container, [], { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
+    renderDashboard(container, [], noop);
     expect(container.querySelector(".cd-empty")).not.toBeNull();
-    expect(container.querySelectorAll(".cd-card")).toHaveLength(0);
+    expect(container.querySelectorAll(".cd-group-row")).toHaveLength(0);
   });
 
-  it("falls back to the short commit hash when a worktree is in detached HEAD", () => {
-    const detached: RepoSummary[] = [
-      {
-        ...repos[0],
-        worktrees: [{ ...repos[0].worktrees[0], branch: null }],
-      },
-    ];
-    const container = document.createElement("div");
-    renderDashboard(container, detached, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
-    expect(container.querySelector(".cd-worktree-row")?.textContent).toContain("abc1234");
-  });
-
-  it("calls onOpenRepo when the card is clicked", () => {
+  it("shows an unavailable repo with a red dot and its error in the tooltip, and does not open it", () => {
     const container = document.createElement("div");
     const onOpenRepo = vi.fn();
-    renderDashboard(container, repos, { onOpenRepo, onStartClaudeCode: () => {} });
-    (container.querySelector(".cd-card") as HTMLElement).click();
+    renderDashboard(container, [repo("broken", { worktrees: [], error: "EACCES" })], { ...noop, onOpenRepo });
+    const row = container.querySelector(".cd-group-row") as HTMLElement;
+    expect(row.querySelector(".cd-row-dot")!.className).toContain("cd-row-dot-error");
+    expect(row.getAttribute("title")).toContain("unavailable — EACCES");
+    expect(row.querySelector(".cd-row-start")).toBeNull();
+    row.click();
+    expect(onOpenRepo).not.toHaveBeenCalled();
+  });
+});
+
+describe("renderDashboard: groups", () => {
+  const names = ["a", "b", "c", "d"];
+  const list = names.map((n) => repo(n));
+  let g: Grouping = empty;
+  g = addGroup(addGroup(g, "HCS").grouping, "Personal").grouping;
+  g = assignRepo(assignRepo(assignRepo(g, "/vault/d", "hcs"), "/vault/b", "hcs"), "/vault/a", "personal");
+
+  it("draws one card per group in order, then Other, each with a coloured square and a repo count", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, list, noop, Date.now(), g);
+    const cards = [...container.querySelectorAll<HTMLElement>(".cd-group")];
+    expect(cards.map((c) => c.querySelector(".cd-group-name")!.textContent)).toEqual(["HCS", "Personal", "Other"]);
+    expect(cards.map((c) => c.querySelector(".cd-group-count")!.textContent)).toEqual(["2 repos", "1 repo", "1 repo"]);
+    expect(cards[0].style.getPropertyValue("--cd-group-color")).toBe(g.groups[0].color);
+    expect(cards[0].dataset.groupId).toBe("hcs");
+    expect([...cards[0].querySelectorAll(".cd-row-name")].map((n) => n.textContent)).toEqual(["b", "d"]);
+  });
+
+  it("lists every repo of a group, however many: nothing is folded away", () => {
+    const many = Array.from({ length: 30 }, (_, i) => repo(`r${i}`));
+    let big = addGroup(empty, "HCS").grouping;
+    for (const r of many) big = assignRepo(big, r.path, "hcs");
+    const container = document.createElement("div");
+    renderDashboard(container, many, noop, Date.now(), big);
+    expect(container.querySelectorAll(".cd-group-row")).toHaveLength(30);
+    expect(container.querySelector(".cd-group-more")).toBeNull();
+  });
+
+  it("tells you how to fill an empty group", () => {
+    const container = document.createElement("div");
+    const only = addGroup(empty, "Empty").grouping;
+    renderDashboard(container, [repo("x")], noop, Date.now(), only);
+    const card = container.querySelector('.cd-group[data-group-id="empty"]')!;
+    expect(card.querySelector(".cd-group-empty")!.textContent).toContain("⋯");
+    expect(card.querySelector(".cd-group-count")!.textContent).toBe("0 repos");
+  });
+});
+
+describe("renderDashboard: actions", () => {
+  it("opens the repo when its row is clicked, or Enter is pressed on it", () => {
+    const container = document.createElement("div");
+    const onOpenRepo = vi.fn();
+    renderDashboard(container, repos, { ...noop, onOpenRepo });
+    const row = container.querySelector(".cd-group-row") as HTMLElement;
+    expect(row.tabIndex).toBe(0);
+    row.click();
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(onOpenRepo).toHaveBeenCalledTimes(2);
     expect(onOpenRepo).toHaveBeenCalledWith(repos[0]);
   });
 
-  it("calls onStartClaudeCode with the repo path when its button is clicked, without opening the repo", () => {
+  it("starts Claude Code from the row's ▶ button without opening the repo", () => {
     const container = document.createElement("div");
     const onOpenRepo = vi.fn();
     const onStartClaudeCode = vi.fn();
     renderDashboard(container, repos, { onOpenRepo, onStartClaudeCode });
-    (container.querySelector(".cd-start-claude") as HTMLElement).click();
+    const button = container.querySelector(".cd-row-start") as HTMLButtonElement;
+    expect(button.getAttribute("aria-label")).toBe("Start Claude Code in sample-repo");
+    button.click();
     expect(onStartClaudeCode).toHaveBeenCalledWith("/vault/sample-repo");
     expect(onOpenRepo).not.toHaveBeenCalled();
   });
 
-  it("renders an unavailable card with the error message when the repo failed to scan, and no Start Claude Code button", () => {
-    const failed: RepoSummary[] = [
-      { name: "broken-repo", path: "/vault/broken-repo", activity: "idle", worktrees: [], error: "EACCES" },
-    ];
-    const container = document.createElement("div");
-    renderDashboard(container, failed, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
-    const card = container.querySelector(".cd-card") as HTMLElement;
-    expect(card.classList.contains("cd-card-error")).toBe(true);
-    expect(card.textContent).toContain("unavailable — EACCES");
-    expect(card.querySelector(".cd-start-claude")).toBeNull();
-  });
-
-  it("hide button on a card calls onHideRepo without opening the repo", () => {
+  it("opens the repo menu from ⋯ and from a right click, never opening the repo", () => {
     const container = document.createElement("div");
     const onOpenRepo = vi.fn();
-    const onHideRepo = vi.fn();
-    renderDashboard(container, repos, { onOpenRepo, onStartClaudeCode: () => {}, onHideRepo });
-    const btn = container.querySelector(".cd-hide-repo") as HTMLButtonElement;
-    expect(btn.getAttribute("aria-label")).toBe("Hide sample-repo");
-    btn.click();
-    expect(onHideRepo).toHaveBeenCalledWith(repos[0]);
+    const onRepoMenu = vi.fn();
+    renderDashboard(container, repos, { ...noop, onOpenRepo, onRepoMenu });
+    const more = container.querySelector(".cd-row-more") as HTMLButtonElement;
+    expect(more.getAttribute("aria-label")).toBe("More actions for sample-repo");
+    more.click();
+    expect(onRepoMenu).toHaveBeenCalledWith(repos[0], expect.any(MouseEvent));
+    (container.querySelector(".cd-group-row") as HTMLElement).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    expect(onRepoMenu).toHaveBeenCalledTimes(2);
     expect(onOpenRepo).not.toHaveBeenCalled();
   });
 
-  it("renders no hide button when onHideRepo is not provided", () => {
+  it("has no ⋯ button when no menu handler is given", () => {
     const container = document.createElement("div");
-    renderDashboard(container, repos, { onOpenRepo: () => {}, onStartClaudeCode: () => {} });
-    expect(container.querySelector(".cd-hide-repo")).toBeNull();
+    renderDashboard(container, repos, noop);
+    expect(container.querySelector(".cd-row-more")).toBeNull();
   });
 
-  it("shows a hide button on error cards too", () => {
+  it("an unavailable repo still gets the ⋯ menu so it can be hidden", () => {
     const container = document.createElement("div");
-    const broken: RepoSummary[] = [
-      { name: "bad", path: "/vault/bad", activity: "idle", worktrees: [], error: "boom" },
-    ];
-    renderDashboard(container, broken, {
-      onOpenRepo: () => {},
-      onStartClaudeCode: () => {},
-      onHideRepo: () => {},
-    });
-    expect(container.querySelector(".cd-card-error .cd-hide-repo")).not.toBeNull();
+    renderDashboard(container, [repo("bad", { worktrees: [], error: "boom" })], { ...noop, onRepoMenu: () => {} });
+    expect(container.querySelector(".cd-group-row .cd-row-more")).not.toBeNull();
   });
 
   describe("double-submit guard on Start Claude Code", () => {
@@ -147,7 +189,7 @@ describe("renderDashboard", () => {
       const container = document.createElement("div");
       const onStartClaudeCode = vi.fn();
       renderDashboard(container, repos, { onOpenRepo: () => {}, onStartClaudeCode });
-      const button = container.querySelector(".cd-start-claude") as HTMLButtonElement;
+      const button = container.querySelector(".cd-row-start") as HTMLButtonElement;
 
       button.click();
       expect(onStartClaudeCode).toHaveBeenCalledTimes(1);
