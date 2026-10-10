@@ -1,4 +1,4 @@
-import { hashLiveDir, findClosest, isCloseEnough, diffAgainst, MAX_CANDIDATES, type TreeCache } from "./gas-match";
+import { hashLiveDir, findClosest, isCloseEnough, diffAgainst, countTouching, MAX_CANDIDATES, type TreeCache } from "./gas-match";
 import type { ClaspApi, GasCache, GasDeployment, GasDeploymentResult, GasLive, GasProject, GasProjectResult, LiveFile } from "./types";
 
 // Only the newest live version per project matters in practice; older deployments are skipped
@@ -99,7 +99,12 @@ async function checkVersion(project: GasProject, ver: string, o: CheckOptions): 
     const total = Object.keys(live).length;
     if (closest && isCloseEnough(closest)) {
       // `differing` is the live files this commit does not share (empty for an exact match).
-      return { ver, label, matchHash: closest.hash, differing: closest.differing, same: closest.same, total };
+      const result: GasDeploymentResult = { ver, label, matchHash: closest.hash, differing: closest.differing, same: closest.same, total };
+      if (o.trunkTip) {
+        const relevant = await countTouching(o.repoPath, closest.hash, o.trunkTip, project.gitPrefix);
+        if (relevant !== null) result.relevantBehind = relevant;
+      }
+      return result;
     }
     // No commit is close: `differing` is how the live files differ from the newest commit on main.
     const differing = o.trunkTip ? await diffAgainst(o.repoPath, o.trunkTip, project.gitPrefix, live, o.treeCache) : [];

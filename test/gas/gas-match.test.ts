@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { gitBlobSha, hashLiveDir, findClosest, isCloseEnough, diffAgainst } from "../../src/gas/gas-match";
+import { gitBlobSha, hashLiveDir, findClosest, isCloseEnough, diffAgainst, countTouching } from "../../src/gas/gas-match";
 
 const execFileAsync = promisify(execFile);
 let repo: string;
@@ -182,6 +182,31 @@ describe("tree cache", () => {
     const treeCache = new Map();
     await exact(repo, [c2], "", { "Code.js": blob("v2") }, treeCache);
     expect(treeCache.has(`${c2}\0`)).toBe(true);
+  });
+});
+
+describe("countTouching", () => {
+  let base: string, mid: string, tip: string;
+  beforeAll(async () => {
+    base = await commit({ "apps/a/A.js": "a1", "apps/b/B.js": "b1" }, "base");
+    mid = await commit({ "apps/b/B.js": "b2" }, "touches b only");
+    await commit({ "docs/readme.md": "x" }, "touches neither");
+    tip = await commit({ "apps/a/A.js": "a2", "apps/b/B.js": "b3" }, "touches both");
+  });
+  it("counts only the commits after the live one that changed files under the app's folder", async () => {
+    expect(await countTouching(repo, base, tip, "apps/a")).toBe(1);
+    expect(await countTouching(repo, base, tip, "apps/b")).toBe(2);
+  });
+  it("counts every commit for an app that is the whole repo (empty prefix)", async () => {
+    expect(await countTouching(repo, base, tip, "")).toBe(3);
+  });
+  it("is zero when the live commit is already the tip, or nothing touched the folder", async () => {
+    expect(await countTouching(repo, tip, tip, "apps/a")).toBe(0);
+    expect(await countTouching(repo, mid, mid, "apps/b")).toBe(0);
+    expect(await countTouching(repo, base, tip, "apps/none")).toBe(0);
+  });
+  it("returns null when git cannot answer (an unknown commit)", async () => {
+    expect(await countTouching(repo, "deadbeef", tip, "apps/a")).toBeNull();
   });
 });
 

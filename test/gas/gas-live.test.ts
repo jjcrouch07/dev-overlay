@@ -123,8 +123,8 @@ describe("checkGasLive", () => {
     const api = fakeApi({ "5": "v1", "6": "v2" });
     const live = await checkGasLive({ ...base, repoPath: repo, candidates: [c2, c1], trunkTip: c2, api, maxVersions: 2 });
     expect(live.projects[0].deployments).toEqual([
-      { ver: "6", label: "v6", matchHash: c2, differing: [], same: 1, total: 1 },
-      { ver: "5", label: "v5", matchHash: c1, differing: [], same: 1, total: 1 },
+      { ver: "6", label: "v6", matchHash: c2, differing: [], same: 1, total: 1, relevantBehind: 0 },
+      { ver: "5", label: "v5", matchHash: c1, differing: [], same: 1, total: 1, relevantBehind: 1 },
     ]);
   });
 
@@ -140,8 +140,33 @@ describe("checkGasLive", () => {
     await gitBig("commit", "-q", "-m", "only");
     const only = await gitBig("rev-parse", "HEAD");
     const live = await checkGasLive({ ...base, repoPath: big, candidates: [only], trunkTip: only, api: fakeApi({ "42": files("live-stamp") }) });
-    expect(live.projects[0].deployments[0]).toEqual({ ver: "42", label: "v42", matchHash: only, differing: ["f9.js"], same: 9, total: 10 });
+    expect(live.projects[0].deployments[0]).toEqual({ ver: "42", label: "v42", matchHash: only, differing: ["f9.js"], same: 9, total: 10, relevantBehind: 0 });
     await rm(big, { recursive: true, force: true });
+  });
+
+  it("counts how many commits since the live one touched this project's own folder (relevantBehind)", async () => {
+    const mono = await mkdtemp(join(tmpdir(), "coding-dashboard-gasmono-"));
+    const g = async (...args: string[]) => (await execFileAsync("git", args, { cwd: mono })).stdout.trim();
+    await g("init", "-q", "-b", "main");
+    await g("config", "user.email", "t@t");
+    await g("config", "user.name", "t");
+    const put = async (path: string, body: string, msg: string) => {
+      await mkdir(join(mono, path, ".."), { recursive: true });
+      await writeFile(join(mono, path), body);
+      await g("add", "-A");
+      await g("commit", "-q", "-m", msg);
+      return g("rev-parse", "HEAD");
+    };
+    const first = await put("door/Code.js", "d1", "door v1 (deployed)");
+    const unrelated = await put("lockdown/Code.js", "l1", "lockdown only");
+    const undeployed = await put("door/Code.js", "d2", "door change, not deployed yet");
+    const tip = await put("monitoring/Code.js", "m1", "monitoring only");
+    const door: GasProject = { name: "door", dir: "/x", scriptId: "D", rootDir: "", gitPrefix: "door" };
+    const live = await checkGasLive({ ...base, repoPath: mono, projects: [door], candidates: [tip, undeployed, unrelated, first], trunkTip: tip, api: fakeApi({ "5": "d1" }) });
+    // door's files equal the live ones from `first` through `unrelated`; the newest such commit is matched.
+    // After it come 2 commits on main, but only one of them changed door/.
+    expect(live.projects[0].deployments[0]).toMatchObject({ matchHash: unrelated, relevantBehind: 1 });
+    await rm(mono, { recursive: true, force: true });
   });
 
   it("reports differing files when nothing matches", async () => {

@@ -14,7 +14,10 @@ export interface GasMark {
   /** Name of the Apps Script project (empty for a repo's root project). */
   project: string;
   onMain: boolean;
+  /** Commits on main after this one, by date: every app's, not only this one's. */
   notLive: number;
+  /** Of those, how many changed files in this app's own folder. Absent when git could not say. */
+  relevant?: number;
   branchName?: string;
 }
 export interface GasNoMatch {
@@ -60,6 +63,7 @@ export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: 
       const t = Date.parse(commit.authorDate);
       const notLive = onMain && d.ver !== "HEAD" ? mainTimes.filter((m) => m > t).length : 0;
       const mark: GasMark = { hash, shortHash: hash.slice(0, 7), rowId, x, y, label, ver: d.ver, project: project.name, onMain, notLive };
+      if (d.relevantBehind !== undefined) mark.relevant = d.relevantBehind;
       const branchName = branch?.names[0]?.name;
       if (branchName) mark.branchName = branchName;
       out.marks.push(mark);
@@ -71,9 +75,11 @@ export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: 
   const numbered = out.marks.filter((m) => m.onMain && m.ver !== "HEAD");
   if (numbered.length > 0) {
     const newest = numbered.reduce((a, b) => (b.x > a.x ? b : a));
-    if (newest.notLive > 0) {
+    // Only commits that changed this app count; the rest of main's newer commits belong to other apps.
+    const behind = newest.relevant ?? newest.notLive;
+    if (behind > 0) {
       const mainXs = i.graph.commits.filter((c) => c.lane === 0).map((c) => i.scene.xOfHash(c.hash)).filter((x): x is number => x !== undefined);
-      out.zone = { x: newest.x, x1: Math.max(newest.x, ...mainXs), notLive: newest.notLive };
+      out.zone = { x: newest.x, x1: Math.max(newest.x, ...mainXs), notLive: behind };
     }
   }
   return out;
