@@ -270,6 +270,55 @@ describe("renderRepoDetail", () => {
       expect(btn.disabled).toBe(false);
     });
 
+    it("copies the whole file, not the cut-off preview, when the file is too big to show in full", async () => {
+      const writeText = vi.fn(async () => {});
+      stubClipboard(writeText);
+      const loadFullText = vi.fn(async () => "the entire file, far past the preview cap");
+      const container = mount({
+        loadFileContent: async () => ({ isBinary: false, content: "the entire fi\n\n… truncated (file is larger than 200KB)", truncated: true }),
+        loadFullText,
+      });
+      await open(container, "a.ts");
+      (container.querySelector(".cd-copy-all") as HTMLButtonElement).click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(loadFullText).toHaveBeenCalledWith(twoFiles.fileTree[0].children![0]);
+      expect(writeText).toHaveBeenCalledWith("the entire file, far past the preview cap");
+    });
+
+    it("shows Copying… and stays disabled while a big file is read", async () => {
+      stubClipboard(async () => {});
+      let release: (t: string) => void = () => {};
+      const container = mount({
+        loadFileContent: async () => ({ isBinary: false, content: "x", truncated: true }),
+        loadFullText: () => new Promise<string>((r) => (release = r)),
+      });
+      await open(container, "a.ts");
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      btn.click();
+      expect(btn.textContent).toBe("Copying…");
+      expect(btn.disabled).toBe(true);
+      release("all of it");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(btn.textContent).toBe("Copied");
+    });
+
+    it("says Couldn't copy, and copies nothing, when the full file cannot be read", async () => {
+      const writeText = vi.fn(async () => {});
+      stubClipboard(writeText);
+      const container = mount({
+        loadFileContent: async () => ({ isBinary: false, content: "x", truncated: true }),
+        loadFullText: async () => {
+          throw new Error("EACCES");
+        },
+      });
+      await open(container, "a.ts");
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      btn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(btn.textContent).toBe("Couldn't copy");
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
     it("says so when the browser has no clipboard at all", async () => {
       const container = mount();
       await open(container, "a.ts");

@@ -17,7 +17,7 @@ import {
 } from "../scanner/git-log";
 import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
 import { buildFileTree } from "../scanner/file-tree";
-import { readFileForViewer } from "../scanner/file-content";
+import { readFileForViewer, readFullTextForCopy } from "../scanner/file-content";
 import { listWorktrees } from "../scanner/repo-scanner";
 import { renderRepoDetail, repoDetailRenderKey } from "./repo-detail-render";
 import type { RepoDetailData, GithubSyncStatus } from "./repo-detail-render";
@@ -374,6 +374,7 @@ export class RepoDetailView extends ItemView {
         });
       },
       loadFileContent: async (node: FileTreeNode) => readFileForViewer(node.path),
+      loadFullText: async (node: FileTreeNode) => readFullTextForCopy(node.path),
       highlight: (code: string, fileName: string) => {
         try {
           const language = fileName.split(".").pop() ?? "";

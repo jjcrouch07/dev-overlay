@@ -14,7 +14,7 @@ const MAX_PREVIEW_BYTES = 200_000;
 
 export async function readFileForViewer(
   filePath: string
-): Promise<{ isBinary: boolean; content: string }> {
+): Promise<{ isBinary: boolean; content: string; truncated?: boolean }> {
   const buffer = await readFile(filePath);
   if (isBinaryContent(buffer)) {
     return { isBinary: true, content: "" };
@@ -24,7 +24,16 @@ export async function readFileForViewer(
     return {
       isBinary: false,
       content: `${truncated}\n\n… truncated (file is larger than ${MAX_PREVIEW_BYTES / 1000}KB)`,
+      truncated: true,
     };
   }
   return { isBinary: false, content: buffer.toString("utf-8") };
+}
+
+/** The whole text of a file, for Copy all. The preview above is cut off at MAX_PREVIEW_BYTES, so a
+ *  big file must be read again in full rather than copying the preview. */
+export async function readFullTextForCopy(filePath: string): Promise<string> {
+  const buffer = await readFile(filePath);
+  if (isBinaryContent(buffer)) throw new Error("binary file");
+  return buffer.toString("utf-8");
 }
