@@ -33,6 +33,20 @@ describe("gasBarContent", () => {
     expect(c.chips[0]).toMatchObject({ text: "4 behind", tone: "warn" });
     expect(c.chips[0].title).toBe("v97 matches 4be91d0 on main. 4 commits on main not live yet.");
   });
+  it("behind counts only the commits that touched the app, and says how many main has in total", () => {
+    const c = gasBarContent(view(live(dep("97", "4be91d0aaaa", { relevantBehind: 2 }))), markers(mark({ notLive: 40, relevant: 2 })), "main");
+    expect(c.chips[0]).toMatchObject({ text: "2 behind", tone: "warn" });
+    expect(c.chips[0].title).toBe("v97 matches 4be91d0 on main. 2 commits on main changed this app since it was deployed (40 on main in total).");
+  });
+  it("is up to date when newer commits on main never touched the app", () => {
+    const c = gasBarContent(view(live(dep("97", "4be91d0aaaa", { relevantBehind: 0 }))), markers(mark({ notLive: 40, relevant: 0 })), "main");
+    expect(c.chips[0]).toMatchObject({ text: "up to date", tone: "ok" });
+    expect(c.chips[0].title).toBe("v97 matches 4be91d0 on main. Up to date: none of the 40 newer commits on main changed this app.");
+  });
+  it("falls back to every commit on main when the count for the app is unknown", () => {
+    const c = gasBarContent(view(live(dep("97", "4be91d0aaaa"))), markers(mark({ notLive: 4 })), "main");
+    expect(c.chips[0]).toMatchObject({ text: "4 behind" });
+  });
   it("an approximate match names the files that differ in the tooltip", () => {
     const c = gasBarContent(view(live(dep("42", "4be91d0aaaa", { differing: ["server/Build.js"], same: 91, total: 92 }))), markers(mark({ ver: "42", label: "v42", notLive: 6 })), "main");
     expect(c.chips[0]).toMatchObject({ text: "6 behind", tone: "warn" });

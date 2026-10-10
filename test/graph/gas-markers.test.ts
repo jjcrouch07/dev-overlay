@@ -67,6 +67,14 @@ describe("buildGasMarkers", () => {
     expect(m.zone).toBeNull();
   });
 
+  it("counts only the commits that touched the app for the zone, and draws none when none did", () => {
+    const some = buildGasMarkers({ scene, ledger, graph, live: live(dep("97", "m1", { relevantBehind: 2 })) });
+    expect(some.marks[0]).toMatchObject({ notLive: 3, relevant: 2 });
+    expect(some.zone).toEqual({ x: 100, x1: 400, notLive: 2 });
+    const none = buildGasMarkers({ scene, ledger, graph, live: live(dep("97", "m1", { relevantBehind: 0 })) });
+    expect(none.zone).toBeNull();
+  });
+
   it("ignores @HEAD for the zone", () => {
     const m = buildGasMarkers({ scene, ledger, graph, live: live(dep("HEAD", "m1")) });
     expect(m.marks[0].notLive).toBe(0);

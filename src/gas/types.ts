@@ -25,6 +25,8 @@ export interface GasDeploymentResult {
   /** With a match: live files that commit does not share (empty when exact). Without: files that differ from newest main. */
   differing: string[];
   /** Live files identical in the closest commit, and the live file count. */
+  /** Commits since the matched one (up to main's newest) that changed files under this project's folder. */
+  relevantBehind?: number;
   same?: number;
   total?: number;
   error?: string;

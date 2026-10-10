@@ -115,6 +115,23 @@ export async function findClosest(repoPath: string, candidates: string[], gitPre
   return best;
 }
 
+/**
+ * How many commits reachable from `toHash` but not from `fromHash` changed files under `gitPrefix`: the
+ * commits that actually touched one app, so an app that is not deployed every time is not called "behind"
+ * by commits that only changed its neighbours. An empty prefix means the app is the whole repo. Null if git
+ * cannot answer (an unknown commit).
+ */
+export async function countTouching(repoPath: string, fromHash: string, toHash: string, gitPrefix: string): Promise<number | null> {
+  try {
+    const args = ["rev-list", "--count", toHash, `^${fromHash}`, ...(gitPrefix ? ["--", gitPrefix] : [])];
+    const { stdout } = await execFileAsync("git", args, { cwd: repoPath, maxBuffer: 1024 * 1024 });
+    const n = Number(stdout.trim());
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Live file names that differ from (or are missing at) the given commit. */
 export async function diffAgainst(repoPath: string, tipHash: string, gitPrefix: string, live: LiveFiles, cache?: TreeCache): Promise<string[]> {
   const tree = await treeOf(repoPath, tipHash, gitPrefix, cache);

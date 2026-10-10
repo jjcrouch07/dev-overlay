@@ -57,15 +57,24 @@ function chipFor(project: GasProjectResult, markers: GasMarkers, mainName: strin
     const short = live.matchHash.slice(0, 7);
     const except = live.differing.length > 0 ? `, except ${live.differing.length} ${live.differing.length === 1 ? "file" : "files"}: ${fileList(live.differing, 3)}` : "";
     if (!mark || mark.onMain) {
-      const n = mark?.notLive ?? 0;
+      // Only commits that changed this app's own folder count as behind. Without that count, every newer commit does.
+      const total = mark?.notLive ?? 0;
+      const n = mark?.relevant ?? total;
+      const unit = (k: number): string => (k === 1 ? "commit" : "commits");
       if (n > 0) {
         text = `${n} behind`;
         tone = "warn";
-        title = `${live.label} matches ${short} on ${mainName}${except}. ${n} ${n === 1 ? "commit" : "commits"} on ${mainName} not live yet.`;
+        title =
+          mark?.relevant !== undefined && total > n
+            ? `${live.label} matches ${short} on ${mainName}${except}. ${n} ${unit(n)} on ${mainName} changed this app since it was deployed (${total} on ${mainName} in total).`
+            : `${live.label} matches ${short} on ${mainName}${except}. ${n} ${unit(n)} on ${mainName} not live yet.`;
       } else {
         text = "up to date";
         tone = "ok";
-        title = `${live.label} matches ${short} on ${mainName}${except}. Up to date.`;
+        title =
+          mark?.relevant !== undefined && total > 0
+            ? `${live.label} matches ${short} on ${mainName}${except}. Up to date: none of the ${total} newer ${unit(total)} on ${mainName} changed this app.`
+            : `${live.label} matches ${short} on ${mainName}${except}. Up to date.`;
       }
     } else {
       text = "on a branch";
