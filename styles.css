@@ -556,6 +556,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .cd-tree-row:hover {
   background: var(--background-modifier-hover);
@@ -582,6 +584,12 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Obsidian turns text selection off in custom views; the file name and its contents must be copyable. */
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cd-content-panel pre {
+  cursor: text;
 }
 .cd-file-head {
   font-family: var(--font-monospace);
