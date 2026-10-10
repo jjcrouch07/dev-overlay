@@ -1,5 +1,5 @@
 /* ---------- shared tokens ---------- */
-.cd-grid,
+.cd-groups,
 .cd-detail-header,
 .cd-layout {
   font-family: var(--font-text);
@@ -13,73 +13,6 @@
   font-size: 13px;
 }
 
-.cd-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
-  padding: 16px;
-}
-
-.cd-card {
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-  padding: 16px;
-  cursor: pointer;
-  transition: border-color 0.12s ease, transform 0.12s ease;
-}
-.cd-card:hover {
-  border-color: var(--interactive-accent);
-  transform: translateY(-1px);
-}
-
-.cd-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.cd-repo-name {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--text-normal);
-  overflow-wrap: anywhere;
-}
-
-.cd-status {
-  flex-shrink: 0;
-  font-family: var(--font-monospace);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 3px 8px;
-  border-radius: 20px;
-  white-space: nowrap;
-}
-.cd-status-active {
-  color: var(--color-green);
-  background: color-mix(in srgb, var(--color-green) 16%, transparent);
-}
-.cd-status-recent {
-  color: var(--color-orange);
-  background: color-mix(in srgb, var(--color-orange) 16%, transparent);
-}
-.cd-status-idle {
-  color: var(--text-faint);
-  background: var(--background-modifier-border);
-}
-
-.cd-worktrees {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-top: 1px solid var(--background-modifier-border);
-  padding-top: 8px;
-  margin-top: 4px;
-}
 .cd-worktree-row {
   font-size: 12px;
   color: var(--text-muted);
@@ -89,23 +22,6 @@
   white-space: nowrap;
 }
 
-.cd-card-error {
-  cursor: default;
-  opacity: 0.7;
-}
-.cd-card-error:hover {
-  border-color: var(--background-modifier-border);
-  transform: none;
-}
-.cd-error-message {
-  font-size: 12px;
-  color: var(--text-error, var(--text-muted));
-  margin-top: 6px;
-}
-
-.cd-actions {
-  margin-top: 12px;
-}
 .cd-start-claude {
   font-size: 12px;
   width: 100%;
@@ -151,14 +67,111 @@
   cursor: default;
 }
 
-/* ---------- hide repo ---------- */
-.cd-card {
-  position: relative;
+/* ---------- dashboard: one card per group, one line per repo ---------- */
+.cd-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+  padding: 16px;
+  align-items: start;
 }
-.cd-hide-repo {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+.cd-group {
+  --cd-group-color: var(--text-faint);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  overflow: hidden;
+  min-width: 0;
+}
+.cd-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.cd-group-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--cd-group-color);
+}
+.cd-group-name {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-normal);
+}
+.cd-group-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.cd-group-empty {
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.cd-group-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  min-width: 0;
+}
+.cd-group-row:hover,
+.cd-group-row:focus-within {
+  background: var(--background-modifier-hover);
+}
+.cd-group-row:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.cd-row-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.cd-row-dot-active { background: var(--color-green); }
+.cd-row-dot-recent { background: var(--color-orange); }
+.cd-row-dot-error { background: var(--color-red); }
+.cd-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-normal);
+}
+.cd-row-time {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+/* The buttons share the time's spot: the time fades out while the row is pointed at. */
+.cd-row-actions {
+  display: none;
+  margin-left: auto;
+  flex: none;
+  gap: 2px;
+}
+.cd-group-row:hover .cd-row-actions,
+.cd-group-row:focus-within .cd-row-actions {
+  display: inline-flex;
+}
+.cd-group-row:hover .cd-row-time,
+.cd-group-row:focus-within .cd-row-time {
+  display: none;
+}
+.cd-row-start,
+.cd-row-more {
   width: 22px;
   height: 22px;
   padding: 0;
@@ -167,24 +180,24 @@
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
-  opacity: 0;
-  transition: opacity 0.12s ease;
 }
-.cd-card:hover .cd-hide-repo,
-.cd-hide-repo:focus-visible {
-  opacity: 1;
+.cd-row-start:hover,
+.cd-row-more:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
 }
-.cd-hide-repo:hover {
-  color: var(--text-error);
-}
-.cd-hide-repo:disabled {
-  cursor: default;
+.cd-row-start:disabled {
+  opacity: 0.5;
+  cursor: progress;
 }
 @media (hover: none) {
-  .cd-hide-repo {
-    opacity: 1;
-  }
+  .cd-row-actions { display: inline-flex; }
+  .cd-row-time { display: none; }
 }
+.cd-prompt-input {
+  width: 100%;
+}
+
 /* ---------- loading bar ---------- */
 .cd-loading-bar {
   position: sticky;

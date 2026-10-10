@@ -35,4 +35,20 @@ describe("styles.css", () => {
     expect(css).toContain(".cd-node-ci");
     expect(css).toContain(".cd-node-pr");
   });
+
+  it("styles every class the grouped dashboard emits", () => {
+    for (const live of [
+      "cd-groups", "cd-group", "cd-group-head", "cd-group-swatch", "cd-group-name", "cd-group-count", "cd-group-empty",
+      "cd-group-row", "cd-row-dot", "cd-row-dot-active", "cd-row-dot-recent", "cd-row-dot-error", "cd-row-name", "cd-row-time",
+      "cd-row-actions", "cd-row-start", "cd-row-more", "cd-prompt-input",
+    ]) {
+      expect(css, live).toContain(`.${live}`);
+    }
+  });
+
+  it("no longer styles the old repo cards", () => {
+    for (const dead of [".cd-card", ".cd-hide-repo {", ".cd-grid {", ".cd-status"]) {
+      expect(css, dead).not.toContain(dead);
+    }
+  });
 });

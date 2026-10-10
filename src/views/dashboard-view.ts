@@ -6,6 +6,7 @@ import { getHeadCommit } from "../scanner/git-log";
 import { getActivityLevel, combineActivity, hasSessionHistory } from "../scanner/session-status";
 import { renderDashboard } from "./dashboard-render";
 import { filterHidden } from "../hidden-repos";
+import type { Grouping } from "../repo-groups";
 import { createLoadingBar } from "./loading-bar";
 import { startClaudeCode } from "../actions/claude-launcher";
 import type { RepoSummary, WorktreeInfo, ActivityLevel } from "../types";
@@ -34,7 +35,8 @@ export class DashboardView extends ItemView {
     pollIntervalMs: number,
     onOpenRepo: (repo: RepoSummary) => void,
     private getHiddenRepos: () => string[] = () => [],
-    private onHideRepo?: (repo: RepoSummary) => void
+    private getGrouping: () => Grouping = () => ({ groups: [], assignment: {} }),
+    private onRepoMenu?: (repo: RepoSummary, event: MouseEvent) => void
   ) {
     super(leaf);
     this.vaultRoot = vaultRoot;
@@ -51,17 +53,33 @@ export class DashboardView extends ItemView {
     void this.refresh();
   }
 
+  /** After the groups changed: redraw from the last scan. Nothing on disk changed, so no rescan. */
+  redrawNow(): void {
+    if (this.lastRepos) this.render(filterHidden(this.lastRepos, this.getHiddenRepos()));
+  }
+
+  /** What the dashboard shows: the repos and how they are grouped. A poll that finds the same skips the redraw. */
+  private snapshot(repos: RepoSummary[]): string {
+    return JSON.stringify({ repos, grouping: this.getGrouping() });
+  }
+
   private render(repos: RepoSummary[]): void {
-    this.lastRenderedJson = JSON.stringify(repos);
-    renderDashboard(this.bodyEl, repos, {
-      onOpenRepo: this.onOpenRepo,
-      onHideRepo: this.onHideRepo,
-      onStartClaudeCode: (repoPath) => {
-        startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
-          new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
-        });
+    this.lastRenderedJson = this.snapshot(repos);
+    renderDashboard(
+      this.bodyEl,
+      repos,
+      {
+        onOpenRepo: this.onOpenRepo,
+        onRepoMenu: this.onRepoMenu,
+        onStartClaudeCode: (repoPath) => {
+          startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
+            new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
+          });
+        },
       },
-    });
+      Date.now(),
+      this.getGrouping()
+    );
   }
 
   getViewType(): string {
@@ -152,7 +170,7 @@ export class DashboardView extends ItemView {
       this.lastRepos = scanned;
       // Re-filter: a repo may have been hidden while this scan was running.
       const repos = filterHidden(scanned, this.getHiddenRepos());
-      if (JSON.stringify(repos) === this.lastRenderedJson) return; // nothing changed since the last render
+      if (this.snapshot(repos) === this.lastRenderedJson) return; // nothing changed since the last render
       this.render(repos);
     } finally {
       this.isRefreshing = false;

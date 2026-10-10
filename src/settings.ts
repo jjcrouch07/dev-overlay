@@ -1,4 +1,5 @@
 import type { GasCache } from "./gas/types";
+import type { RepoGroup } from "./repo-groups";
 
 export interface CodingDashboardSettings {
   pollIntervalMs: number;
@@ -9,6 +10,10 @@ export interface CodingDashboardSettings {
   claspPath: string;
   /** Hash maps of live Apps Script versions, by scriptId then version. Versions never change, so this is safe to keep. */
   gasCache: GasCache;
+  /** The groups repos are sorted into on the dashboard, in display order. */
+  repoGroups: RepoGroup[];
+  /** Repo path -> group id. */
+  repoGroupOf: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: CodingDashboardSettings = {
@@ -17,4 +22,6 @@ export const DEFAULT_SETTINGS: CodingDashboardSettings = {
   hiddenRepos: [],
   claspPath: "",
   gasCache: {},
+  repoGroups: [],
+  repoGroupOf: {},
 };

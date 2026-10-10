@@ -1,38 +1,117 @@
 import type { RepoSummary } from "../types";
 import { formatRelativeTime } from "../format";
+import { sectionsFor, type Grouping } from "../repo-groups";
 
 export interface DashboardCallbacks {
   onOpenRepo: (repo: RepoSummary) => void;
   onStartClaudeCode: (repoPath: string) => void;
-  onHideRepo?: (repo: RepoSummary) => void;
+  /** Opens the repo's actions (move to group, hide). Without it the rows have no ⋯ button. */
+  onRepoMenu?: (repo: RepoSummary, event: MouseEvent) => void;
 }
 
-function addHideButton(card: HTMLElement, repo: RepoSummary, onHideRepo?: (repo: RepoSummary) => void): void {
-  if (!onHideRepo) return;
-  const button = document.createElement("button");
-  button.className = "cd-hide-repo";
-  button.textContent = "✕";
-  button.setAttribute("aria-label", `Hide ${repo.name}`);
-  button.title = "Hide from dashboard";
-  button.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (button.disabled) return;
-    button.disabled = true; // the modal is async; one click opens one modal
-    onHideRepo(repo);
-    setTimeout(() => {
-      button.disabled = false;
-    }, 1000);
-  });
-  card.appendChild(button);
+const START_COOLDOWN_MS = 3000;
+const NO_GROUPS: Grouping = { groups: [], assignment: {} };
+
+function newestCommit(repo: RepoSummary): string {
+  let best = "";
+  let bestTime = -Infinity;
+  for (const wt of repo.worktrees) {
+    const t = Date.parse(wt.lastCommitDate);
+    if (!Number.isNaN(t) && t > bestTime) {
+      best = wt.lastCommitDate;
+      bestTime = t;
+    }
+  }
+  return best;
 }
 
-const BADGE_LABEL: Record<string, string> = { active: "agent" };
+function rowTitle(repo: RepoSummary): string {
+  if (repo.error) return `${repo.name}\nunavailable — ${repo.error}`;
+  const wt = repo.worktrees.find((w) => w.isMain) ?? repo.worktrees[0];
+  if (!wt) return repo.name;
+  return `${repo.name}\n${wt.branch ?? wt.lastCommitHash.slice(0, 7)} · ${wt.lastCommitMessage}`;
+}
+
+function button(cls: string, text: string, label: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = cls;
+  b.textContent = text;
+  b.setAttribute("aria-label", label);
+  return b;
+}
+
+function renderRow(repo: RepoSummary, callbacks: DashboardCallbacks, now: number): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "cd-group-row";
+  row.dataset.repoPath = repo.path;
+  row.title = rowTitle(repo);
+
+  const dot = document.createElement("i");
+  const state = repo.error ? "error" : repo.hasSessionHistory === false ? "idle" : repo.activity;
+  dot.className = `cd-row-dot cd-row-dot-${state}`;
+  row.appendChild(dot);
+
+  const name = document.createElement("span");
+  name.className = "cd-row-name";
+  name.textContent = repo.name;
+  row.appendChild(name);
+
+  if (!repo.error) {
+    const time = document.createElement("span");
+    time.className = "cd-row-time";
+    time.textContent = formatRelativeTime(newestCommit(repo), now);
+    row.appendChild(time);
+  }
+
+  const actions = document.createElement("span");
+  actions.className = "cd-row-actions";
+  if (!repo.error) {
+    const start = button("cd-row-start", "▶", `Start Claude Code in ${repo.name}`);
+    start.title = "Start Claude Code";
+    start.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (start.disabled) return;
+      start.disabled = true; // one click, one session
+      callbacks.onStartClaudeCode(repo.path);
+      setTimeout(() => {
+        start.disabled = false;
+      }, START_COOLDOWN_MS);
+    });
+    actions.appendChild(start);
+  }
+  const { onRepoMenu } = callbacks;
+  if (onRepoMenu) {
+    const more = button("cd-row-more", "⋯", `More actions for ${repo.name}`);
+    more.title = "More actions";
+    more.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onRepoMenu(repo, e);
+    });
+    actions.appendChild(more);
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      onRepoMenu(repo, e);
+    });
+  }
+  row.appendChild(actions);
+
+  if (!repo.error) {
+    row.tabIndex = 0;
+    row.addEventListener("click", () => callbacks.onOpenRepo(repo));
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target === row) callbacks.onOpenRepo(repo);
+    });
+  }
+  return row;
+}
 
 export function renderDashboard(
   container: HTMLElement,
   repos: RepoSummary[],
   callbacks: DashboardCallbacks,
-  now: number = Date.now()
+  now: number = Date.now(),
+  grouping: Grouping = NO_GROUPS
 ): void {
   container.innerHTML = "";
 
@@ -44,83 +123,35 @@ export function renderDashboard(
     return;
   }
 
-  const grid = document.createElement("div");
-  grid.className = "cd-grid";
+  const groups = document.createElement("div");
+  groups.className = "cd-groups";
+  for (const section of sectionsFor(repos, grouping)) {
+    const card = document.createElement("section");
+    card.className = "cd-group";
+    if (section.id !== null) card.dataset.groupId = section.id;
+    if (section.color) card.style.setProperty("--cd-group-color", section.color);
 
-  for (const repo of repos) {
-    const card = document.createElement("div");
-    card.className = repo.error ? "cd-card cd-card-error" : "cd-card";
-    card.dataset.repoPath = repo.path;
-
-    if (repo.error) {
-      const name = document.createElement("div");
-      name.className = "cd-repo-name";
-      name.textContent = repo.name;
-      card.appendChild(name);
-
-      const message = document.createElement("div");
-      message.className = "cd-error-message";
-      message.textContent = `unavailable — ${repo.error}`;
-      card.appendChild(message);
-      addHideButton(card, repo, callbacks.onHideRepo);
-
-      grid.appendChild(card);
-      continue;
-    }
-
-    card.addEventListener("click", () => callbacks.onOpenRepo(repo));
-
-    const head = document.createElement("div");
-    head.className = "cd-card-head";
-
-    const name = document.createElement("div");
-    name.className = "cd-repo-name";
-    name.textContent = repo.name;
-    head.appendChild(name);
-
-    if (repo.hasSessionHistory !== false) {
-      const badge = document.createElement("span");
-      badge.className = `cd-status cd-status-${repo.activity}`;
-      badge.textContent = BADGE_LABEL[repo.activity] ?? repo.activity;
-      head.appendChild(badge);
-    }
-
+    const head = document.createElement("header");
+    head.className = "cd-group-head";
+    const swatch = document.createElement("i");
+    swatch.className = "cd-group-swatch";
+    const name = document.createElement("b");
+    name.className = "cd-group-name";
+    name.textContent = section.name;
+    const count = document.createElement("span");
+    count.className = "cd-group-count";
+    count.textContent = `${section.repos.length} ${section.repos.length === 1 ? "repo" : "repos"}`;
+    head.append(swatch, name, count);
     card.appendChild(head);
 
-    const worktreeList = document.createElement("div");
-    worktreeList.className = "cd-worktrees";
-    for (const wt of repo.worktrees) {
-      const row = document.createElement("div");
-      row.className = "cd-worktree-row";
-      const label = wt.branch ?? wt.lastCommitHash.slice(0, 7);
-      const time = formatRelativeTime(wt.lastCommitDate, now);
-      row.textContent = time
-        ? `${label} · ${wt.lastCommitMessage} · ${time}`
-        : `${label} · ${wt.lastCommitMessage}`;
-      worktreeList.appendChild(row);
+    if (section.repos.length === 0) {
+      const hint = document.createElement("div");
+      hint.className = "cd-group-empty";
+      hint.textContent = "No repos yet. Use ⋯ on a repo to move it here.";
+      card.appendChild(hint);
     }
-    card.appendChild(worktreeList);
-
-    const actions = document.createElement("div");
-    actions.className = "cd-actions";
-    const startButton = document.createElement("button");
-    startButton.className = "cd-start-claude";
-    startButton.textContent = "Start Claude Code";
-    startButton.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (startButton.disabled) return;
-      startButton.disabled = true;
-      callbacks.onStartClaudeCode(repo.path);
-      setTimeout(() => {
-        startButton.disabled = false;
-      }, 3000);
-    });
-    actions.appendChild(startButton);
-    card.appendChild(actions);
-    addHideButton(card, repo, callbacks.onHideRepo);
-
-    grid.appendChild(card);
+    for (const repo of section.repos) card.appendChild(renderRow(repo, callbacks, now));
+    groups.appendChild(card);
   }
-
-  container.appendChild(grid);
+  container.appendChild(groups);
 }
