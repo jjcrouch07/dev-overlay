@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isBinaryContent, readFileForViewer } from "../../src/scanner/file-content";
+import { isBinaryContent, readFileForViewer, readFullTextForCopy } from "../../src/scanner/file-content";
 
 describe("file-content", () => {
   it("detects a buffer containing a null byte as binary", () => {
@@ -49,6 +49,25 @@ describe("file-content", () => {
     await writeFile(filePath, body);
     const result = await readFileForViewer(filePath);
     expect(result.content).toBe(body);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("marks a truncated preview so the viewer knows the text is not the whole file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-content-"));
+    const filePath = join(dir, "huge.log");
+    await writeFile(filePath, "a".repeat(300_000));
+    expect((await readFileForViewer(filePath)).truncated).toBe(true);
+    await writeFile(filePath, "a".repeat(1000));
+    expect((await readFileForViewer(filePath)).truncated).toBeUndefined();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("reads the whole of a large file for Copy all, with no cap and no truncation note", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-content-"));
+    const filePath = join(dir, "huge.log");
+    const body = "line é\n".repeat(60_000);
+    await writeFile(filePath, body);
+    expect(await readFullTextForCopy(filePath)).toBe(body);
     await rm(dir, { recursive: true, force: true });
   });
 });

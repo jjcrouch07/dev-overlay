@@ -91,7 +91,9 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
 
 export interface RepoDetailCallbacks {
   onStartClaudeCode: (repoPath: string) => void;
-  loadFileContent: (node: FileTreeNode) => Promise<{ isBinary: boolean; content: string }>;
+  loadFileContent: (node: FileTreeNode) => Promise<{ isBinary: boolean; content: string; truncated?: boolean }>;
+  /** The whole file, for Copy all when the preview was cut off. Without it a truncated file copies its preview. */
+  loadFullText?: (node: FileTreeNode) => Promise<string>;
   highlight: (code: string, fileName: string) => string;
   onSelectWorktree?: (path: string) => void;
   onHideRepo?: (repoPath: string) => void;
@@ -1130,6 +1132,8 @@ export function renderRepoDetail(
   contentHead.append(filePath, copyAll);
   // The plain text of the open file, for Copy all. Null while loading, for a binary file or after an error.
   let openText: string | null = null;
+  // The open file, when its preview was cut off: Copy all must read the rest rather than copy the preview.
+  let openTruncatedNode: FileTreeNode | null = null;
   copyAll.addEventListener("click", async () => {
     if (copyAll.disabled || openText === null) return;
     copyAll.disabled = true; // one copy at a time
@@ -1137,7 +1141,12 @@ export function renderRepoDetail(
     let showFor = 1500;
     try {
       if (!navigator.clipboard) throw new Error("no clipboard");
-      await navigator.clipboard.writeText(openText);
+      let text = openText;
+      if (openTruncatedNode && callbacks.loadFullText) {
+        copyAll.textContent = "Copying…";
+        text = await callbacks.loadFullText(openTruncatedNode);
+      }
+      await navigator.clipboard.writeText(text);
     } catch {
       label = "Couldn't copy";
       showFor = 2000;
@@ -1182,6 +1191,7 @@ export function renderRepoDetail(
         const token = ++currentSelectionToken;
         filePath.textContent = node.relativePath;
         openText = null;
+        openTruncatedNode = null;
         copyAll.hidden = true;
         preEl.innerHTML = "";
         const loadingMsg = document.createElement("div");
@@ -1189,7 +1199,7 @@ export function renderRepoDetail(
         loadingMsg.textContent = "Loading…";
         preEl.appendChild(loadingMsg);
 
-        let result: { isBinary: boolean; content: string } | undefined;
+        let result: { isBinary: boolean; content: string; truncated?: boolean } | undefined;
         let error: Error | undefined;
         try {
           result = await callbacks.loadFileContent(node);
@@ -1216,6 +1226,7 @@ export function renderRepoDetail(
           code.innerHTML = callbacks.highlight(result!.content, node.name);
           preEl.appendChild(code);
           openText = result!.content;
+          openTruncatedNode = result!.truncated ? node : null;
           copyAll.hidden = false;
         }
       });
