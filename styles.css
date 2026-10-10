@@ -70,7 +70,8 @@
 /* ---------- dashboard: one card per group, one line per repo ---------- */
 .cd-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  /* auto-fit stretches the cards across the whole row, so a few groups do not leave the right side empty. */
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: 14px;
   padding: 16px;
   align-items: start;
@@ -605,12 +606,29 @@
   cursor: text;
 }
 .cd-file-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   font-family: var(--font-monospace);
   font-size: 11px;
   color: var(--text-muted);
   padding: 10px 16px;
   border-bottom: 1px solid var(--background-modifier-border);
+}
+.cd-file-path {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+.cd-copy-all {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 10px;
+  height: auto;
+}
+.cd-copy-all:disabled {
+  opacity: 0.7;
+  cursor: progress;
 }
 .cd-content-panel pre {
   margin: 0;

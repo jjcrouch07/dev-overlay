@@ -1120,6 +1120,34 @@ export function renderRepoDetail(
   contentPanel.className = "cd-content-panel";
   const contentHead = document.createElement("div");
   contentHead.className = "cd-file-head";
+  const filePath = document.createElement("span");
+  filePath.className = "cd-file-path";
+  const copyAll = document.createElement("button");
+  copyAll.type = "button";
+  copyAll.className = "cd-copy-all";
+  copyAll.textContent = "Copy all";
+  copyAll.hidden = true; // only while a text file is open
+  contentHead.append(filePath, copyAll);
+  // The plain text of the open file, for Copy all. Null while loading, for a binary file or after an error.
+  let openText: string | null = null;
+  copyAll.addEventListener("click", async () => {
+    if (copyAll.disabled || openText === null) return;
+    copyAll.disabled = true; // one copy at a time
+    let label = "Copied";
+    let showFor = 1500;
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(openText);
+    } catch {
+      label = "Couldn't copy";
+      showFor = 2000;
+    }
+    copyAll.textContent = label;
+    setTimeout(() => {
+      copyAll.textContent = "Copy all";
+      copyAll.disabled = false;
+    }, showFor);
+  });
   const preEl = document.createElement("pre");
   contentPanel.appendChild(contentHead);
   contentPanel.appendChild(preEl);
@@ -1152,7 +1180,9 @@ export function renderRepoDetail(
 
     row.addEventListener("click", async () => {
         const token = ++currentSelectionToken;
-        contentHead.textContent = node.relativePath;
+        filePath.textContent = node.relativePath;
+        openText = null;
+        copyAll.hidden = true;
         preEl.innerHTML = "";
         const loadingMsg = document.createElement("div");
         loadingMsg.className = "cd-loading-message";
@@ -1185,6 +1215,8 @@ export function renderRepoDetail(
           const code = document.createElement("code");
           code.innerHTML = callbacks.highlight(result!.content, node.name);
           preEl.appendChild(code);
+          openText = result!.content;
+          copyAll.hidden = false;
         }
       });
     parent.appendChild(row);

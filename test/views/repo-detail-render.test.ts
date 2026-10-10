@@ -165,6 +165,151 @@ describe("renderRepoDetail", () => {
     );
   });
 
+  describe("Copy all", () => {
+    const twoFiles: RepoDetailData = {
+      ...data,
+      fileTree: [
+        {
+          name: "src",
+          path: "/repo/src",
+          relativePath: "src",
+          isDirectory: true,
+          children: [
+            { name: "a.ts", path: "/repo/src/a.ts", relativePath: "src/a.ts", isDirectory: false },
+            { name: "b.ts", path: "/repo/src/b.ts", relativePath: "src/b.ts", isDirectory: false },
+          ],
+        },
+      ],
+    };
+    const bodies: Record<string, string> = { "src/a.ts": "const a = 1;\nconst b = 2;\n", "src/b.ts": "other" };
+    const open = async (container: HTMLElement, name: string) => {
+      const row = Array.from(container.querySelectorAll(".cd-tree-row")).find((el) => el.textContent === name) as HTMLElement;
+      row.click();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const mount = (over: Partial<Parameters<typeof renderRepoDetail>[2]> = {}) => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, twoFiles, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async (node) => ({ isBinary: false, content: bodies[node.relativePath] }),
+        highlight: (c) => `<i>${c}</i>`,
+        ...over,
+      });
+      return container;
+    };
+    const stubClipboard = (writeText: (t: string) => Promise<void>) => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    };
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    });
+
+    it("is hidden until a text file is open, and the file path sits beside it", async () => {
+      const container = mount();
+      const btn = container.querySelector(".cd-file-head .cd-copy-all") as HTMLButtonElement;
+      expect(btn.hidden).toBe(true);
+      await open(container, "a.ts");
+      expect(btn.hidden).toBe(false);
+      expect(btn.textContent).toBe("Copy all");
+      expect(container.querySelector(".cd-file-head .cd-file-path")!.textContent).toBe("src/a.ts");
+    });
+
+    it("copies the whole file as plain text, not the highlighted markup", async () => {
+      const writeText = vi.fn(async () => {});
+      stubClipboard(writeText);
+      const container = mount();
+      await open(container, "a.ts");
+      (container.querySelector(".cd-copy-all") as HTMLButtonElement).click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(writeText).toHaveBeenCalledWith("const a = 1;\nconst b = 2;\n");
+    });
+
+    it("says Copied for a moment, then goes back to Copy all", async () => {
+      stubClipboard(async () => {});
+      const container = mount();
+      await open(container, "a.ts");
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      btn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(btn.textContent).toBe("Copied");
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(btn.textContent).toBe("Copy all");
+      expect(btn.disabled).toBe(false);
+    });
+
+    it("is disabled while the copy is in flight, so a second click copies nothing more", async () => {
+      let release: () => void = () => {};
+      const writeText = vi.fn(() => new Promise<void>((r) => (release = r)));
+      stubClipboard(writeText);
+      const container = mount();
+      await open(container, "a.ts");
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      btn.click();
+      expect(btn.disabled).toBe(true);
+      btn.click();
+      expect(writeText).toHaveBeenCalledTimes(1);
+      release();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(btn.disabled).toBe(false);
+    });
+
+    it("says so when the clipboard refuses, and can be tried again", async () => {
+      stubClipboard(async () => {
+        throw new Error("denied");
+      });
+      const container = mount();
+      await open(container, "a.ts");
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      btn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(btn.textContent).toBe("Couldn't copy");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(btn.textContent).toBe("Copy all");
+      expect(btn.disabled).toBe(false);
+    });
+
+    it("says so when the browser has no clipboard at all", async () => {
+      const container = mount();
+      await open(container, "a.ts");
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      btn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(btn.textContent).toBe("Couldn't copy");
+    });
+
+    it("copies the file that is open now, not the one before", async () => {
+      const writeText = vi.fn(async () => {});
+      stubClipboard(writeText);
+      const container = mount();
+      await open(container, "a.ts");
+      await open(container, "b.ts");
+      (container.querySelector(".cd-copy-all") as HTMLButtonElement).click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(writeText).toHaveBeenCalledWith("other");
+    });
+
+    it("is hidden again for a binary file or one that failed to load", async () => {
+      const container = mount({ loadFileContent: async (node) => (node.name === "a.ts" ? { isBinary: true, content: "" } : Promise.reject(new Error("nope"))) });
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      await open(container, "a.ts");
+      expect(btn.hidden).toBe(true);
+      await open(container, "b.ts");
+      expect(btn.hidden).toBe(true);
+    });
+
+    it("is hidden while a file is loading, so it never copies the previous file's text", async () => {
+      const container = mount();
+      await open(container, "a.ts");
+      const btn = container.querySelector(".cd-copy-all") as HTMLButtonElement;
+      expect(btn.hidden).toBe(false);
+      const slow = mount({ loadFileContent: () => new Promise(() => {}) });
+      await open(slow, "a.ts");
+      expect((slow.querySelector(".cd-copy-all") as HTMLButtonElement).hidden).toBe(true);
+    });
+  });
+
   it("shows a binary-file message instead of highlighting when the file is binary", async () => {
     const container = document.createElement("div");
     const loadFileContent = vi.fn(async () => ({ isBinary: true, content: "" }));
