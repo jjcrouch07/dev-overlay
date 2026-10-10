@@ -92,6 +92,57 @@ describe("renderDashboard: rows", () => {
   });
 });
 
+describe("renderDashboard: row details", () => {
+  const two = repo("multi", {
+    worktrees: [wt({ path: "/vault/multi", branch: "main", lastCommitMessage: "Fix the tick", lastCommitDate: "2026-01-01T00:00:00Z" }), wt({ path: "/vault/multi/.claude/worktrees/x", isMain: false, branch: "feature/x", lastCommitMessage: "WIP" })],
+  });
+
+  it("shows the main worktree's branch and last commit message on the row", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [two], noop);
+    expect(container.querySelector(".cd-row-branch")!.textContent).toBe("main");
+    expect(container.querySelector(".cd-row-message")!.textContent).toBe("Fix the tick");
+  });
+
+  it("falls back to the short hash as the branch for a detached HEAD", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [repo("a", { worktrees: [wt({ branch: null })] })], noop);
+    expect(container.querySelector(".cd-row-branch")!.textContent).toBe("abc1234");
+  });
+
+  it("counts worktrees only when there is more than one", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [two, repo("solo")], noop);
+    const rows = container.querySelectorAll(".cd-group-row");
+    expect(rows[0].querySelector(".cd-row-worktrees")!.textContent).toBe("2 worktrees");
+    expect(rows[1].querySelector(".cd-row-worktrees")).toBeNull();
+  });
+
+  it("lists the details in a fixed order: dot, name, branch, message, worktrees, time, actions", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [two], { ...noop, onRepoMenu: () => {} });
+    const order = [...container.querySelector(".cd-group-row")!.children].map((c) => c.className.split(" ")[0]);
+    expect(order).toEqual(["cd-row-dot", "cd-row-name", "cd-row-branch", "cd-row-message", "cd-row-worktrees", "cd-row-time", "cd-row-actions"]);
+  });
+
+  it("keeps the columns when a repo has no worktrees to describe", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [repo("empty", { worktrees: [] })], noop);
+    const row = container.querySelector(".cd-group-row")!;
+    expect(row.querySelector(".cd-row-branch")!.textContent).toBe("");
+    expect(row.querySelector(".cd-row-message")!.textContent).toBe("");
+  });
+
+  it("shows only the name and an error dot for an unavailable repo", () => {
+    const container = document.createElement("div");
+    renderDashboard(container, [repo("bad", { worktrees: [], error: "boom" })], noop);
+    const row = container.querySelector(".cd-group-row")!;
+    expect(row.querySelector(".cd-row-branch")).toBeNull();
+    expect(row.querySelector(".cd-row-message")).toBeNull();
+    expect(row.querySelector(".cd-row-worktrees")).toBeNull();
+  });
+});
+
 describe("renderDashboard: groups", () => {
   const names = ["a", "b", "c", "d"];
   const list = names.map((n) => repo(n));
