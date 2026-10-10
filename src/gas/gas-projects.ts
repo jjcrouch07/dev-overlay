@@ -48,5 +48,7 @@ export async function findGasProjects(repoPath: string): Promise<GasProject[]> {
     seen.add(project.scriptId);
     found.push(project);
   }
+  // A root script beside per-app projects is the old everything-in-one script.
+  if (found.length > 1) for (const project of found) if (project.name === "") project.legacy = true;
   return found;
 }

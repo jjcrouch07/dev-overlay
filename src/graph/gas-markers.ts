@@ -1,4 +1,5 @@
 import type { GasLive } from "../gas/types";
+import { gasAppColors } from "../gas/gas-colors";
 import type { Ledger } from "./ledger-model";
 import type { LedgerScene } from "./ledger-scene";
 import type { CommitGraph } from "../types";
@@ -19,6 +20,10 @@ export interface GasMark {
   /** Of those, how many changed files in this app's own folder. Absent when git could not say. */
   relevant?: number;
   branchName?: string;
+  /** The app's colour on the graph and in the chips. */
+  color: string;
+  /** From the old root-level script, drawn only on request. */
+  legacy: boolean;
 }
 export interface GasNoMatch {
   label: string;
@@ -27,8 +32,6 @@ export interface GasNoMatch {
 }
 export interface GasMarkers {
   marks: GasMark[];
-  /** From the newest live version on main to main's newest commit (x of both), with the commit count between. */
-  zone: { x: number; x1: number; notLive: number } | null;
   noMatch: GasNoMatch[];
 }
 
@@ -37,10 +40,11 @@ export function deployLabel(projectName: string, d: { label: string }): string {
 }
 
 export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: CommitGraph; live: GasLive | undefined }): GasMarkers {
-  const out: GasMarkers = { marks: [], zone: null, noMatch: [] };
+  const out: GasMarkers = { marks: [], noMatch: [] };
   if (!i.live) return out;
   const byHash = new Map(i.graph.commits.map((c) => [c.hash, c]));
   const mainTimes = i.graph.commits.filter((c) => c.lane === 0).map((c) => Date.parse(c.authorDate));
+  const colors = gasAppColors(i.live);
   const rowY = new Map(i.scene.rows.map((r) => [r.id, r.y]));
 
   for (const project of i.live.projects) {
@@ -62,7 +66,7 @@ export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: 
       const onMain = rowId === "main";
       const t = Date.parse(commit.authorDate);
       const notLive = onMain && d.ver !== "HEAD" ? mainTimes.filter((m) => m > t).length : 0;
-      const mark: GasMark = { hash, shortHash: hash.slice(0, 7), rowId, x, y, label, ver: d.ver, project: project.name, onMain, notLive };
+      const mark: GasMark = { hash, shortHash: hash.slice(0, 7), rowId, x, y, label, ver: d.ver, project: project.name, onMain, notLive, color: colors.get(project.name) ?? "", legacy: project.legacy === true };
       if (d.relevantBehind !== undefined) mark.relevant = d.relevantBehind;
       const branchName = branch?.names[0]?.name;
       if (branchName) mark.branchName = branchName;
@@ -70,17 +74,5 @@ export function buildGasMarkers(i: { scene: LedgerScene; ledger: Ledger; graph: 
     }
   }
 
-  // The zone follows the newest numbered version on main. An older deployment lagging behind must not
-  // paint a zone while the newest one is already up to date.
-  const numbered = out.marks.filter((m) => m.onMain && m.ver !== "HEAD");
-  if (numbered.length > 0) {
-    const newest = numbered.reduce((a, b) => (b.x > a.x ? b : a));
-    // Only commits that changed this app count; the rest of main's newer commits belong to other apps.
-    const behind = newest.relevant ?? newest.notLive;
-    if (behind > 0) {
-      const mainXs = i.graph.commits.filter((c) => c.lane === 0).map((c) => i.scene.xOfHash(c.hash)).filter((x): x is number => x !== undefined);
-      out.zone = { x: newest.x, x1: Math.max(newest.x, ...mainXs), notLive: behind };
-    }
-  }
   return out;
 }

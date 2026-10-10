@@ -92,4 +92,18 @@ describe("findGasProjects", () => {
     await writeFile(join(root, "apps", "x", ".clasp.json"), JSON.stringify({ rootDir: "" }));
     expect(await findGasProjects(root)).toEqual([]);
   });
+
+  it("marks the root project as legacy when the repo has other projects too", async () => {
+    await writeFile(join(root, ".clasp.json"), clasp("ROOT1"));
+    await mkdir(join(root, "apps", "fan"), { recursive: true });
+    await writeFile(join(root, "apps", "fan", ".clasp.json"), clasp("F1"));
+    const found = await findGasProjects(root);
+    expect(found.find((p) => p.name === "")!.legacy).toBe(true);
+    expect(found.find((p) => p.name === "fan")!.legacy).toBeUndefined();
+  });
+
+  it("does not call the root project legacy when it is the only one", async () => {
+    await writeFile(join(root, ".clasp.json"), clasp("ROOT1"));
+    expect((await findGasProjects(root))[0].legacy).toBeUndefined();
+  });
 });

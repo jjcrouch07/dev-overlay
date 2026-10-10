@@ -236,11 +236,37 @@ describe("renderRepoDetail", () => {
     const container = document.createElement("div");
     const gas = { checking: false, live: { projects: [{ name: "", totalVersions: 1, deployments: [{ ver: "97", label: "v97", matchHash: "c1", differing: [] }] }] } };
     renderRepoDetail(container, { ...data, gas }, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
-    expect(container.querySelector(".cd-gas-marks .cd-gas-pill-text")!.textContent).toBe("LIVE v97");
+    expect(container.querySelector(".cd-gas-marks circle.cd-gas-dot")).not.toBeNull();
+    expect(container.querySelector(".cd-gas-marks .cd-gas-pill-text")).toBeNull();
+    expect(container.querySelector(".cd-gas-zone")).toBeNull();
     const chip = container.querySelector(".cd-gas-bar .cd-gas-chip") as HTMLElement;
-    expect(chip.textContent).toContain("v97");
-    expect(chip.textContent).toContain("behind");
-    expect(chip.getAttribute("title")).toContain("matches c1 on main");
+    expect(chip.textContent).toContain("root script");
+    expect(chip.getAttribute("title")).toContain("v97 matches c1 on main");
+    expect(container.querySelector(".cd-gas-bar .cd-gas-legend")).not.toBeNull();
+  });
+
+  it("hides the legacy root script until '+ legacy' is clicked", () => {
+    const container = document.createElement("div");
+    const dep = [{ ver: "97", label: "v97", matchHash: "c1", differing: [] }];
+    const gas = {
+      checking: false,
+      live: {
+        projects: [
+          { name: "", legacy: true, totalVersions: 1, deployments: dep },
+          { name: "fan", totalVersions: 1, deployments: dep },
+        ],
+      },
+    };
+    renderRepoDetail(container, { ...data, repoPath: "/repo-with-legacy", gas }, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
+    const names = () => Array.from(container.querySelectorAll(".cd-gas-bar .cd-gas-chip b")).map((n) => n.textContent);
+    expect(names()).toEqual(["fan"]);
+    expect(container.querySelectorAll(".cd-gas-marks circle.cd-gas-dot")).toHaveLength(1);
+    (container.querySelector(".cd-gas-legacy-toggle") as HTMLElement).click();
+    expect(names()).toEqual(["root script", "fan"]);
+    expect(container.querySelectorAll(".cd-gas-marks circle.cd-gas-dot")).toHaveLength(2);
+    expect(container.querySelector(".cd-gas-legacy-toggle")!.textContent).toBe("− legacy");
+    (container.querySelector(".cd-gas-legacy-toggle") as HTMLElement).click();
+    expect(names()).toEqual(["fan"]);
   });
 
   it("re-renders when the Apps Script result changes", () => {
