@@ -40,7 +40,7 @@ describe("styles.css", () => {
     for (const live of [
       "cd-groups", "cd-group", "cd-group-head", "cd-group-swatch", "cd-group-name", "cd-group-count", "cd-group-empty",
       "cd-group-row", "cd-row-dot", "cd-row-dot-active", "cd-row-dot-recent", "cd-row-dot-error", "cd-row-name", "cd-row-time",
-      "cd-row-actions", "cd-row-start", "cd-row-more", "cd-prompt-input", "cd-file-path", "cd-copy-all",
+      "cd-row-branch", "cd-row-message", "cd-row-worktrees", "cd-row-actions", "cd-row-start", "cd-row-more", "cd-prompt-input", "cd-file-path", "cd-copy-all",
     ]) {
       expect(css, live).toContain(`.${live}`);
     }
@@ -52,7 +52,7 @@ describe("styles.css", () => {
     }
   });
 
-  it("stretches the group cards across the row so there is no empty strip on the right", () => {
-    expect(css).toMatch(/\.cd-groups \{[^}]*auto-fit/);
+  it("stacks the group bars in a single full-width column", () => {
+    expect(css).toMatch(/\.cd-groups \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
   });
 });

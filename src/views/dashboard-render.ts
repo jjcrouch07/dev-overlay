@@ -58,6 +58,20 @@ function renderRow(repo: RepoSummary, callbacks: DashboardCallbacks, now: number
   row.appendChild(name);
 
   if (!repo.error) {
+    const main = repo.worktrees.find((w) => w.isMain) ?? repo.worktrees[0];
+    const branch = document.createElement("span");
+    branch.className = "cd-row-branch";
+    branch.textContent = main ? (main.branch ?? main.lastCommitHash.slice(0, 7)) : "";
+    const message = document.createElement("span");
+    message.className = "cd-row-message";
+    message.textContent = main?.lastCommitMessage ?? "";
+    row.append(branch, message);
+    if (repo.worktrees.length > 1) {
+      const worktrees = document.createElement("span");
+      worktrees.className = "cd-row-worktrees";
+      worktrees.textContent = `${repo.worktrees.length} worktrees`;
+      row.appendChild(worktrees);
+    }
     const time = document.createElement("span");
     time.className = "cd-row-time";
     time.textContent = formatRelativeTime(newestCommit(repo), now);

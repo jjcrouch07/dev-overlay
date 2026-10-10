@@ -70,8 +70,8 @@
 /* ---------- dashboard: one card per group, one line per repo ---------- */
 .cd-groups {
   display: grid;
-  /* auto-fit stretches the cards across the whole row, so a few groups do not leave the right side empty. */
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  /* One bar per group, stacked: each repo line has room for its branch and last commit message. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: 16px;
   align-items: start;
@@ -141,26 +141,52 @@
 .cd-row-dot-active { background: var(--color-green); }
 .cd-row-dot-recent { background: var(--color-orange); }
 .cd-row-dot-error { background: var(--color-red); }
+/* Fixed column widths keep the branch, message and time lined up from row to row. */
 .cd-row-name {
+  flex: 0 1 240px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-normal);
 }
-.cd-row-time {
-  margin-left: auto;
+.cd-row-branch {
+  flex: 0 1 150px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.cd-row-message {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+.cd-row-worktrees {
   flex: none;
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.cd-row-time {
+  flex: 0 0 72px;
+  text-align: right;
   font-family: var(--font-monospace);
   font-size: 11px;
   color: var(--text-faint);
   white-space: nowrap;
 }
-/* The buttons share the time's spot: the time fades out while the row is pointed at. */
+/* The buttons take the time's spot while the row is pointed at, so nothing shifts. */
 .cd-row-actions {
   display: none;
-  margin-left: auto;
-  flex: none;
+  flex: 0 0 72px;
+  justify-content: flex-end;
   gap: 2px;
 }
 .cd-group-row:hover .cd-row-actions,
