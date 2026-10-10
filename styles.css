@@ -798,10 +798,10 @@
 .cd-graph-svg g.cd-gas-marks .cd-gas-dim { opacity: 0.2; }
 
 /* Under the graph: a slim row of chips (dot, name, status badge) and a key to the colours. */
-.cd-gas-bar { display: block; flex-shrink: 0; position: relative; padding: 8px 2px; font-size: 12px; line-height: 1.5; max-height: 9em; overflow-y: auto; }
+.cd-gas-bar { display: block; flex-shrink: 0; position: relative; padding: 8px 2px; font-size: 12px; line-height: 1.5; max-height: 16em; overflow-y: auto; }
 .cd-gas-bar .cd-loading-bar { position: absolute; left: 0; right: 0; top: 0; }
 .cd-gas-idle { color: var(--text-muted); }
-.cd-gas-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cd-gas-chips { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .cd-gas-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--background-modifier-border); background: transparent; border-radius: 999px; padding: 1px 9px; font-size: 12px; cursor: default; }
 .cd-gas-chip:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 .cd-gas-chip b { font-weight: 500; }
