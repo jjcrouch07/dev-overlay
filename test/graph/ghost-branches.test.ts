@@ -109,4 +109,66 @@ describe("findGhostBranches", () => {
     expect(find(chain, [tip("main", "M3")], [], { maxMerges: 2 }).map((g) => g.name)).toEqual(["three", "two"]);
     expect(MAX_MERGES_SCANNED).toBe(300);
   });
+
+  it("ignores merges that only bring the trunk in: a pull, or an update from main", () => {
+    const pull: CommitInfo[] = [
+      c("P", ["l2", "o2"], "2026-10-05T00:00:00Z", "Merge branch 'main' of github.com:me/repo"),
+      c("l2", ["b"], "2026-10-04T00:00:00Z"),
+      c("o2", ["b"], "2026-10-03T00:00:00Z"),
+      c("b", [], "2026-10-01T00:00:00Z"),
+    ];
+    expect(find(pull, [tip("main", "P")])).toEqual([]);
+    const update: CommitInfo[] = [
+      c("U", ["f1", "m2"], "2026-10-05T00:00:00Z", "Merge branch 'main' into feature/x"),
+      c("m2", ["b"], "2026-10-04T00:00:00Z"),
+      c("f1", ["b"], "2026-10-03T00:00:00Z"),
+      c("b", [], "2026-10-01T00:00:00Z"),
+    ];
+    expect(find(update, [tip("main", "m2"), tip("feature/x", "U")])).toEqual([]);
+    const tracking = [c("T", ["l2", "o2"], "2026-10-05T00:00:00Z", "Merge remote-tracking branch 'origin/main'"), ...pull.slice(1)];
+    expect(find(tracking, [tip("main", "T")])).toEqual([]);
+  });
+
+  it("ignores a pull merge on any branch, not only the trunk", () => {
+    const pull: CommitInfo[] = [
+      c("P", ["l2", "o2"], "2026-10-05T00:00:00Z", "Merge branch 'dev' of github.com:me/repo"),
+      c("l2", ["b"], "2026-10-04T00:00:00Z"),
+      c("o2", ["b"], "2026-10-03T00:00:00Z"),
+      c("b", [], "2026-10-01T00:00:00Z"),
+    ];
+    expect(find(pull, [tip("main", "b"), tip("dev", "P")])).toEqual([]);
+  });
+
+  it("starts the branch where it grew from, not at a later sync with main, and does not nest the sync", () => {
+    // feature/x forked at b, merged main into itself at S, was merged at M and deleted.
+    const synced: CommitInfo[] = [
+      c("M", ["m3", "f2"], "2026-10-06T00:00:00Z", "Merge feature/x: add x"),
+      c("m3", ["m2"], "2026-10-05T00:00:00Z"),
+      c("f2", ["S"], "2026-10-04T00:00:00Z"),
+      c("S", ["f1", "m2"], "2026-10-03T00:00:00Z", "Merge branch 'main' into feature/x"),
+      c("m2", ["b"], "2026-10-02T12:00:00Z"),
+      c("f1", ["b"], "2026-10-02T00:00:00Z"),
+      c("b", [], "2026-10-01T00:00:00Z"),
+    ];
+    const found = find(synced, [tip("main", "M")]);
+    expect(found).toHaveLength(1);
+    expect(found[0].name).toBe("feature/x");
+    expect(found[0].fork).toEqual({ hash: "b", authorDate: "2026-10-01T00:00:00Z" });
+    expect(found[0].commits.map((x) => x.hash)).toEqual(["f1", "S", "f2"]);
+    expect(found[0].nested).toEqual([]);
+  });
+
+  it("finds a branch merged at the tip of a long history", () => {
+    const base: CommitInfo[] = [];
+    for (let i = 2000; i >= 1; i--) base.push(c(`h${i}`, [i === 1 ? "" : `h${i - 1}`].filter(Boolean), new Date(Date.UTC(2026, 0, 1) + i * 60000).toISOString()));
+    const log = [
+      c("M", ["h2000", "g2"], "2026-12-01T00:00:00Z", "Merge feature/long: x"),
+      c("g2", ["g1"], "2026-11-30T00:00:00Z"),
+      c("g1", ["h1500"], "2026-11-29T00:00:00Z"),
+      ...base,
+    ];
+    const [g] = find(log, [tip("main", "M")]);
+    expect(g.commits.map((x) => x.hash)).toEqual(["g1", "g2"]);
+    expect(g.fork?.hash).toBe("h1500");
+  });
 });

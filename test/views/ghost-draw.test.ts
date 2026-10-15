@@ -23,7 +23,7 @@ const branch = (over: Partial<GhostBranch> = {}): GhostBranch => ({
   ...over,
 });
 const markerOf = (g: GhostBranch, x = 300, y = 60): GhostMarker => ({
-  id: g.mergeHash, x, y, rowId: "main", name: g.name, commitCount: g.commits.length, colorSlot: 3, tooltip: `${g.name} tip`, ghost: g,
+  id: g.mergeHash, x, y, rowY: y, rowId: "main", name: g.name, commitCount: g.commits.length, colorSlot: 3, tooltip: `${g.name} tip`, ghost: g,
 });
 const newSvg = () => document.createElementNS(NS, "svg") as SVGSVGElement;
 const hover = () => ({ show: vi.fn(), hide: vi.fn() });
@@ -192,5 +192,56 @@ describe("nested ghosts", () => {
     fire(markerEl(svg, "MD"), "click");
     expect(state.pinned).toEqual([]);
     expect(strands(svg)).toHaveLength(0);
+  });
+});
+
+describe("a marker lifted above a live-version dot", () => {
+  it("draws the fork leg from the row, and the strand one lift above the marker", () => {
+    const svg = newSvg();
+    drawGhosts(svg, [{ ...markerOf(branch(), 300, 38), rowY: 60 }], ui(["M"]), envOf());
+    expect(Number(svg.querySelector("line.cd-ghost-leg[data-leg='fork']")!.getAttribute("y1"))).toBe(60);
+    expect(Number(svg.querySelector("line.cd-ghost-line")!.getAttribute("y1"))).toBe(38 - GHOST_LIFT_PX);
+  });
+});
+
+describe("keyboard focus after a click", () => {
+  it("puts focus back on the marker, so Escape still reaches the graph", () => {
+    const focused: Element[] = [];
+    const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, "focus");
+    Object.defineProperty(SVGElement.prototype, "focus", { configurable: true, value(this: Element) { focused.push(this); } });
+    try {
+      const svg = newSvg();
+      drawGhosts(svg, [markerOf(branch())], ui(), envOf());
+      fire(markerEl(svg, "M"), "click");
+      expect(focused[focused.length - 1]?.classList.contains("cd-ghost-marker")).toBe(true);
+    } finally {
+      if (original) Object.defineProperty(SVGElement.prototype, "focus", original);
+      else delete (SVGElement.prototype as unknown as { focus?: unknown }).focus;
+    }
+  });
+});
+
+describe("dragging the timeline", () => {
+  it("keeps the pin when the click that ends a drag lands on empty graph", () => {
+    const svg = newSvg();
+    const state = ui(["M"]);
+    drawGhosts(svg, [markerOf(branch())], state, envOf());
+    fire(svg, "mousedown", { clientX: 100, clientY: 50 });
+    fire(svg, "click", { clientX: 190, clientY: 50 });
+    expect(state.pinned).toEqual(["M"]);
+    fire(svg, "mousedown", { clientX: 100, clientY: 50 });
+    fire(svg, "click", { clientX: 101, clientY: 50 });
+    expect(state.pinned).toEqual([]);
+  });
+});
+
+describe("pins and the visible window", () => {
+  it("keeps a pin while its merge is scrolled out of view, and drops it once the branch is no longer a ghost", () => {
+    const svg = newSvg();
+    const state = ui(["M"]);
+    drawGhosts(svg, [], state, envOf({ ghosts: [branch()] }));
+    expect(state.pinned).toEqual(["M"]);
+    drawGhosts(svg, [], state, envOf({ ghosts: [] }));
+    expect(state.pinned).toEqual([]);
   });
 });

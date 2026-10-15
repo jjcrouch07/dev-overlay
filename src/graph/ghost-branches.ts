@@ -57,6 +57,43 @@ function reachFrom(byHash: Map<string, CommitInfo>, starts: string[]): Set<strin
   return seen;
 }
 
+/** A pull ("Merge branch 'x' of github.com:…") joins two copies of one branch; it is not a branch being merged in. */
+const PULL_MERGE = /^Merge branch '[^']+' of /;
+
+/**
+ * Commits reachable from `second` and not from `first`. Both are painted from their tips, newest first
+ * (the log is topo-ordered, so a parent always comes after its child), and it stops once everything
+ * still waiting is already on `first`'s side. The cost follows the branch, not the whole history.
+ */
+function branchCommits(byHash: Map<string, CommitInfo>, logIndex: Map<string, number>, first: string, second: string): string[] {
+  const flags = new Map<string, number>([[first, 1]]);
+  flags.set(second, (flags.get(second) ?? 0) | 2);
+  const waiting = new Set<string>([first, second]);
+  while (waiting.size > 0) {
+    let onlyFirstLeft = true;
+    let next = "";
+    let nextIndex = Infinity;
+    for (const hash of waiting) {
+      if (!((flags.get(hash) ?? 0) & 1)) onlyFirstLeft = false;
+      const index = logIndex.get(hash) ?? Infinity;
+      if (index < nextIndex) {
+        nextIndex = index;
+        next = hash;
+      }
+    }
+    if (onlyFirstLeft) break;
+    waiting.delete(next);
+    const paint = flags.get(next) ?? 0;
+    for (const parent of byHash.get(next)?.parents ?? []) {
+      const before = flags.get(parent) ?? 0;
+      if ((before | paint) === before) continue;
+      flags.set(parent, before | paint);
+      waiting.add(parent);
+    }
+  }
+  return [...flags].filter(([hash, paint]) => paint === 2 && byHash.has(hash)).map(([hash]) => hash);
+}
+
 /**
  * Merge commits whose branch name is gone. A merge `M` with parents `(p1, p2)` brought in the commits
  * reachable from `p2` and not from `p1`. It is a ghost unless some live branch other than the trunk
@@ -72,40 +109,36 @@ export function findGhostBranches(input: FindGhostsInput): GhostBranch[] {
     .filter((t) => t.name !== trunkName)
     .map((t) => reachFrom(byHash, [t.tipHash, ...(t.extraTipHashes ?? [])]));
 
-  const reachCache = new Map<string, Set<string>>();
-  const reachOf = (hash: string): Set<string> => {
-    let reach = reachCache.get(hash);
-    if (!reach) {
-      reach = reachFrom(byHash, [hash]);
-      reachCache.set(hash, reach);
-    }
-    return reach;
-  };
-
   const found: Array<{ ghost: GhostBranch; inside: Set<string> }> = [];
   for (const merge of commits.filter((commit) => commit.parents.length === 2).slice(0, maxMerges)) {
     const [first, second] = merge.parents;
+    const name = parseBranchName(merge.message);
+    if (PULL_MERGE.test(merge.message) || name === trunkName || name === `origin/${trunkName}`) continue;
     if (liveReach.some((reach) => reach.has(second) && !reach.has(merge.hash))) continue;
-    const base = reachOf(first);
-    const branch = [...reachOf(second)].filter((hash) => !base.has(hash) && byHash.has(hash));
+    const branch = branchCommits(byHash, logIndex, first, second);
     if (branch.length === 0) continue;
     branch.sort((a, b) => (logIndex.get(b) ?? 0) - (logIndex.get(a) ?? 0)); // oldest first
     const inside = new Set(branch);
 
+    // The commit the branch grew from: follow its first parents until they leave the branch. A later
+    // merge of the trunk into the branch is a side parent, so it does not move the start.
     let fork: GhostCommit | null = null;
-    for (const hash of branch) {
-      for (const parentHash of byHash.get(hash)!.parents) {
-        const parent = byHash.get(parentHash);
-        if (!parent || inside.has(parentHash)) continue;
-        if (!fork || (logIndex.get(parentHash) ?? Infinity) < (logIndex.get(fork.hash) ?? Infinity)) fork = { hash: parentHash, authorDate: parent.authorDate };
+    for (let cursor = byHash.get(second); cursor; ) {
+      const parentHash: string | undefined = cursor.parents[0];
+      if (parentHash && inside.has(parentHash)) {
+        cursor = byHash.get(parentHash);
+        continue;
       }
+      const parent = parentHash ? byHash.get(parentHash) : undefined;
+      if (parent) fork = { hash: parent.hash, authorDate: parent.authorDate };
+      break;
     }
 
     found.push({
       ghost: {
         mergeHash: merge.hash,
         mergedAt: merge.authorDate,
-        name: parseBranchName(merge.message),
+        name,
         commits: branch.map((hash) => ({ hash, authorDate: byHash.get(hash)!.authorDate })),
         tipHash: second,
         fork,

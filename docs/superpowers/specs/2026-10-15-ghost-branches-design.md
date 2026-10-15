@@ -59,7 +59,7 @@ interface GhostBranch {
   name: string;            // parsed from the merge message
   commits: GhostCommit[];  // the branch's commits, oldest first
   tipHash: string;         // p2
-  fork: GhostCommit | null;// the newest commit outside the branch that it grew from
+  fork: GhostCommit | null;// where the branch's first-parent chain leaves it
   nested: GhostBranch[];   // ghosts found inside `commits`, one level down
 }
 findGhostBranches({ commits, localTips, remoteTips, trunkName, maxMerges? }): GhostBranch[]
@@ -74,6 +74,13 @@ For a merge commit `M` with exactly two parents `(p1, p2)`:
   - A `dev` that already includes `M` reaches `p2` through `M`, so it does not count as holding it.
   - The trunk's tips are ignored.
 - Octopus merges (more than two parents) and root commits are skipped.
+- Merges that only bring the trunk in are skipped: a pull (`Merge branch 'x' of …`), and any merge
+  whose parsed name is the trunk (or `origin/<trunk>`), such as "Update branch" or
+  `git merge main` into a feature branch. They are not branches being merged in.
+- The commit set is found by painting `p1` and `p2` from their tips, newest first, and stopping once
+  only `p1`'s side is left, so the cost follows the branch and not the whole history.
+- The fork is where the branch's first-parent chain leaves the branch. A later merge of the trunk
+  into the branch is a side parent, so it does not move the start.
 - `nested` applies the same rule to merge commits inside `branchCommits(M)`.
 
 Name parsing, first match wins:
@@ -95,7 +102,8 @@ Like the gas markers, it reads the ledger scene. A marker sits at `scene.xOfHash
 branch row whose `commitHashes` contain it. A merge that is not in the graph (filtered out) or is
 outside the visible window gets no marker. `buildGhostStrand` computes the strand on demand, one
 `GHOST_LIFT_PX` (22) above its marker. Ghost commits are not in the graph, so their x comes from
-`xOfMs(Date.parse(authorDate))`, the same time scale the graph uses. The scale does not change, and
+`xOfMs(Date.parse(authorDate))`, the same time scale the graph uses. When a live-version dot already sits
+on the merge commit, the marker is raised `GAS_DOT_CLEARANCE_PX` (22) so the two do not overlap. The scale does not change, and
 anything left of the window is clipped to its edge.
 
 ### 3. Drawing and interaction: `src/views/ghost-draw.ts`
@@ -109,7 +117,10 @@ anything left of the window is clipped to its edge.
 - Pinned state is a module-level map keyed by repo path in `repo-detail-render.ts` (the same
   pattern as `legacyShown`), because every refresh rebuilds the svg. A pin whose merge is no longer
   a ghost is dropped.
-- Escape and a click on empty graph unpin.
+- Escape and a click on empty graph unpin. The click that ends a drag-to-pan (the pointer moved more
+  than 3px) does not. A click on a marker puts focus back on it, so Escape works after a mouse click.
+- A pin is checked against every ghost the repo has, not only the drawn ones, so it survives the
+  merge scrolling out of view.
 - No new CSS tokens: the lane colour slot (taken from a hash of the name) colours the branch.
 
 ### 4. Data flow

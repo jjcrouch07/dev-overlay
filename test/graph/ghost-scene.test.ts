@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildGhostMarkers, buildGhostStrand, ghostColorSlot, ghostTooltip, GHOST_LIFT_PX } from "../../src/graph/ghost-scene";
+import { buildGhostMarkers, buildGhostStrand, ghostColorSlot, ghostTooltip, GAS_DOT_CLEARANCE_PX, GHOST_LIFT_PX } from "../../src/graph/ghost-scene";
 import type { GhostBranch } from "../../src/graph/ghost-branches";
 import type { LedgerScene } from "../../src/graph/ledger-scene";
 import type { Ledger } from "../../src/graph/ledger-model";
@@ -41,6 +41,18 @@ describe("buildGhostMarkers", () => {
     expect(m).toMatchObject({ id: "M", x: 300, y: 60, rowId: "main", name: "feature/x", commitCount: 2 });
     // The dates are formatted in local time, so only their shape is checked.
     expect(m.tooltip).toMatch(/^feature\/x · merged and deleted · 2 commits · [A-Z][a-z]{2} \d{1,2} to [A-Z][a-z]{2} \d{1,2}$/);
+  });
+
+  it("lifts a marker above the live-version dot that sits on the same commit", () => {
+    const [m] = buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: graph(), occupied: new Set(["M"]) });
+    expect(m.rowY).toBe(60);
+    expect(m.y).toBe(60 - GAS_DOT_CLEARANCE_PX);
+  });
+
+  it("leaves a marker on its row when nothing else sits on the commit", () => {
+    const [m] = buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: graph(), occupied: new Set(["other"]) });
+    expect(m.y).toBe(60);
+    expect(m.rowY).toBe(60);
   });
 
   it("uses the branch's row when the merge sits on a branch", () => {
@@ -107,7 +119,7 @@ describe("buildGhostStrand", () => {
     const m = buildGhostMarkers({ ghosts: [ghost({ nested: [inner] })], scene: scene(), ledger, graph: graph() })[0];
     const s = buildGhostStrand(m, win);
     expect(s.nested).toHaveLength(1);
-    expect(s.nested[0]).toMatchObject({ id: "MF", x: 200, y: s.y, rowId: "main", name: "feature/y" });
+    expect(s.nested[0]).toMatchObject({ id: "MF", x: 200, y: s.y, rowY: s.y, rowId: "main", name: "feature/y" });
   });
 
   it("leaves out a nested merge that is outside the window", () => {

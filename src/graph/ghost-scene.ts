@@ -6,6 +6,8 @@ import type { GhostBranch } from "./ghost-branches";
 
 /** How far above its host line (or above its parent strand) a ghost strand is drawn. */
 export const GHOST_LIFT_PX = 22;
+/** How far a marker rises when a live-version dot already sits on its commit, so the two do not overlap. */
+export const GAS_DOT_CLEARANCE_PX = 22;
 const COLOR_SLOTS = 7;
 const WINDOW_MARGIN_PX = 12;
 
@@ -14,7 +16,10 @@ export interface GhostMarker {
   /** The merge commit's hash. */
   id: string;
   x: number;
+  /** Where the marker is drawn: the row's y, raised when something else sits on the commit. */
   y: number;
+  /** The y of the line the merge is on. */
+  rowY: number;
   rowId: string;
   name: string;
   commitCount: number;
@@ -55,12 +60,15 @@ export function ghostTooltip(ghost: GhostBranch): string {
   return `${ghost.name} · merged and deleted · ${n} commit${n === 1 ? "" : "s"} · ${from} to ${formatShortDate(ghost.mergedAt)}`;
 }
 
-function markerFor(ghost: GhostBranch, x: number, y: number, rowId: string): GhostMarker {
-  return { id: ghost.mergeHash, x, y, rowId, name: ghost.name, commitCount: ghost.commits.length, colorSlot: ghostColorSlot(ghost.name), tooltip: ghostTooltip(ghost), ghost };
+function markerFor(ghost: GhostBranch, x: number, y: number, rowId: string, rowY: number = y): GhostMarker {
+  return { id: ghost.mergeHash, x, y, rowY, rowId, name: ghost.name, commitCount: ghost.commits.length, colorSlot: ghostColorSlot(ghost.name), tooltip: ghostTooltip(ghost), ghost };
 }
 
-/** One marker per ghost whose merge commit is drawn: in main's row, or in the row of the branch that holds it. */
-export function buildGhostMarkers(i: { ghosts: GhostBranch[]; scene: LedgerScene; ledger: Ledger; graph: CommitGraph }): GhostMarker[] {
+/**
+ * One marker per ghost whose merge commit is drawn: in main's row, or in the row of the branch that holds it.
+ * `occupied` holds the commits that already carry a live-version dot; a marker on one of them is raised clear of it.
+ */
+export function buildGhostMarkers(i: { ghosts: GhostBranch[]; scene: LedgerScene; ledger: Ledger; graph: CommitGraph; occupied?: Set<string> }): GhostMarker[] {
   const byHash = new Map(i.graph.commits.map((c) => [c.hash, c]));
   const rowY = new Map(i.scene.rows.map((r) => [r.id, r.y]));
   const { left, right } = i.scene.trunk;
@@ -72,7 +80,7 @@ export function buildGhostMarkers(i: { ghosts: GhostBranch[]; scene: LedgerScene
     const rowId = commit.lane === 0 ? "main" : i.ledger.branches.find((r) => r.commitHashes.includes(ghost.mergeHash))?.id;
     const y = rowId === undefined ? undefined : rowY.get(rowId);
     if (rowId === undefined || y === undefined) continue;
-    out.push(markerFor(ghost, x, y, rowId));
+    out.push(markerFor(ghost, x, y - (i.occupied?.has(ghost.mergeHash) ? GAS_DOT_CLEARANCE_PX : 0), rowId, y));
   }
   return out;
 }

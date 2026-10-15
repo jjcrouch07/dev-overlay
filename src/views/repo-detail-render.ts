@@ -1048,9 +1048,15 @@ export function renderRepoDetail(
     drawGasMarks(svg, gasMarkers, gasBounds, { showLegacy, hover: { show: showTooltip, hide: hideTooltip } });
     drawGhosts(
       svg,
-      buildGhostMarkers({ ghosts: data.ghosts ?? [], scene: ledgerScene, ledger, graph: data.graph }),
+      buildGhostMarkers({
+        ghosts: data.ghosts ?? [],
+        scene: ledgerScene,
+        ledger,
+        graph: data.graph,
+        occupied: new Set(gasMarkers.marks.filter((m) => m.ver !== "HEAD" && (showLegacy || !m.legacy)).map((m) => m.hash)),
+      }),
       ghostUiFor(data.repoPath),
-      { hover: { show: showTooltip, hide: hideTooltip }, window: { left: graphLeftPx, right: containerWidth - graphRightPx, xOfMs } }
+      { hover: { show: showTooltip, hide: hideTooltip }, window: { left: graphLeftPx, right: containerWidth - graphRightPx, xOfMs }, ghosts: data.ghosts ?? [] }
     );
     pinColumns();
     if (focusedRowId) {
