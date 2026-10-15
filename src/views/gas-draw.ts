@@ -34,23 +34,21 @@ function el<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attrs
 /** What a dot says when pointed at: the app, its version and how far behind it is. */
 export function markTip(m: GasMark): string {
   const name = m.project || "root script";
-  if (m.ver === "HEAD") return `${name} · pushed, not deployed`;
   const version = `${name} · v${m.ver}`;
   if (!m.onMain) return `${version} · ${m.branchName ? `on branch ${m.branchName}` : "on a branch"}`;
   const behind = m.relevant ?? m.notLive;
   return `${version} · ${behind > 0 ? `${behind} behind` : "up to date"}`;
 }
 
-/** Pushed code of an app that is also live on the same commit adds nothing. */
+/** Pushed code (HEAD) is not drawn: the chips under the graph say "↑ pushed". Only live versions get a dot. */
 function visible(marks: GasMark[], o: GasDrawOptions): GasMark[] {
-  const live = new Set(marks.filter((m) => m.ver !== "HEAD").map((m) => `${m.project}|${m.hash}`));
-  return marks.filter((m) => (o.showLegacy || !m.legacy) && !(m.ver === "HEAD" && live.has(`${m.project}|${m.hash}`)));
+  return marks.filter((m) => m.ver !== "HEAD" && (o.showLegacy || !m.legacy));
 }
 
 /**
- * One dot per app just above main at the commit it is live on, a hollow diamond for pushed code that is
- * not the live commit. Apps on the same commit sit side by side. Pointing at one explains it; the other
- * apps fade meanwhile. Versions that match no commit get nothing here: the chips under the graph say so.
+ * One dot per app just above main at the commit it is live on. Apps on the same commit sit side by
+ * side. Pointing at one explains it; the other apps fade meanwhile. Versions that match no commit, and
+ * pushed code, get nothing here: the chips under the graph say so.
  */
 export function drawGasMarks(svg: SVGSVGElement, markers: GasMarkers, b: GasBounds, o: GasDrawOptions): void {
   const inView = markers.marks.filter((m) => m.x >= b.left - MARGIN_PX && m.x <= b.right + MARGIN_PX);
@@ -67,10 +65,7 @@ export function drawGasMarks(svg: SVGSVGElement, markers: GasMarkers, b: GasBoun
     el(g, "line", { x1: first.x, x2: first.x, y1: first.y, y2: cy + DOT_R }, "cd-gas-stem");
     ms.forEach((m, i) => {
       const cx = first.x + (i - (ms.length - 1) / 2) * DOT_GAP_PX;
-      const node =
-        m.ver === "HEAD"
-          ? el(g, "rect", { x: cx - DOT_R + 1, y: cy - DOT_R + 1, width: DOT_R * 2 - 2, height: DOT_R * 2 - 2, stroke: m.color, transform: `rotate(45 ${cx} ${cy})` }, "cd-gas-pushed")
-          : el(g, "circle", { cx, cy, r: DOT_R, fill: m.color }, m.legacy ? "cd-gas-dot cd-gas-legacy" : "cd-gas-dot");
+      const node = el(g, "circle", { cx, cy, r: DOT_R, fill: m.color }, m.legacy ? "cd-gas-dot cd-gas-legacy" : "cd-gas-dot");
       node.setAttribute("data-app", m.project);
       const tip = markTip(m);
       node.addEventListener("mouseenter", (e: Event) => {

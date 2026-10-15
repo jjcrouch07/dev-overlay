@@ -48,25 +48,24 @@ describe("drawGasMarks", () => {
     expect(xs.reduce((a, c) => a + c, 0) / 4).toBeCloseTo(300);
     expect(new Set(ds.map((d) => d.getAttribute("cy"))).size).toBe(1);
   });
-  it("draws a hollow diamond for pushed code that is not the live commit", () => {
+  it("draws nothing for pushed code, even when it is ahead of the app's live commit", () => {
     const svg = newSvg();
     const marks = [mark({ project: "chooser", ver: "9", hash: "live" }), mark({ project: "chooser", ver: "HEAD", label: "pushed", hash: "head", x: 500, color: "#e377b5" })];
     drawGasMarks(svg, markers(...marks), b, opts());
-    const diamond = svg.querySelector("rect.cd-gas-pushed")!;
-    expect(diamond.getAttribute("data-app")).toBe("chooser");
-    expect(diamond.getAttribute("stroke")).toBe("#e377b5");
-    expect(dots(svg)).toHaveLength(1);
-  });
-  it("draws nothing for pushed code that is the same commit as the app's live version", () => {
-    const svg = newSvg();
-    drawGasMarks(svg, markers(mark({ project: "fan", ver: "42" }), mark({ project: "fan", ver: "HEAD" })), b, opts());
     expect(svg.querySelector("rect.cd-gas-pushed")).toBeNull();
+    expect(svg.querySelectorAll("rect")).toHaveLength(0);
     expect(dots(svg)).toHaveLength(1);
   });
-  it("keeps pushed code of an app that is not live on that commit", () => {
+  it("draws nothing for pushed code of an app that is not live on that commit", () => {
     const svg = newSvg();
     drawGasMarks(svg, markers(mark({ project: "fan", ver: "42" }), mark({ project: "parent", ver: "HEAD" })), b, opts());
-    expect(svg.querySelectorAll("rect.cd-gas-pushed")).toHaveLength(1);
+    expect(svg.querySelectorAll("rect")).toHaveLength(0);
+    expect(dots(svg)).toHaveLength(1);
+  });
+  it("draws no marks group at all when the only mark is pushed code", () => {
+    const svg = newSvg();
+    drawGasMarks(svg, markers(mark({ project: "parent", ver: "HEAD" })), b, opts());
+    expect(svg.querySelector("g.cd-gas-marks")).toBeNull();
   });
   it("hides the legacy script unless asked, then draws it grey and dashed", () => {
     const hidden = newSvg();
@@ -143,8 +142,5 @@ describe("markTip", () => {
   it("a commit on a branch", () => {
     expect(markTip(mark({ project: "door-automation", ver: "158", onMain: false, branchName: "backup-before-rebase-2026" }))).toBe("door-automation · v158 · on branch backup-before-rebase-2026");
     expect(markTip(mark({ project: "x", ver: "1", onMain: false }))).toBe("x · v1 · on a branch");
-  });
-  it("pushed code", () => {
-    expect(markTip(mark({ project: "chooser", ver: "HEAD", label: "pushed" }))).toBe("chooser · pushed, not deployed");
   });
 });

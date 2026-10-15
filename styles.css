@@ -790,11 +790,10 @@
 .cd-route-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cd-lane-color, var(--text-normal)); display: inline-block; }
 
 /* ---------- live Apps Script version ---------- */
-/* On the graph: one dot per app above main (its own colour), a hollow diamond for pushed code. */
+/* On the graph: one dot per app above main (its own colour). Pushed code shows on the chips, not here. */
 .cd-graph-svg g.cd-gas-marks line.cd-gas-stem { stroke: var(--text-faint); stroke-width: 1.2; pointer-events: none; }
 .cd-graph-svg g.cd-gas-marks circle.cd-gas-dot { stroke: var(--background-primary); stroke-width: 1.5; cursor: pointer; }
 .cd-graph-svg g.cd-gas-marks circle.cd-gas-legacy { stroke: var(--text-muted); stroke-dasharray: 2 2; fill-opacity: 0.45; }
-.cd-graph-svg g.cd-gas-marks rect.cd-gas-pushed { fill: var(--background-primary); stroke-width: 2; cursor: pointer; }
 .cd-graph-svg g.cd-gas-marks .cd-gas-dim { opacity: 0.2; }
 
 /* Under the graph: a slim row of chips (dot, name, status badge) and a key to the colours. */
