@@ -1,0 +1,118 @@
+import { describe, it, expect } from "vitest";
+import { buildGhostMarkers, buildGhostStrand, ghostColorSlot, ghostTooltip, GHOST_LIFT_PX } from "../../src/graph/ghost-scene";
+import type { GhostBranch } from "../../src/graph/ghost-branches";
+import type { LedgerScene } from "../../src/graph/ledger-scene";
+import type { Ledger } from "../../src/graph/ledger-model";
+import type { CommitGraph } from "../../src/types";
+
+const DAY = 86_400_000;
+const T0 = Date.parse("2026-10-01T00:00:00Z");
+const xOfMs = (ms: number) => 100 + ((ms - T0) / DAY) * 50; // 50 px per day, Oct 1 at x = 100
+
+const ghost = (over: Partial<GhostBranch> = {}): GhostBranch => ({
+  mergeHash: "M",
+  mergedAt: "2026-10-05T00:00:00Z",
+  name: "feature/x",
+  commits: [
+    { hash: "f1", authorDate: "2026-10-02T00:00:00Z" },
+    { hash: "f2", authorDate: "2026-10-03T00:00:00Z" },
+  ],
+  tipHash: "f2",
+  fork: { hash: "m1", authorDate: "2026-10-01T00:00:00Z" },
+  nested: [],
+  ...over,
+});
+
+const scene = (xs: Record<string, number | undefined> = { M: 300 }, left = 100, right = 700): LedgerScene =>
+  ({
+    rows: [
+      { id: "main", kind: "main", top: 40, height: 50, y: 60 },
+      { id: "lane:2", kind: "branch", top: 90, height: 44, y: 112 },
+    ],
+    xOfHash: (hash: string) => xs[hash],
+    trunk: { left, right },
+  }) as unknown as LedgerScene;
+const ledger = { branches: [{ id: "lane:2", commitHashes: ["d1", "M"] }] } as unknown as Ledger;
+const graph = (lane = 0): CommitGraph => ({ lanes: [], commits: [{ hash: "M", message: "m", authorDate: "2026-10-05T00:00:00Z", lane, x: 0, isMerge: true }] });
+
+describe("buildGhostMarkers", () => {
+  it("puts a marker on the merge commit, in main's row", () => {
+    const [m] = buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: graph() });
+    expect(m).toMatchObject({ id: "M", x: 300, y: 60, rowId: "main", name: "feature/x", commitCount: 2 });
+    // The dates are formatted in local time, so only their shape is checked.
+    expect(m.tooltip).toMatch(/^feature\/x · merged and deleted · 2 commits · [A-Z][a-z]{2} \d{1,2} to [A-Z][a-z]{2} \d{1,2}$/);
+  });
+
+  it("uses the branch's row when the merge sits on a branch", () => {
+    const [m] = buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: graph(2) });
+    expect(m).toMatchObject({ rowId: "lane:2", y: 112 });
+  });
+
+  it("draws nothing when the merge commit is not in the graph or has no x", () => {
+    expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene({}), ledger, graph: graph() })).toEqual([]);
+    expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: { lanes: [], commits: [] } })).toEqual([]);
+  });
+
+  it("draws nothing when the merge is outside the visible window", () => {
+    expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene({ M: 900 }), ledger, graph: graph() })).toEqual([]);
+    expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene({ M: 20 }), ledger, graph: graph() })).toEqual([]);
+  });
+
+  it("draws nothing when a branch-lane merge has no row", () => {
+    expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger: { branches: [] } as unknown as Ledger, graph: graph(2) })).toEqual([]);
+  });
+
+  it("says one commit in the singular", () => {
+    expect(ghostTooltip(ghost({ commits: [{ hash: "f1", authorDate: "2026-10-02T00:00:00Z" }] }))).toContain("1 commit ·");
+  });
+});
+
+describe("ghostColorSlot", () => {
+  it("is stable per name and always one of the seven branch colours", () => {
+    expect(ghostColorSlot("feature/x")).toBe(ghostColorSlot("feature/x"));
+    for (const name of ["a", "feature/x", "dev", "unnamed branch", ""]) {
+      const slot = ghostColorSlot(name);
+      expect(slot).toBeGreaterThanOrEqual(1);
+      expect(slot).toBeLessThanOrEqual(7);
+    }
+  });
+});
+
+describe("buildGhostStrand", () => {
+  const marker = () => buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: graph() })[0];
+  const win = { left: 100, right: 700, xOfMs };
+
+  it("runs from the fork to the merge, one lift above the marker, with a tick per commit", () => {
+    const s = buildGhostStrand(marker(), win);
+    expect(s.y).toBe(60 - GHOST_LIFT_PX);
+    expect(s).toMatchObject({ forkX: 100, x0: 100, x1: 300, mergeX: 300, ticks: [150, 200], label: "feature/x · deleted" });
+    expect(s.nested).toEqual([]);
+  });
+
+  it("starts at the left edge, with no fork leg, when the fork is left of the window", () => {
+    const s = buildGhostStrand(marker(), { left: 160, right: 700, xOfMs });
+    expect(s.forkX).toBeNull();
+    expect(s.x0).toBe(160);
+    expect(s.ticks).toEqual([200]); // the commit at x = 150 is off the left edge
+    for (const x of [s.x0, s.x1, s.mergeX, ...s.ticks]) expect(x).toBeGreaterThanOrEqual(160);
+  });
+
+  it("falls back to the first commit when the fork is unknown", () => {
+    const m = buildGhostMarkers({ ghosts: [ghost({ fork: null })], scene: scene(), ledger, graph: graph() })[0];
+    expect(buildGhostStrand(m, win).x0).toBe(150);
+  });
+
+  it("puts a marker for each nested merge on the strand, at the strand's height", () => {
+    const inner = ghost({ mergeHash: "MF", name: "feature/y", mergedAt: "2026-10-03T00:00:00Z", commits: [{ hash: "y1", authorDate: "2026-10-02T12:00:00Z" }] });
+    const m = buildGhostMarkers({ ghosts: [ghost({ nested: [inner] })], scene: scene(), ledger, graph: graph() })[0];
+    const s = buildGhostStrand(m, win);
+    expect(s.nested).toHaveLength(1);
+    expect(s.nested[0]).toMatchObject({ id: "MF", x: 200, y: s.y, rowId: "main", name: "feature/y" });
+  });
+
+  it("leaves out a nested merge that is outside the window", () => {
+    const inner = ghost({ mergeHash: "MF", mergedAt: "2026-10-03T00:00:00Z" });
+    const m = buildGhostMarkers({ ghosts: [ghost({ nested: [inner] })], scene: scene(), ledger, graph: graph() })[0];
+    expect(buildGhostStrand(m, { left: 250, right: 700, xOfMs }).nested).toEqual([]);
+  });
+});
