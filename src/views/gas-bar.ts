@@ -173,10 +173,10 @@ function renderLegend(host: HTMLElement): void {
     legend.appendChild(item);
   }
   const pushed = document.createElement("span");
-  const diamond = document.createElement("b");
-  diamond.className = "cd-gas-pushed-mark";
-  diamond.textContent = "◇";
-  pushed.append(diamond, " pushed, not deployed");
+  const arrow = document.createElement("b");
+  arrow.className = "cd-gas-pushed-mark";
+  arrow.textContent = "↑ pushed";
+  pushed.append(arrow, ", not deployed");
   legend.appendChild(pushed);
   host.appendChild(legend);
 }
@@ -202,10 +202,10 @@ export function renderGasBar(host: HTMLElement, content: GasBarContent, hooks: G
       badge.textContent = chip.badge;
       span.append(dot, name, badge);
       if (chip.pushedAhead) {
-        const diamond = document.createElement("span");
-        diamond.className = "cd-gas-pushed-mark";
-        diamond.textContent = "◇";
-        span.appendChild(diamond);
+        const pushedNote = document.createElement("span");
+        pushedNote.className = "cd-gas-pushed-mark";
+        pushedNote.textContent = "↑ pushed";
+        span.appendChild(pushedNote);
       }
       const { svg } = hooks;
       if (svg) {

@@ -199,10 +199,16 @@ describe("renderGasBar", () => {
     expect((el.querySelector(".cd-gas-dot") as HTMLElement).style.background).toBe("#e377b5");
     expect(el.querySelector(".cd-gas-badge")!.textContent).toBe("6");
   });
-  it("adds a diamond to a chip whose pushed code is ahead", () => {
+  it("says ↑ pushed on a chip whose pushed code is ahead, with no diamond", () => {
     const host = document.createElement("div");
     renderGasBar(host, { ...content, chips: [chip({ pushedAhead: true })] });
-    expect(host.querySelector(".cd-gas-chip .cd-gas-pushed-mark")!.textContent).toBe("◇");
+    expect(host.querySelector(".cd-gas-chip .cd-gas-pushed-mark")!.textContent).toBe("↑ pushed");
+    expect(host.textContent).not.toContain("◇");
+  });
+  it("shows nothing about pushed code on a chip whose pushed code is not ahead", () => {
+    const host = document.createElement("div");
+    renderGasBar(host, { ...content, chips: [chip({ pushedAhead: false })] });
+    expect(host.querySelector(".cd-gas-chip .cd-gas-pushed-mark")).toBeNull();
   });
   it("explains the colours in a legend under the chips", () => {
     const host = document.createElement("div");
@@ -212,7 +218,8 @@ describe("renderGasBar", () => {
     expect(legend.textContent).toContain("behind");
     expect(legend.textContent).toContain("no match");
     expect(legend.textContent).toContain("built at deploy");
-    expect(legend.textContent).toContain("pushed");
+    expect(legend.textContent).toContain("↑ pushed, not deployed");
+    expect(legend.textContent).not.toContain("◇");
     expect(host.querySelector(".cd-gas-chips")!.nextElementSibling).toBe(legend);
   });
   it("has no legend when there are no chips", () => {
