@@ -16,6 +16,7 @@ import {
   getHeadCommit,
 } from "../scanner/git-log";
 import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
+import { findGhostBranches } from "../graph/ghost-branches";
 import { buildFileTree } from "../scanner/file-tree";
 import { readFileForViewer, readFullTextForCopy } from "../scanner/file-content";
 import { listWorktrees } from "../scanner/repo-scanner";
@@ -237,6 +238,7 @@ export class RepoDetailView extends ItemView {
         originHash,
         ahead,
         branchSync,
+        ghosts: findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName }),
         fileTree,
         worktrees,
         selectedWorktreePath: worktreePath,

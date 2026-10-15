@@ -19,6 +19,9 @@ import type { GithubStatusMap } from "../github/github-status";
 import type { GasView } from "../gas/types";
 import { buildGasMarkers } from "../graph/gas-markers";
 import { drawGasMarks, type GasBounds } from "./gas-draw";
+import { drawGhosts, type GhostUi } from "./ghost-draw";
+import { buildGhostMarkers } from "../graph/ghost-scene";
+import type { GhostBranch } from "../graph/ghost-branches";
 import { gasBarContent, renderGasBar } from "./gas-bar";
 
 export type { CommitGraph, FileTreeNode };
@@ -46,6 +49,8 @@ export interface RepoDetailData {
   branchSync?: BranchSync[];
   /** Apps Script live-version check. Absent when the repo has no .clasp.json. */
   gas?: GasView;
+  /** Merged branches whose name is gone, rebuilt from their merge commits. */
+  ghosts?: GhostBranch[];
   /**
    * One-shot instruction: scroll to and flash this commit hash on this
    * render. Set by the caller right after a worktree-switch click, which
@@ -78,6 +83,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     githubStatus: data.githubStatus,
     branchSync: data.branchSync,
     gas: data.gas,
+    ghosts: data.ghosts,
     // Only the state, not the timestamp — a sync attempt that lands on the
     // same state (e.g. still "synced") must not force a re-render just
     // because time passed, or the diff guard above stops protecting
@@ -103,6 +109,16 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Repos whose old root-level Apps Script is shown right now. Kept here so a re-render does not hide it again. */
 const legacyShown = new Set<string>();
+// Ghost branches pinned open per repo, kept here because every redraw rebuilds the svg.
+const ghostPins = new Map<string, GhostUi>();
+function ghostUiFor(repoPath: string): GhostUi {
+  let ui = ghostPins.get(repoPath);
+  if (!ui) {
+    ui = { pinned: [] };
+    ghostPins.set(repoPath, ui);
+  }
+  return ui;
+}
 
 // Sets the `hidden` attribute AND forces `display` inline. Obsidian's own theme CSS resets
 // `display` on <button> elements (for consistent icon-button layout) — ANY author rule for
@@ -1030,6 +1046,12 @@ export function renderRepoDetail(
       { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf, onRoute: showRoute }
     );
     drawGasMarks(svg, gasMarkers, gasBounds, { showLegacy, hover: { show: showTooltip, hide: hideTooltip } });
+    drawGhosts(
+      svg,
+      buildGhostMarkers({ ghosts: data.ghosts ?? [], scene: ledgerScene, ledger, graph: data.graph }),
+      ghostUiFor(data.repoPath),
+      { hover: { show: showTooltip, hide: hideTooltip }, window: { left: graphLeftPx, right: containerWidth - graphRightPx, xOfMs } }
+    );
     pinColumns();
     if (focusedRowId) {
       const cell = Array.from(svg.querySelectorAll<SVGGElement>("g.cd-ledger-name")).find((c) => c.getAttribute("data-row-id") === focusedRowId);
