@@ -1556,6 +1556,56 @@ describe("renderRepoDetail", () => {
       expect(el?.textContent).toContain("1m ago");
     });
   });
+  describe("ghost branches", () => {
+    const ghost = {
+      mergeHash: "c2",
+      mergedAt: "2026-01-02T00:00:00Z",
+      name: "feature/gone",
+      commits: [{ hash: "g1", authorDate: "2026-01-01T12:00:00Z" }],
+      tipHash: "g1",
+      fork: { hash: "c1", authorDate: "2026-01-01T00:00:00Z" },
+      nested: [],
+    };
+    const mount = (over: Partial<RepoDetailData> = {}) => {
+      const container = document.createElement("div");
+      renderRepoDetail(container, { ...data, repoPath: `/repo-ghost-${Math.random()}`, ...over }, {
+        onStartClaudeCode: () => {},
+        loadFileContent: async () => ({ isBinary: false, content: "" }),
+        highlight: (code) => code,
+      });
+      return container;
+    };
+
+    it("draws no markers when there are no ghosts", () => {
+      expect(mount().querySelector(".cd-ghost-marker")).toBeNull();
+      expect(mount({ ghosts: [] }).querySelector(".cd-ghost-marker")).toBeNull();
+    });
+
+    it("draws a square on the merge commit and opens the branch when clicked", () => {
+      const container = mount({ ghosts: [ghost] });
+      const marker = container.querySelector("g.cd-ghost-marker")!;
+      expect(marker.getAttribute("aria-label")).toContain("feature/gone");
+      expect(container.querySelectorAll("g.cd-ghost-strand")).toHaveLength(0);
+      marker.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(container.querySelectorAll("g.cd-ghost-strand")).toHaveLength(1);
+    });
+
+    it("draws nothing for a ghost whose merge commit is not in the graph", () => {
+      expect(mount({ ghosts: [{ ...ghost, mergeHash: "elsewhere" }] }).querySelector(".cd-ghost-marker")).toBeNull();
+    });
+
+    it("counts ghosts in the render key, so a deleted branch causes a redraw", () => {
+      expect(repoDetailRenderKey({ ...data, ghosts: [ghost] })).not.toBe(repoDetailRenderKey(data));
+    });
+
+    it("keeps a pinned ghost open when the same repo is drawn again", () => {
+      const repoPath = "/repo-ghost-pinned";
+      const first = mount({ repoPath, ghosts: [ghost] });
+      first.querySelector("g.cd-ghost-marker")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const second = mount({ repoPath, ghosts: [ghost] });
+      expect(second.querySelectorAll("g.cd-ghost-strand")).toHaveLength(1);
+    });
+  });
 });
 
 describe("repoDetailRenderKey", () => {

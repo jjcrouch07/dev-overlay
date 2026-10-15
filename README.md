@@ -27,3 +27,9 @@ npm run build   # produces main.js
 Manual verification (view rendering, the actual plugin running inside
 Obsidian) has to be done by hand in a dev vault — see the plan's Task 11
 for the checklist.
+
+## Deleted branches
+
+A branch that was merged with a merge commit and then deleted still shows on the graph as a hollow square on its merge commit. Point at it to preview the branch above the line it merged into, click it (or press Enter) to keep it open, and press Esc or click empty graph to close it. The branch's name comes from the merge message (`Merge <name>: …`, `Merge branch '<name>'` or a GitHub pull request merge).
+
+This needs a merge commit. Fast-forward, squash and rebase merges leave nothing to recover, so deleted branches merged that way do not appear. Only the newest 300 merges in a repo are checked.

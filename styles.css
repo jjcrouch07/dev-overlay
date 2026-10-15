@@ -816,3 +816,13 @@
 .cd-gas-legacy-toggle:hover { color: var(--text-muted); background: none; }
 .cd-gas-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; color: var(--text-faint); font-size: 11px; }
 .cd-gas-note { color: var(--text-muted); margin-top: 4px; }
+/* Ghost branches: a merged, deleted branch is a hollow square on its merge commit; hover or click draws it above. */
+.cd-graph-svg g.cd-ghost-marks g.cd-ghost-marker { outline: none; cursor: pointer; }
+.cd-graph-svg g.cd-ghost-marks .cd-ghost-square { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; }
+.cd-graph-svg g.cd-ghost-marks g.cd-ghost-marker:focus-visible .cd-ghost-square { stroke: var(--interactive-accent); stroke-width: 3; }
+.cd-graph-svg g.cd-ghost-marks .cd-ghost-stem { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; pointer-events: none; }
+.cd-graph-svg g.cd-ghost-marks .cd-ghost-hit { fill: none; pointer-events: all; }
+.cd-graph-svg g.cd-ghost-marks .cd-ghost-line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 3; stroke-dasharray: 6 4; opacity: 0.65; pointer-events: none; }
+.cd-graph-svg g.cd-ghost-marks .cd-ghost-leg { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.7; pointer-events: none; }
+.cd-graph-svg g.cd-ghost-marks .cd-ghost-tick { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; opacity: 0.8; pointer-events: none; }
+.cd-graph-svg g.cd-ghost-marks text.cd-ghost-label { font-size: 11px; font-family: var(--font-monospace); fill: var(--cd-lane-color, var(--text-normal)); pointer-events: none; }

@@ -46,6 +46,12 @@ describe("styles.css", () => {
     }
   });
 
+  it("styles every class the ghost branch markers emit", () => {
+    for (const live of ["cd-ghost-marks", "cd-ghost-marker", "cd-ghost-square", "cd-ghost-stem", "cd-ghost-line", "cd-ghost-leg", "cd-ghost-tick", "cd-ghost-label", "cd-ghost-hit"]) {
+      expect(css, live).toContain(`.${live}`);
+    }
+  });
+
   it("no longer styles the old repo cards", () => {
     for (const dead of [".cd-card", ".cd-hide-repo {", ".cd-grid {", ".cd-status"]) {
       expect(css, dead).not.toContain(dead);
