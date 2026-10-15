@@ -52,15 +52,17 @@ Out:
 ### 1. Detection: `src/graph/ghost-branches.ts` (pure, no I/O)
 
 ```ts
+interface GhostCommit { hash: string; authorDate: string }
 interface GhostBranch {
-  mergeHash: string;      // the merge commit M; the marker sits on it
-  name: string;           // parsed from the merge message
-  forkHash: string | null;// merge-base of M's two parents, if drawn or known
-  commits: string[];      // the branch's commits, oldest first
-  tipHash: string;        // p2
-  nested: GhostBranch[];  // ghosts found inside `commits`, same rule
+  mergeHash: string;       // the merge commit M; the marker sits on it
+  mergedAt: string;        // M's author date
+  name: string;            // parsed from the merge message
+  commits: GhostCommit[];  // the branch's commits, oldest first
+  tipHash: string;         // p2
+  fork: GhostCommit | null;// the newest commit outside the branch that it grew from
+  nested: GhostBranch[];   // ghosts found inside `commits`, one level down
 }
-findGhostBranches({ commits, localTips, remoteTips, trunkName }): GhostBranch[]
+findGhostBranches({ commits, localTips, remoteTips, trunkName, maxMerges? }): GhostBranch[]
 ```
 
 For a merge commit `M` with exactly two parents `(p1, p2)`:
@@ -75,49 +77,51 @@ For a merge commit `M` with exactly two parents `(p1, p2)`:
 - `nested` applies the same rule to merge commits inside `branchCommits(M)`.
 
 Name parsing, first match wins:
-1. `Merge <name>: …` (the format the global rules require)
-2. `Merge branch '<name>'` (git's default), with ` into <target>` ignored
-3. `Merge pull request #N from <owner>/<name>`
+1. `Merge pull request #N from <owner>/<name>`
+2. `Merge branch '<name>'` (git's default; also `remote-tracking branch`), with ` into <target>` ignored
+3. `Merge <name>: …` (the format the global rules require)
 4. `Merge <name>` where `<name>` has no spaces
 5. otherwise `unnamed branch`
 
-Known limit: a branch cut from the deleted branch's tip before the merge, and still alive, makes
-that merge count as alive, so it gets no marker. Documented; accepted.
+Known limits:
+- A branch cut from the deleted branch's tip before the merge, and still alive, makes that merge
+  count as alive, so it gets no marker. Documented; accepted.
+- Only the newest 300 merge commits are checked (`MAX_MERGES_SCANNED`), so a large repo stays fast.
 
-### 2. Scene: marker and strand geometry
+### 2. Scene: marker and strand geometry: `src/graph/ghost-scene.ts` (pure)
 
-- `buildScene` accepts the ghosts and returns `ghosts: SceneGhost[]` on the scene: for each ghost
-  the marker position (x, y of the host commit on its row) and enough data to draw the strand on
-  demand.
-- The strand is computed at hover/pin time, not for every ghost on every redraw. It sits just
-  above the host row's centre line, offset so it does not touch the row above.
-- Ghost commit x positions use the existing date-to-x scale: minutes since the graph's
-  `epochStartMs`. The epoch is **not** moved to include ghost commits. A ghost commit older than
-  the epoch start is clipped at the left edge, and the strand starts at the edge.
-- The host row is the row of the track that holds the merge commit (trunk, `dev`, etc.).
+Like the gas markers, it reads the ledger scene. A marker sits at `scene.xOfHash(merge)` and at the
+`y` of the ledger row that holds the merge: main's row when the commit is on lane 0, otherwise the
+branch row whose `commitHashes` contain it. A merge that is not in the graph (filtered out) or is
+outside the visible window gets no marker. `buildGhostStrand` computes the strand on demand, one
+`GHOST_LIFT_PX` (22) above its marker. Ghost commits are not in the graph, so their x comes from
+`xOfMs(Date.parse(authorDate))`, the same time scale the graph uses. The scale does not change, and
+anything left of the window is clipped to its edge.
 
-### 3. Drawing and interaction: `track-graph-draw.ts` and `repo-detail-render.ts`
+### 3. Drawing and interaction: `src/views/ghost-draw.ts`
 
-- A `g.cd-ghost-marker` per ghost: a hollow rounded square plus a short stem to the commit.
-  Hover and focus show the preview; click toggles the pin. `tabindex=0`, `role=button`, an
-  `aria-label` naming the branch and commit count.
-- The preview and the pinned state draw into one overlay group (`g.cd-ghost-strand`) that is
-  rebuilt on each change, so a redraw never leaves a stale strand.
-- Pinned state is held in the render closure, keyed by merge hash, and survives the 15s
-  refresh redraw. It is dropped if that merge hash is no longer a ghost (the branch was recreated,
-  say).
-- No new CSS tokens: reuse the lane colour slot for the branch name, and the existing faint/dash
-  styles.
+- `g.cd-ghost-marker`: a hollow rounded square plus a short stem to the commit, `tabindex=0`,
+  `role=button`, an `aria-label` naming the branch and commit count. Hover and focus preview the
+  branch; click, Enter or Space pins it.
+- The strand and any pinned state draw into `g.cd-ghost-marks`, which is rebuilt on each change, so
+  a redraw never leaves a stale strand. An invisible band joins the marker to its strand so the
+  pointer can travel between them.
+- Pinned state is a module-level map keyed by repo path in `repo-detail-render.ts` (the same
+  pattern as `legacyShown`), because every refresh rebuilds the svg. A pin whose merge is no longer
+  a ghost is dropped.
+- Escape and a click on empty graph unpin.
+- No new CSS tokens: the lane colour slot (taken from a hash of the name) colours the branch.
 
 ### 4. Data flow
 
-`getCommitLog` -> `buildGraphForView` (unchanged) -> `findGhostBranches` -> `buildTracks`/`buildScene`
-(ghosts attached) -> `drawTrackScene` (markers) -> hover/click handlers (strand overlay).
+`getCommitLog` (`git log --all`) -> `findGhostBranches` in `repo-detail-view.ts` ->
+`RepoDetailData.ghosts` -> `buildGhostMarkers` with the ledger scene -> `drawGhosts`, called after
+`drawGasMarks`.
 
-`getCommitLog` already returns every commit, including those of deleted branches: it runs
-`git log --all`, and a deleted branch's commits stay reachable from the merge commit's second
-parent. Verified on the Parent-Teacher copy: 21 commits in the log with the branch and 21 with it
-deleted, while the graph drew 21 and 7.
+`getCommitLog` already returns every commit, including those of deleted branches: a deleted
+branch's commits stay reachable from the merge commit's second parent. Verified on the
+Parent-Teacher copy: 21 commits in the log with the branch and 21 with it deleted, while the graph
+drew 21 and 7.
 
 ### 5. Errors and limits shown to the user
 
@@ -136,8 +140,8 @@ Unit (pure, no DOM):
 - Nesting: a merge of a deleted branch inside a deleted branch is found as nested.
 - Name parsing: each of the five formats, plus the fallback.
 - Commit set: `commits` is exactly `reach(p2) \ reach(p1)`, oldest first.
-- Fixture from real history: the Parent-Teacher merge `2dece03` gives 14 commits, fork
-  `f5c8909` (Jul 29), name `feature/hcs-sso-handoff`.
+- Synthetic fixtures with the shape of the real Parent-Teacher merge (`2dece03`: 14 branch commits,
+  fork Jul 29), plus a manual check against a copy of that repo with the branch deleted.
 
 Scene and DOM (happy-dom):
 - A marker appears at the merge commit's x on the host row; none when the branch is alive.
