@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { findGhostBranches, parseBranchName, MAX_MERGES_SCANNED } from "../../src/graph/ghost-branches";
 import type { BranchTip, CommitInfo } from "../../src/types";
 
-const c = (hash: string, parents: string[], authorDate: string, message = hash): CommitInfo => ({ hash, parents, refs: [], message, authorDate });
+const c = (hash: string, parents: string[], authorDate: string, message = hash, authorName?: string): CommitInfo => ({ hash, parents, refs: [], message, authorDate, ...(authorName ? { authorName } : {}) });
 const tip = (name: string, tipHash: string, extraTipHashes?: string[]): BranchTip => ({ name, tipHash, ...(extraTipHashes ? { extraTipHashes } : {}) });
 
 // Newest first, as `git log --all --topo-order` gives them. feature/x forked at m1, was merged at M, then deleted.
@@ -40,7 +40,7 @@ describe("findGhostBranches", () => {
     expect(g.tipHash).toBe("f2");
     expect(g.commits.map((x) => x.hash)).toEqual(["f1", "f2"]);
     expect(g.commits[0].authorDate).toBe("2026-10-02T00:00:00Z");
-    expect(g.fork).toEqual({ hash: "m1", authorDate: "2026-10-01T00:00:00Z" });
+    expect(g.fork).toMatchObject({ hash: "m1", authorDate: "2026-10-01T00:00:00Z" });
     expect(g.nested).toEqual([]);
   });
 
@@ -153,7 +153,7 @@ describe("findGhostBranches", () => {
     const found = find(synced, [tip("main", "M")]);
     expect(found).toHaveLength(1);
     expect(found[0].name).toBe("feature/x");
-    expect(found[0].fork).toEqual({ hash: "b", authorDate: "2026-10-01T00:00:00Z" });
+    expect(found[0].fork).toMatchObject({ hash: "b", authorDate: "2026-10-01T00:00:00Z" });
     expect(found[0].commits.map((x) => x.hash)).toEqual(["f1", "S", "f2"]);
     expect(found[0].nested).toEqual([]);
   });
@@ -170,5 +170,56 @@ describe("findGhostBranches", () => {
     const [g] = find(log, [tip("main", "M")]);
     expect(g.commits.map((x) => x.hash)).toEqual(["g1", "g2"]);
     expect(g.fork?.hash).toBe("h1500");
+  });
+
+  it("ignores a merge of main in any wording, and git stash commits", () => {
+    const shape = (message: string): CommitInfo[] => [
+      c("X", ["a2", "b2"], "2026-10-05T00:00:00Z", message),
+      c("a2", ["a"], "2026-10-04T00:00:00Z"),
+      c("b2", ["a"], "2026-10-03T00:00:00Z"),
+      c("a", [], "2026-10-01T00:00:00Z"),
+    ];
+    for (const message of [
+      "Merge main (FACTS fixes, Sarah admin seed) into the recovered live code",
+      "Merge main into dev",
+      "Merge main: bring it up to date",
+      "On feature/tryout-event-builder: autostash",
+      "WIP on feature/x: abc1234 add the thing",
+      "index on feature/x: abc1234 add the thing",
+    ]) {
+      expect(find(shape(message), [tip("main", "X")]), message).toEqual([]);
+    }
+    // a branch whose name merely starts with "main" is still a branch
+    expect(find(shape("Merge main-menu: new menu"), [tip("main", "X")]).map((g) => g.name)).toEqual(["main-menu"]);
+  });
+
+  it("labels an unnamed merge with its message instead of a generic name", () => {
+    const shape = (message: string): CommitInfo[] => [
+      c("X", ["a2", "b2"], "2026-10-05T00:00:00Z", message),
+      c("a2", ["a"], "2026-10-04T00:00:00Z"),
+      c("b2", ["a"], "2026-10-03T00:00:00Z"),
+      c("a", [], "2026-10-01T00:00:00Z"),
+    ];
+    const label = (message: string) => find(shape(message), [tip("main", "X")])[0].name;
+    expect(label("Merge home tiles navigation and universal time control")).toBe("home tiles navigation and universal time control");
+    expect(label("Merge entry safety: balance-gap check")).toBe("entry safety: balance-gap check");
+    expect(label("Merge " + "word ".repeat(30))).toBe("word ".repeat(10).slice(0, 49) + "…");
+    expect(label("Merge")).toBe("unnamed branch");
+    expect(label("")).toBe("unnamed branch");
+  });
+
+  it("carries the merge message, and each commit's message and author", () => {
+    const log = [
+      c("M", ["m2", "f2"], "2026-10-05T00:00:00Z", "Merge feature/x: add x\n\nbody", "Pat"),
+      c("m2", ["m1"], "2026-10-04T00:00:00Z"),
+      c("f2", ["f1"], "2026-10-03T00:00:00Z", "second change", "Sam"),
+      c("f1", ["m1"], "2026-10-02T00:00:00Z", "first change", "Pat"),
+      c("m1", [], "2026-10-01T00:00:00Z"),
+    ];
+    const [g] = find(log, [tip("main", "M")]);
+    expect(g.mergeMessage).toBe("Merge feature/x: add x");
+    expect(g.commits[0]).toEqual({ hash: "f1", authorDate: "2026-10-02T00:00:00Z", message: "first change", authorName: "Pat" });
+    expect(g.commits[1].authorName).toBe("Sam");
+    expect(g.fork).toMatchObject({ hash: "m1", message: "m1" });
   });
 });

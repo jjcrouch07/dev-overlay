@@ -123,8 +123,13 @@ export function drawGhosts(svg: SVGSVGElement, markers: GhostMarker[], ui: Ghost
     if (s.forkX !== null) el(g, "line", { x1: s.forkX, x2: s.forkX, y1: marker.rowY, y2: s.y, "data-leg": "fork" }, "cd-ghost-leg");
     el(g, "line", { x1: s.x0, x2: s.x1, y1: s.y, y2: s.y }, "cd-ghost-line");
     el(g, "line", { x1: s.mergeX, x2: s.mergeX, y1: s.y, y2: marker.y - HALF * 2, "data-leg": "merge" }, "cd-ghost-leg");
-    for (const x of s.ticks) el(g, "line", { x1: x, x2: x, y1: s.y - 5, y2: s.y + 5 }, "cd-ghost-tick");
-    el(g, "text", { x: s.x0 + 6, y: s.y - 9 }, "cd-ghost-label").textContent = s.label;
+    for (const tick of s.ticks) {
+      el(g, "line", { x1: tick.x, x2: tick.x, y1: s.y - 5, y2: s.y + 5 }, "cd-ghost-tick");
+      const hit = el(g, "rect", { x: tick.x - 4, y: s.y - 8, width: 8, height: 16, fill: "none", "pointer-events": "all" }, "cd-ghost-tick-hit");
+      for (const type of ["mouseenter", "mousemove"]) hit.addEventListener(type, (e) => env.hover.show(e as MouseEvent, tick.text));
+      hit.addEventListener("mouseleave", () => env.hover.hide());
+    }
+    el(g, "text", { x: s.labelX, y: s.y - 9, "text-anchor": s.labelAnchor }, "cd-ghost-label").textContent = s.label;
     for (const inner of s.nested) paintGhost(g, inner, [...path, inner.id]);
   }
 

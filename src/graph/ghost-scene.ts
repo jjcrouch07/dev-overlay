@@ -1,8 +1,8 @@
 import type { CommitGraph } from "../types";
-import { formatShortDate } from "../format";
+import { formatShortDate, shortHash, truncate } from "../format";
 import type { Ledger } from "./ledger-model";
 import type { LedgerScene } from "./ledger-scene";
-import type { GhostBranch } from "./ghost-branches";
+import type { GhostBranch, GhostCommit } from "./ghost-branches";
 
 /** How far above its host line (or above its parent strand) a ghost strand is drawn. */
 export const GHOST_LIFT_PX = 22;
@@ -10,6 +10,9 @@ export const GHOST_LIFT_PX = 22;
 export const GAS_DOT_CLEARANCE_PX = 22;
 const COLOR_SLOTS = 7;
 const WINDOW_MARGIN_PX = 12;
+const LABEL_CHAR_PX = 6.6;
+const LABEL_PAD_PX = 24;
+const TICK_MESSAGE_MAX_CHARS = 80;
 
 /** A hollow square on the merge commit of a merged, deleted branch. */
 export interface GhostMarker {
@@ -28,6 +31,12 @@ export interface GhostMarker {
   ghost: GhostBranch;
 }
 
+/** A commit on a ghost strand, with what to say when it is pointed at. */
+export interface GhostTick {
+  x: number;
+  text: string;
+}
+
 /** The deleted branch drawn above its marker, from where it forked to where it merged. */
 export interface GhostStrand {
   y: number;
@@ -36,8 +45,11 @@ export interface GhostStrand {
   /** Where the branch left its row; null when that is left of the window. */
   forkX: number | null;
   mergeX: number;
-  ticks: number[];
+  ticks: GhostTick[];
   label: string;
+  /** Where the label sits: at the merge end of a strand long enough to hold it, else at its start. */
+  labelX: number;
+  labelAnchor: "start" | "end";
   nested: GhostMarker[];
 }
 
@@ -54,10 +66,23 @@ export function ghostColorSlot(name: string): number {
   return (h % COLOR_SLOTS) + 1;
 }
 
+/** "Pat", "Pat and Sam", "Pat and 2 others"; empty when no commit says who made it. */
+function authorsOf(ghost: GhostBranch): string {
+  const names = [...new Set(ghost.commits.map((c) => c.authorName).filter((n): n is string => Boolean(n)))];
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0];
+  return names.length === 2 ? `${names[0]} and ${names[1]}` : `${names[0]} and ${names.length - 1} others`;
+}
+
 export function ghostTooltip(ghost: GhostBranch): string {
   const n = ghost.commits.length;
   const from = formatShortDate(ghost.commits[0]?.authorDate ?? ghost.mergedAt);
-  return `${ghost.name} · merged and deleted · ${n} commit${n === 1 ? "" : "s"} · ${from} to ${formatShortDate(ghost.mergedAt)}`;
+  const authors = authorsOf(ghost);
+  return `${ghost.name} · merged and deleted · ${n} commit${n === 1 ? "" : "s"}${authors ? ` · by ${authors}` : ""} · ${from} to ${formatShortDate(ghost.mergedAt)}`;
+}
+
+function tickText(c: GhostCommit): string {
+  return `${shortHash(c.hash)} · ${truncate(c.message, TICK_MESSAGE_MAX_CHARS)}${c.authorName ? ` · ${c.authorName}` : ""} · ${formatShortDate(c.authorDate)}`;
 }
 
 function markerFor(ghost: GhostBranch, x: number, y: number, rowId: string, rowY: number = y): GhostMarker {
@@ -97,14 +122,19 @@ export function buildGhostStrand(marker: GhostMarker, w: GhostWindow): GhostStra
     const x = xOf(inner.mergedAt);
     if (x >= w.left && x <= w.right) nested.push(markerFor(inner, x, y, marker.rowId));
   }
+  const x1 = Math.max(marker.x, x0);
+  const label = `${ghost.name} · deleted`;
+  const roomy = x1 - x0 >= label.length * LABEL_CHAR_PX + LABEL_PAD_PX;
   return {
     y,
     x0,
-    x1: Math.max(marker.x, x0),
+    x1,
     forkX: forkRaw >= w.left ? forkRaw : null,
     mergeX: marker.x,
-    ticks: ghost.commits.map((c) => xOf(c.authorDate)).filter((x) => x >= w.left && x <= w.right),
-    label: `${ghost.name} · deleted`,
+    ticks: ghost.commits.map((c) => ({ x: xOf(c.authorDate), text: tickText(c) })).filter((t) => t.x >= w.left && t.x <= w.right),
+    label,
+    labelX: roomy ? x1 - 12 : x0 + 6,
+    labelAnchor: roomy ? "end" : "start",
     nested,
   };
 }

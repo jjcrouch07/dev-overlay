@@ -12,13 +12,14 @@ const xOfMs = (ms: number) => 100 + ((ms - T0) / DAY) * 50; // 50 px per day, Oc
 const ghost = (over: Partial<GhostBranch> = {}): GhostBranch => ({
   mergeHash: "M",
   mergedAt: "2026-10-05T00:00:00Z",
+  mergeMessage: "Merge feature/x: add x",
   name: "feature/x",
   commits: [
-    { hash: "f1", authorDate: "2026-10-02T00:00:00Z" },
-    { hash: "f2", authorDate: "2026-10-03T00:00:00Z" },
+    { hash: "f1", authorDate: "2026-10-02T00:00:00Z", message: "f1 msg", authorName: "Pat" },
+    { hash: "f2", authorDate: "2026-10-03T00:00:00Z", message: "f2 msg", authorName: "Sam" },
   ],
   tipHash: "f2",
-  fork: { hash: "m1", authorDate: "2026-10-01T00:00:00Z" },
+  fork: { hash: "m1", authorDate: "2026-10-01T00:00:00Z", message: "m1 msg" },
   nested: [],
   ...over,
 });
@@ -40,7 +41,7 @@ describe("buildGhostMarkers", () => {
     const [m] = buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: graph() });
     expect(m).toMatchObject({ id: "M", x: 300, y: 60, rowId: "main", name: "feature/x", commitCount: 2 });
     // The dates are formatted in local time, so only their shape is checked.
-    expect(m.tooltip).toMatch(/^feature\/x · merged and deleted · 2 commits · [A-Z][a-z]{2} \d{1,2} to [A-Z][a-z]{2} \d{1,2}$/);
+    expect(m.tooltip).toMatch(/^feature\/x · merged and deleted · 2 commits · by Pat and Sam · [A-Z][a-z]{2} \d{1,2} to [A-Z][a-z]{2} \d{1,2}$/);
   });
 
   it("lifts a marker above the live-version dot that sits on the same commit", () => {
@@ -74,8 +75,16 @@ describe("buildGhostMarkers", () => {
     expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger: { branches: [] } as unknown as Ledger, graph: graph(2) })).toEqual([]);
   });
 
-  it("says one commit in the singular", () => {
-    expect(ghostTooltip(ghost({ commits: [{ hash: "f1", authorDate: "2026-10-02T00:00:00Z" }] }))).toContain("1 commit ·");
+  it("says one commit in the singular, and leaves the author out when none is known", () => {
+    const one = ghostTooltip(ghost({ commits: [{ hash: "f1", authorDate: "2026-10-02T00:00:00Z", message: "x" }] }));
+    expect(one).toContain("1 commit ·");
+    expect(one).not.toContain(" by ");
+  });
+
+  it("names up to two authors and counts the rest", () => {
+    const by = (...names: string[]) => ghostTooltip(ghost({ commits: names.map((n, i) => ({ hash: `c${i}`, authorDate: "2026-10-02T00:00:00Z", message: "x", authorName: n })) }));
+    expect(by("Pat", "Pat")).toContain("by Pat ·");
+    expect(by("Pat", "Sam", "Lee")).toContain("by Pat and 2 others ·");
   });
 });
 
@@ -97,7 +106,8 @@ describe("buildGhostStrand", () => {
   it("runs from the fork to the merge, one lift above the marker, with a tick per commit", () => {
     const s = buildGhostStrand(marker(), win);
     expect(s.y).toBe(60 - GHOST_LIFT_PX);
-    expect(s).toMatchObject({ forkX: 100, x0: 100, x1: 300, mergeX: 300, ticks: [150, 200], label: "feature/x · deleted" });
+    expect(s).toMatchObject({ forkX: 100, x0: 100, x1: 300, mergeX: 300, label: "feature/x · deleted" });
+    expect(s.ticks.map((t) => t.x)).toEqual([150, 200]);
     expect(s.nested).toEqual([]);
   });
 
@@ -105,8 +115,26 @@ describe("buildGhostStrand", () => {
     const s = buildGhostStrand(marker(), { left: 160, right: 700, xOfMs });
     expect(s.forkX).toBeNull();
     expect(s.x0).toBe(160);
-    expect(s.ticks).toEqual([200]); // the commit at x = 150 is off the left edge
-    for (const x of [s.x0, s.x1, s.mergeX, ...s.ticks]) expect(x).toBeGreaterThanOrEqual(160);
+    expect(s.ticks.map((t) => t.x)).toEqual([200]); // the commit at x = 150 is off the left edge
+    for (const x of [s.x0, s.x1, s.mergeX, ...s.ticks.map((t) => t.x)]) expect(x).toBeGreaterThanOrEqual(160);
+  });
+
+  it("gives each tick the commit's short hash, message, author and date to show on hover", () => {
+    const s = buildGhostStrand(marker(), win);
+    expect(s.ticks[0].text).toMatch(/^f1 · f1 msg · Pat · [A-Z][a-z]{2} \d{1,2}$/);
+    expect(s.ticks[1].text).toContain("f2 msg · Sam");
+  });
+
+  it("puts the label at the merge end of a long strand, clear of the column headings on the left", () => {
+    const s = buildGhostStrand(marker(), win);
+    expect(s.labelAnchor).toBe("end");
+    expect(s.labelX).toBe(s.x1 - 12);
+  });
+
+  it("puts the label at the start of a strand too short to hold it", () => {
+    const s = buildGhostStrand(marker(), { left: 250, right: 700, xOfMs });
+    expect(s.labelAnchor).toBe("start");
+    expect(s.labelX).toBe(s.x0 + 6);
   });
 
   it("falls back to the first commit when the fork is unknown", () => {
@@ -115,7 +143,7 @@ describe("buildGhostStrand", () => {
   });
 
   it("puts a marker for each nested merge on the strand, at the strand's height", () => {
-    const inner = ghost({ mergeHash: "MF", name: "feature/y", mergedAt: "2026-10-03T00:00:00Z", commits: [{ hash: "y1", authorDate: "2026-10-02T12:00:00Z" }] });
+    const inner = ghost({ mergeHash: "MF", name: "feature/y", mergedAt: "2026-10-03T00:00:00Z", commits: [{ hash: "y1", authorDate: "2026-10-02T12:00:00Z", message: "y1 msg" }] });
     const m = buildGhostMarkers({ ghosts: [ghost({ nested: [inner] })], scene: scene(), ledger, graph: graph() })[0];
     const s = buildGhostStrand(m, win);
     expect(s.nested).toHaveLength(1);

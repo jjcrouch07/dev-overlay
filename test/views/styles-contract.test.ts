@@ -47,7 +47,7 @@ describe("styles.css", () => {
   });
 
   it("styles every class the ghost branch markers emit", () => {
-    for (const live of ["cd-ghost-marks", "cd-ghost-marker", "cd-ghost-square", "cd-ghost-stem", "cd-ghost-line", "cd-ghost-leg", "cd-ghost-tick", "cd-ghost-label", "cd-ghost-hit"]) {
+    for (const live of ["cd-ghost-marks", "cd-ghost-marker", "cd-ghost-square", "cd-ghost-stem", "cd-ghost-line", "cd-ghost-leg", "cd-ghost-tick", "cd-ghost-tick-hit", "cd-ghost-label", "cd-ghost-hit"]) {
       expect(css, live).toContain(`.${live}`);
     }
   });

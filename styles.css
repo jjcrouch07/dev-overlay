@@ -822,7 +822,8 @@
 .cd-graph-svg g.cd-ghost-marks g.cd-ghost-marker:focus-visible .cd-ghost-square { stroke: var(--interactive-accent); stroke-width: 3; }
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-stem { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; pointer-events: none; }
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-hit { fill: none; pointer-events: all; }
+.cd-graph-svg g.cd-ghost-marks .cd-ghost-tick-hit { fill: none; pointer-events: all; cursor: default; }
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-line { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 3; stroke-dasharray: 6 4; opacity: 0.65; pointer-events: none; }
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-leg { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.7; pointer-events: none; }
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-tick { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; opacity: 0.8; pointer-events: none; }
-.cd-graph-svg g.cd-ghost-marks text.cd-ghost-label { font-size: 11px; font-family: var(--font-monospace); fill: var(--cd-lane-color, var(--text-normal)); pointer-events: none; }
+.cd-graph-svg g.cd-ghost-marks text.cd-ghost-label { font-size: 11px; font-family: var(--font-monospace); fill: var(--cd-lane-color, var(--text-normal)); pointer-events: none; paint-order: stroke; stroke: var(--background-primary); stroke-width: 3px; stroke-linejoin: round; }
