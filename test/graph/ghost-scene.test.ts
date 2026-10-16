@@ -71,6 +71,17 @@ describe("buildGhostMarkers", () => {
     expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene({ M: 20 }), ledger, graph: graph() })).toEqual([]);
   });
 
+  it("keeps a marker whose merge is right of the window but whose branch started inside it, flagged as out of view", () => {
+    const [m] = buildGhostMarkers({ ghosts: [ghost()], scene: scene({ M: 900, m1: 150 }), ledger, graph: graph() });
+    expect(m).toMatchObject({ id: "M", x: 900, inView: false });
+    const [inside] = buildGhostMarkers({ ghosts: [ghost()], scene: scene({ M: 300, m1: 150 }), ledger, graph: graph() });
+    expect(inside.inView).toBe(true);
+  });
+
+  it("draws nothing when the whole branch is right of the window", () => {
+    expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene({ M: 900, m1: 800 }), ledger, graph: graph() })).toEqual([]);
+  });
+
   it("draws nothing when a branch-lane merge has no row", () => {
     expect(buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger: { branches: [] } as unknown as Ledger, graph: graph(2) })).toEqual([]);
   });
@@ -117,6 +128,15 @@ describe("buildGhostStrand", () => {
     expect(s.x0).toBe(160);
     expect(s.ticks.map((t) => t.x)).toEqual([200]); // the commit at x = 150 is off the left edge
     for (const x of [s.x0, s.x1, s.mergeX, ...s.ticks.map((t) => t.x)]) expect(x).toBeGreaterThanOrEqual(160);
+  });
+
+  it("runs to the right edge, with no merge leg, when the merge is right of the window", () => {
+    const [m] = buildGhostMarkers({ ghosts: [ghost()], scene: scene({ M: 900, m1: 150 }), ledger, graph: graph() });
+    const s = buildGhostStrand(m, { left: 100, right: 250, xOfMs });
+    expect(s.x1).toBe(250);
+    expect(s.mergeX).toBeNull();
+    expect(s.forkX).toBe(100);
+    expect(s.ticks.map((t) => t.x)).toEqual([150, 200]); // the commits inside the window stay
   });
 
   it("gives each tick the commit's short hash, message, author and date to show on hover", () => {
