@@ -19,6 +19,8 @@ export interface LedgerBranchRow {
   endedText: string;
   where: string;
   tips: string[];
+  /** One per side the branch name exists on; the scene draws one line for each. */
+  sides: Array<{ side: "github" | "machine"; tipHash: string; runsOnTo?: string }>;
 }
 
 export interface LedgerNameRow {
@@ -137,6 +139,7 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
       endedText: d.targetLane === null ? "" : `→ ${laneName(d.targetLane)}${mergeAt ? ` · ${formatShortDate(mergeAt)}` : ""}`,
       where: whereOf(t, model.hasGithub),
       tips: [...new Set(t.strands.map((s) => s.tipHash))],
+      sides: t.strands.map((s) => ({ side: s.side, tipHash: s.tipHash, ...(s.runsOnTo ? { runsOnTo: s.runsOnTo } : {}) })),
     };
   });
 

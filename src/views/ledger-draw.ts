@@ -90,11 +90,10 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     el(g, "line", { x1: from, x2: to, y1: geom.y, y2: geom.y }, "cd-ledger-baseline");
     timelineRows.set(geom.id, g);
   }
-  for (const bar of scene.bars) {
-    const g = timelineRows.get(bar.rowId);
-    const geom = rowById.get(bar.rowId);
-    if (!g || !geom) continue;
-    el(g, "line", { x1: bar.x0, x2: bar.x1, y1: geom.y, y2: geom.y }, `cd-ledger-bar${bar.merged ? "" : " cd-ledger-bar-open"} cd-lane-${bar.colorSlot}`);
+  for (const line of scene.strands) {
+    const g = timelineRows.get(line.rowId);
+    if (!g) continue;
+    el(g, "line", { x1: line.x0, x2: line.x1, y1: line.y, y2: line.y }, `cd-ledger-strand cd-ledger-strand-${line.side} cd-lane-${line.colorSlot}`);
   }
   for (const link of scene.links) {
     const g = timelineRows.get(link.rowId);

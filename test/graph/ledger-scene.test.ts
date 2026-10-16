@@ -51,36 +51,66 @@ describe("buildLedgerScene rows", () => {
     const { scene } = build(modelFor(c, tips, tips));
     expect(scene.rows.map((r) => r.id)).toEqual(["main"]);
     expect(scene.separatorY).toBeNull();
-    expect(scene.bars).toEqual([]);
+    expect(scene.strands).toEqual([]);
     expect(scene.bottom).toBe(scene.rows[0].top + scene.rows[0].height);
   });
 });
 
 describe("buildLedgerScene branch rows", () => {
-  it("a bar runs from the fork to the merge, and rings mark merges into main only", () => {
+  it("a merged branch's line runs from the fork to the merge, and rings mark merges into main only", () => {
     const { scene, xOfMs, graph } = talon();
     const xAt = (hash: string) => xOfMs(Date.parse(graph.commits.find((c) => c.hash === hash)!.authorDate));
-    const standings = scene.bars.find((b) => b.rowId === "lane:2")!;
-    expect(standings.x0).toBeCloseTo(xAt("m3"));
-    expect(standings.x1).toBeCloseTo(xAt("x"));
-    expect(standings.merged).toBe(true);
+    const lines = scene.strands.filter((b) => b.rowId === "lane:2");
+    expect(lines.map((l) => l.side)).toEqual(["machine"]); // this branch name is only on the machine
+    expect(lines[0].x0).toBeCloseTo(xAt("m3"));
+    expect(lines[0].x1).toBeCloseTo(xAt("x"));
     expect(scene.mainRings.map((r) => r.x).sort((a, b) => a - b)).toEqual([xAt("m5"), xAt("j")].sort((a, b) => a - b));
     expect(scene.links.filter((l) => l.rowId === "lane:2").map((l) => l.kind)).toEqual(["fork", "merge"]);
   });
 
-  it("an unmerged branch's bar is open at the end", () => {
-    const c = [
-      commit("a1", [], "2026-02-01T00:00:00Z"),
-      commit("a2", ["a1"], "2026-02-02T00:00:00Z"),
-      commit("u1", ["a1"], "2026-02-03T00:00:00Z"),
-    ];
-    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u1" }];
-    const { scene, ledger, xOfMs } = build(modelFor(c, tips, tips));
-    const bar = scene.bars.find((b) => b.rowId === ledger.branches[0].id)!;
-    expect(bar.merged).toBe(false);
-    expect(bar.x1).toBeGreaterThan(xOfMs(Date.parse("2026-02-03T00:00:00Z")));
+  const work = [
+    commit("a1", [], "2026-02-01T00:00:00Z"),
+    commit("a2", ["a1"], "2026-02-02T00:00:00Z"),
+    commit("u1", ["a1"], "2026-02-03T00:00:00Z"),
+    commit("u2", ["u1"], "2026-02-05T00:00:00Z"),
+  ];
+  const at = (xOfMs: (ms: number) => number, iso: string) => xOfMs(Date.parse(iso));
+
+  it("an unmerged branch on both sides has two lines that end at the same tip", () => {
+    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u2" }];
+    const { scene, ledger, xOfMs } = build(modelFor(work, tips, tips));
+    const lines = scene.strands.filter((l) => l.rowId === ledger.branches[0].id);
+    expect(lines.map((l) => l.side).sort()).toEqual(["github", "machine"]);
+    for (const line of lines) expect(line.x1).toBeCloseTo(at(xOfMs, "2026-02-05T00:00:00Z"));
     expect(scene.mainRings).toEqual([]);
     expect(scene.links.map((l) => l.kind)).toEqual(["fork"]);
+  });
+
+  it("when your machine is ahead its line runs past GitHub's", () => {
+    const local = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u2" }];
+    const remote = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u1" }];
+    const { scene, ledger, xOfMs } = build(modelFor(work, local, remote));
+    const lines = scene.strands.filter((l) => l.rowId === ledger.branches[0].id);
+    expect(lines.find((l) => l.side === "github")!.x1).toBeCloseTo(at(xOfMs, "2026-02-03T00:00:00Z"));
+    expect(lines.find((l) => l.side === "machine")!.x1).toBeCloseTo(at(xOfMs, "2026-02-05T00:00:00Z"));
+  });
+
+  it("a merged branch kept on both sides has two lines that both reach the merge", () => {
+    const merged = [...work, commit("mg", ["a2", "u2"], "2026-02-08T00:00:00Z")];
+    const tips = [{ name: "main", tipHash: "mg" }, { name: "work", tipHash: "u2" }];
+    const { scene, ledger, xOfMs } = build(modelFor(merged, tips, tips));
+    const lines = scene.strands.filter((l) => l.rowId === ledger.branches[0].id);
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line.x1).toBeCloseTo(at(xOfMs, "2026-02-08T00:00:00Z"));
+  });
+
+  it("a branch on one side only has one line, on that side", () => {
+    const local = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u2" }];
+    const remote = [{ name: "main", tipHash: "a2" }];
+    const onlyMachine = build(modelFor(work, local, remote));
+    expect(onlyMachine.scene.strands.map((l) => l.side)).toEqual(["machine"]);
+    const onlyGithub = build(modelFor(work, [{ name: "main", tipHash: "a2" }], local));
+    expect(onlyGithub.scene.strands.map((l) => l.side)).toEqual(["github"]);
   });
 
   it("name rows get a mark at the commit they point at", () => {
