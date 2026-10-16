@@ -12,13 +12,14 @@ const xOfMs = (ms: number) => 100 + ((ms - T0) / DAY) * 50;
 const branch = (over: Partial<GhostBranch> = {}): GhostBranch => ({
   mergeHash: "M",
   mergedAt: "2026-10-05T00:00:00Z",
+  mergeMessage: "Merge feature/x: add x",
   name: "feature/x",
   commits: [
-    { hash: "f1", authorDate: "2026-10-02T00:00:00Z" },
-    { hash: "f2", authorDate: "2026-10-03T00:00:00Z" },
+    { hash: "f1", authorDate: "2026-10-02T00:00:00Z", message: "f1 msg", authorName: "Pat" },
+    { hash: "f2", authorDate: "2026-10-03T00:00:00Z", message: "f2 msg", authorName: "Sam" },
   ],
   tipHash: "f2",
-  fork: { hash: "m1", authorDate: "2026-10-01T00:00:00Z" },
+  fork: { hash: "m1", authorDate: "2026-10-01T00:00:00Z", message: "m1 msg" },
   nested: [],
   ...over,
 });
@@ -158,7 +159,7 @@ describe("clipping", () => {
 });
 
 describe("nested ghosts", () => {
-  const inner = branch({ mergeHash: "MF", name: "feature/y", mergedAt: "2026-10-03T00:00:00Z", commits: [{ hash: "y1", authorDate: "2026-10-02T12:00:00Z" }] });
+  const inner = branch({ mergeHash: "MF", name: "feature/y", mergedAt: "2026-10-03T00:00:00Z", commits: [{ hash: "y1", authorDate: "2026-10-02T12:00:00Z", message: "y1 msg" }] });
   const outer = branch({ mergeHash: "MD", name: "dev", nested: [inner] });
 
   it("shows the inner marker on the open strand, and opens one level per interaction", () => {
@@ -243,5 +244,27 @@ describe("pins and the visible window", () => {
     expect(state.pinned).toEqual(["M"]);
     drawGhosts(svg, [], state, envOf({ ghosts: [] }));
     expect(state.pinned).toEqual([]);
+  });
+});
+
+describe("the strand's commits and label", () => {
+  it("shows a commit's message and author when its tick is pointed at", () => {
+    const svg = newSvg();
+    const env = envOf();
+    drawGhosts(svg, [markerOf(branch())], ui(["M"]), env);
+    const hits = svg.querySelectorAll("rect.cd-ghost-tick-hit");
+    expect(hits).toHaveLength(2);
+    fire(hits[0], "mouseenter");
+    expect(env.hover.show).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/^f1 · f1 msg · Pat · /));
+    fire(hits[0], "mouseleave");
+    expect(env.hover.hide).toHaveBeenCalled();
+  });
+
+  it("anchors the label at the merge end of a long strand", () => {
+    const svg = newSvg();
+    drawGhosts(svg, [markerOf(branch())], ui(["M"]), envOf());
+    const label = svg.querySelector("text.cd-ghost-label")!;
+    expect(label.getAttribute("text-anchor")).toBe("end");
+    expect(Number(label.getAttribute("x"))).toBe(288);
   });
 });

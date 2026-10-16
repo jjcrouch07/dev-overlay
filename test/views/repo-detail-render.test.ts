@@ -1560,10 +1560,11 @@ describe("renderRepoDetail", () => {
     const ghost = {
       mergeHash: "c2",
       mergedAt: "2026-01-02T00:00:00Z",
+      mergeMessage: "Merge feature/gone: gone",
       name: "feature/gone",
-      commits: [{ hash: "g1", authorDate: "2026-01-01T12:00:00Z" }],
+      commits: [{ hash: "g1", authorDate: "2026-01-01T12:00:00Z", message: "a change" }],
       tipHash: "g1",
-      fork: { hash: "c1", authorDate: "2026-01-01T00:00:00Z" },
+      fork: { hash: "c1", authorDate: "2026-01-01T00:00:00Z", message: "init" },
       nested: [],
     };
     const mount = (over: Partial<RepoDetailData> = {}) => {

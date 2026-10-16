@@ -1,4 +1,5 @@
 import type { BranchTip, CommitInfo } from "../types";
+import { truncate } from "../format";
 
 /** Only the newest merges are checked, so a big repo stays quick on every refresh. */
 export const MAX_MERGES_SCANNED = 300;
@@ -6,6 +7,8 @@ export const MAX_MERGES_SCANNED = 300;
 export interface GhostCommit {
   hash: string;
   authorDate: string;
+  message: string;
+  authorName?: string;
 }
 
 /** A branch that was merged with a merge commit and then deleted, rebuilt from that merge commit. */
@@ -13,6 +16,9 @@ export interface GhostBranch {
   /** The merge commit; the marker sits on it. */
   mergeHash: string;
   mergedAt: string;
+  /** The merge commit's message, first line. */
+  mergeMessage: string;
+  /** The branch's name from the merge message, or the message's own words when it names no branch. */
   name: string;
   /** Commits that came in with the merge: reachable from its second parent, not its first. Oldest first. */
   commits: GhostCommit[];
@@ -44,6 +50,33 @@ export function parseBranchName(message: string): string {
   if (bare) return bare[1];
   return "unnamed branch";
 }
+
+const ghostCommit = (c: CommitInfo): GhostCommit => ({
+  hash: c.hash,
+  authorDate: c.authorDate,
+  message: c.message.split("\n")[0],
+  ...(c.authorName ? { authorName: c.authorName } : {}),
+});
+
+const LABEL_MAX_CHARS = 50;
+
+/** What to call a merge: the branch name it carries, else its own words ("Merge home tiles" -> "home tiles"). */
+function labelOf(message: string): string {
+  const name = parseBranchName(message);
+  if (name !== "unnamed branch") return name;
+  const words = message.replace(/^Merge\b\s*(?:branch\s+)?/i, "").trim();
+  return words ? truncate(words, LABEL_MAX_CHARS) : name;
+}
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A merge that only brings the trunk in ("Merge main …", "Merge branch 'main'", "Merge remote-tracking branch 'origin/main'"). */
+function bringsTrunkIn(message: string, trunkName: string): boolean {
+  return new RegExp(`^Merge (?:(?:remote-tracking )?branch )?'?(?:origin/)?${escapeRegExp(trunkName)}'?(?=[\\s:(,]|$)`).test(message);
+}
+
+/** git stash keeps its work as a two-parent commit; it is not a merge of a branch. */
+const STASH_COMMIT = /^(?:WIP on|index on|On) \S+: /;
 
 function reachFrom(byHash: Map<string, CommitInfo>, starts: string[]): Set<string> {
   const seen = new Set<string>();
@@ -112,8 +145,8 @@ export function findGhostBranches(input: FindGhostsInput): GhostBranch[] {
   const found: Array<{ ghost: GhostBranch; inside: Set<string> }> = [];
   for (const merge of commits.filter((commit) => commit.parents.length === 2).slice(0, maxMerges)) {
     const [first, second] = merge.parents;
-    const name = parseBranchName(merge.message);
-    if (PULL_MERGE.test(merge.message) || name === trunkName || name === `origin/${trunkName}`) continue;
+    const firstLine = merge.message.split("\n")[0];
+    if (PULL_MERGE.test(firstLine) || STASH_COMMIT.test(firstLine) || bringsTrunkIn(firstLine, trunkName)) continue;
     if (liveReach.some((reach) => reach.has(second) && !reach.has(merge.hash))) continue;
     const branch = branchCommits(byHash, logIndex, first, second);
     if (branch.length === 0) continue;
@@ -130,7 +163,7 @@ export function findGhostBranches(input: FindGhostsInput): GhostBranch[] {
         continue;
       }
       const parent = parentHash ? byHash.get(parentHash) : undefined;
-      if (parent) fork = { hash: parent.hash, authorDate: parent.authorDate };
+      if (parent) fork = ghostCommit(parent);
       break;
     }
 
@@ -138,8 +171,9 @@ export function findGhostBranches(input: FindGhostsInput): GhostBranch[] {
       ghost: {
         mergeHash: merge.hash,
         mergedAt: merge.authorDate,
-        name,
-        commits: branch.map((hash) => ({ hash, authorDate: byHash.get(hash)!.authorDate })),
+        mergeMessage: firstLine,
+        name: labelOf(firstLine),
+        commits: branch.map((hash) => ghostCommit(byHash.get(hash)!)),
         tipHash: second,
         fork,
         nested: [],
