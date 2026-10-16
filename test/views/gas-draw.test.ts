@@ -37,16 +37,20 @@ describe("drawGasMarks", () => {
     expect(svg.querySelector(".cd-gas-pill")).toBeNull();
     expect(svg.querySelector("text")).toBeNull();
   });
-  it("spreads apps that share a commit side by side, centred on it, one dot each", () => {
+  it("stacks apps that share a commit in a column above it, first app lowest, one dot each", () => {
     const svg = newSvg();
     const four = ["fan", "parent", "student", "tryout"].map((p, i) => mark({ project: p, ver: String(i), color: `#00000${i}` }));
     drawGasMarks(svg, markers(...four), b, opts());
     const ds = dots(svg);
     expect(ds).toHaveLength(4);
-    const xs = ds.map((d) => Number(d.getAttribute("cx")));
-    expect(new Set(xs).size).toBe(4);
-    expect(xs.reduce((a, c) => a + c, 0) / 4).toBeCloseTo(300);
-    expect(new Set(ds.map((d) => d.getAttribute("cy"))).size).toBe(1);
+    expect(new Set(ds.map((d) => d.getAttribute("cx")))).toEqual(new Set(["300"]));
+    const ys = ds.map((d) => Number(d.getAttribute("cy")));
+    expect(new Set(ys).size).toBe(4);
+    expect(ys).toEqual([...ys].sort((p, q) => q - p)); // each next app sits higher
+    expect(ds.map((d) => d.getAttribute("data-app"))).toEqual(["fan", "parent", "student", "tryout"]);
+    expect(ys[0] - ys[1]).toBeGreaterThanOrEqual(12); // dots (radius 6) do not overlap
+    const stem = svg.querySelector("line.cd-gas-stem")!;
+    expect(Number(stem.getAttribute("y2"))).toBeGreaterThanOrEqual(ys[0]); // the stem reaches the lowest dot
   });
   it("draws nothing for pushed code, even when it is ahead of the app's live commit", () => {
     const svg = newSvg();

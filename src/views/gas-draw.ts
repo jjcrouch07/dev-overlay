@@ -3,7 +3,7 @@ import type { GasMark, GasMarkers } from "../graph/gas-markers";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MARGIN_PX = 30;
 const DOT_R = 6;
-const DOT_GAP_PX = 14;
+const DOT_GAP_PX = 14; // between the centres of dots stacked on one commit
 const DOT_LIFT_PX = 16;
 
 export interface GasBounds {
@@ -46,8 +46,8 @@ function visible(marks: GasMark[], o: GasDrawOptions): GasMark[] {
 }
 
 /**
- * One dot per app just above main at the commit it is live on. Apps on the same commit sit side by
- * side. Pointing at one explains it; the other apps fade meanwhile. Versions that match no commit, and
+ * One dot per app just above main at the commit it is live on. Apps on the same commit stack in a
+ * column, the first app lowest. Pointing at one explains it; the other apps fade meanwhile. Versions that match no commit, and
  * pushed code, get nothing here: the chips under the graph say so.
  */
 export function drawGasMarks(svg: SVGSVGElement, markers: GasMarkers, b: GasBounds, o: GasDrawOptions): void {
@@ -61,10 +61,11 @@ export function drawGasMarks(svg: SVGSVGElement, markers: GasMarkers, b: GasBoun
   g.setAttribute("class", "cd-gas-marks");
   for (const ms of groups.values()) {
     const first = ms[0];
-    const cy = first.y - DOT_LIFT_PX;
-    el(g, "line", { x1: first.x, x2: first.x, y1: first.y, y2: cy + DOT_R }, "cd-gas-stem");
+    const baseY = first.y - DOT_LIFT_PX;
+    el(g, "line", { x1: first.x, x2: first.x, y1: first.y, y2: baseY + DOT_R }, "cd-gas-stem");
     ms.forEach((m, i) => {
-      const cx = first.x + (i - (ms.length - 1) / 2) * DOT_GAP_PX;
+      const cx = first.x;
+      const cy = baseY - i * DOT_GAP_PX;
       const node = el(g, "circle", { cx, cy, r: DOT_R, fill: m.color }, m.legacy ? "cd-gas-dot cd-gas-legacy" : "cd-gas-dot");
       node.setAttribute("data-app", m.project);
       const tip = markTip(m);
