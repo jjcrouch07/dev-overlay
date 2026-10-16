@@ -7,7 +7,7 @@ export const LEDGER_ROW_PX = 44;
 export const LEDGER_SEPARATOR_PX = 30;
 const MAIN_ROW_FALLBACK_PX = 50;
 const CULL_MARGIN_PX = 30;
-const OPEN_END_PX = 8; // an unmerged branch's bar runs a little past its last commit
+const STRAND_OFFSET_PX = 3; // GitHub's line sits this far above the row's centre, your machine's this far below
 
 export interface LedgerSceneInput {
   graph: CommitGraph;
@@ -24,7 +24,7 @@ export interface LedgerSceneInput {
 }
 
 export interface LedgerRowGeom { id: string; kind: "main" | "branch" | "name"; top: number; height: number; y: number }
-export interface LedgerBar { rowId: string; colorSlot: number; x0: number; x1: number; merged: boolean }
+export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number }
 export interface LedgerTick { rowId: string; hash: string; x: number }
 export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number }
 export interface LedgerRing { rowId: string; x: number; colorSlot: number }
@@ -33,7 +33,7 @@ export interface LedgerNameMark { rowId: string; hash: string; x: number; colorS
 export interface LedgerScene {
   trunk: Scene;
   rows: LedgerRowGeom[];
-  bars: LedgerBar[];
+  strands: LedgerStrand[];
   ticks: LedgerTick[];
   links: LedgerLink[];
   mainRings: LedgerRing[];
@@ -81,12 +81,13 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
   const rows: LedgerRowGeom[] = [{ id: "main", kind: "main", top: mainTop, height: mainHeight, y: mainRow?.y ?? mainTop + mainHeight / 2 }];
   let cursor = mainTop + mainHeight;
 
-  const bars: LedgerBar[] = [];
+  const strands: LedgerStrand[] = [];
   const ticks: LedgerTick[] = [];
   const links: LedgerLink[] = [];
   const mainRings: LedgerRing[] = [];
   for (const row of ledger.branches) {
-    rows.push({ id: row.id, kind: "branch", top: cursor, height: LEDGER_ROW_PX, y: cursor + LEDGER_ROW_PX / 2 });
+    const cursorY = cursor + LEDGER_ROW_PX / 2;
+    rows.push({ id: row.id, kind: "branch", top: cursor, height: LEDGER_ROW_PX, y: cursorY });
     cursor += LEDGER_ROW_PX;
     const xs = row.commitHashes.map(xOfHash).filter((x): x is number => x !== undefined);
     const forkX = xOfHash(row.forkHash);
@@ -94,8 +95,23 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
     if (xs.length > 0 || forkX !== undefined) {
       const startX = forkX ?? Math.min(...xs);
       const lastX = xs.length > 0 ? Math.max(...xs) : startX;
-      const endX = mergeX !== undefined ? Math.max(mergeX, lastX) : lastX + OPEN_END_PX;
-      bars.push({ rowId: row.id, colorSlot: row.colorSlot, x0: Math.min(startX, endX), x1: endX, merged: mergeX !== undefined });
+      const lastHash = row.commitHashes[row.commitHashes.length - 1];
+      for (const side of row.sides) {
+        const tipX = xOfHash(side.tipHash);
+        // A side that is at the branch's last commit carries on to the merge, so the line reaches the merge mark.
+        // A side that is behind stops at its own tip: that gap is how far GitHub and your machine differ.
+        const atEnd = side.tipHash === lastHash || (tipX !== undefined && tipX >= lastX);
+        const runX = side.runsOnTo ? xOfHash(side.runsOnTo) : undefined;
+        const end = Math.max(tipX ?? lastX, runX ?? 0, atEnd && mergeX !== undefined ? mergeX : 0, startX);
+        strands.push({
+          rowId: row.id,
+          side: side.side,
+          colorSlot: row.colorSlot,
+          x0: startX,
+          x1: end,
+          y: cursorY + (side.side === "github" ? -STRAND_OFFSET_PX : STRAND_OFFSET_PX),
+        });
+      }
     }
     for (const hash of row.commitHashes) {
       const x = xOfHash(hash);
@@ -122,7 +138,7 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
   return {
     trunk,
     rows,
-    bars,
+    strands,
     ticks,
     links,
     mainRings,
