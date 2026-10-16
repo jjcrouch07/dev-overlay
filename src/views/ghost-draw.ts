@@ -112,7 +112,7 @@ export function drawGhosts(svg: SVGSVGElement, markers: GhostMarker[], ui: Ghost
     wrap.addEventListener("mouseenter", () => setHover(path));
     wrap.addEventListener("mouseleave", () => setHover(path.slice(0, -1)));
     if (isOpen(path)) paintStrand(wrap, marker, path);
-    paintMarker(wrap, marker, path);
+    if (marker.inView) paintMarker(wrap, marker, path);
   }
 
   function paintStrand(parent: Element, marker: GhostMarker, path: string[]): void {
@@ -122,7 +122,7 @@ export function drawGhosts(svg: SVGSVGElement, markers: GhostMarker[], ui: Ghost
     el(g, "rect", { x: s.x0 - 6, y: s.y - 10, width: Math.max(s.x1 - s.x0, 0) + 12, height: marker.y - s.y - 2, fill: "none", "pointer-events": "all" }, "cd-ghost-hit");
     if (s.forkX !== null) el(g, "line", { x1: s.forkX, x2: s.forkX, y1: marker.rowY, y2: s.y, "data-leg": "fork" }, "cd-ghost-leg");
     el(g, "line", { x1: s.x0, x2: s.x1, y1: s.y, y2: s.y }, "cd-ghost-line");
-    el(g, "line", { x1: s.mergeX, x2: s.mergeX, y1: s.y, y2: marker.y - HALF * 2, "data-leg": "merge" }, "cd-ghost-leg");
+    if (s.mergeX !== null) el(g, "line", { x1: s.mergeX, x2: s.mergeX, y1: s.y, y2: marker.y - HALF * 2, "data-leg": "merge" }, "cd-ghost-leg");
     for (const tick of s.ticks) {
       el(g, "line", { x1: tick.x, x2: tick.x, y1: s.y - 5, y2: s.y + 5 }, "cd-ghost-tick");
       const hit = el(g, "rect", { x: tick.x - 4, y: s.y - 8, width: 8, height: 16, fill: "none", "pointer-events": "all" }, "cd-ghost-tick-hit");

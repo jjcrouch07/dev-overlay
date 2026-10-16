@@ -24,7 +24,7 @@ const branch = (over: Partial<GhostBranch> = {}): GhostBranch => ({
   ...over,
 });
 const markerOf = (g: GhostBranch, x = 300, y = 60): GhostMarker => ({
-  id: g.mergeHash, x, y, rowY: y, rowId: "main", name: g.name, commitCount: g.commits.length, colorSlot: 3, tooltip: `${g.name} tip`, ghost: g,
+  id: g.mergeHash, x, inView: true, y, rowY: y, rowId: "main", name: g.name, commitCount: g.commits.length, colorSlot: 3, tooltip: `${g.name} tip`, ghost: g,
 });
 const newSvg = () => document.createElementNS(NS, "svg") as SVGSVGElement;
 const hover = () => ({ show: vi.fn(), hide: vi.fn() });
@@ -104,6 +104,24 @@ describe("pinning", () => {
     drawGhosts(svg, [markerOf(branch())], ui(["M"]), envOf());
     expect(strands(svg)).toHaveLength(1);
     expect(markerEl(svg, "M").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps a pinned strand running across the window when its merge is scrolled off to the right, with no square or merge leg", () => {
+    const svg = newSvg();
+    const off = { ...markerOf(branch(), 900), inView: false };
+    drawGhosts(svg, [off], ui(["M"]), envOf());
+    expect(strands(svg)).toHaveLength(1);
+    expect(svg.querySelector("rect.cd-ghost-square")).toBeNull();
+    expect(svg.querySelector('line[data-leg="merge"]')).toBeNull();
+    const line = svg.querySelector("line.cd-ghost-line")!;
+    expect(Number(line.getAttribute("x2"))).toBe(700);
+  });
+
+  it("draws nothing for an off-screen merge that is not pinned", () => {
+    const svg = newSvg();
+    drawGhosts(svg, [{ ...markerOf(branch(), 900), inView: false }], ui(), envOf());
+    expect(strands(svg)).toHaveLength(0);
+    expect(svg.querySelector("rect.cd-ghost-square")).toBeNull();
   });
 
   it("drops a pin whose branch is no longer a ghost", () => {
