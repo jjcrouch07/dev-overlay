@@ -128,7 +128,7 @@ function branchCommits(byHash: Map<string, CommitInfo>, logIndex: Map<string, nu
 }
 
 /**
- * Merge commits whose branch name is gone. A merge `M` with parents `(p1, p2)` brought in the commits
+ * Merge commits whose branch name is gone (a merge of a branch that still exists is never one). A merge `M` with parents `(p1, p2)` brought in the commits
  * reachable from `p2` and not from `p1`. It is a ghost unless some live branch other than the trunk
  * still holds that work: reaches `p2` without having taken in `M` itself. Only top-level ghosts are
  * returned; a ghost inside another ghost's commits is in that ghost's `nested`.
@@ -142,11 +142,16 @@ export function findGhostBranches(input: FindGhostsInput): GhostBranch[] {
     .filter((t) => t.name !== trunkName)
     .map((t) => reachFrom(byHash, [t.tipHash, ...(t.extraTipHashes ?? [])]));
 
+  // A merge of a branch that still exists is not a ghost, whatever has happened to it since: dev goes into main
+  // at every go-live and main comes back into dev, so by reachability alone each of those merges looks abandoned.
+  const liveNames = new Set([...localTips, ...remoteTips].map((t) => t.name).filter((name) => name !== trunkName));
+
   const found: Array<{ ghost: GhostBranch; inside: Set<string> }> = [];
   for (const merge of commits.filter((commit) => commit.parents.length === 2).slice(0, maxMerges)) {
     const [first, second] = merge.parents;
     const firstLine = merge.message.split("\n")[0];
     if (PULL_MERGE.test(firstLine) || STASH_COMMIT.test(firstLine) || bringsTrunkIn(firstLine, trunkName)) continue;
+    if (liveNames.has(parseBranchName(firstLine).replace(/^origin\//, ""))) continue;
     if (liveReach.some((reach) => reach.has(second) && !reach.has(merge.hash))) continue;
     const branch = branchCommits(byHash, logIndex, first, second);
     if (branch.length === 0) continue;
