@@ -64,6 +64,26 @@ describe("findGhostBranches", () => {
     expect(found.map((g) => g.mergeHash)).toEqual(["M"]);
   });
 
+  it("is not a ghost when the merged name is a live branch, even after main was merged back into it", () => {
+    // dev goes into main at G (a go-live), then main comes back into dev at B. dev lives on: it is not deleted.
+    const golive = [
+      c("B", ["d2", "G"], "2026-10-08T00:00:00Z", "Merge main into dev: sync go-live merge commits"),
+      c("G", ["m1", "d2"], "2026-10-07T00:00:00Z", "Merge dev: ship the thing"),
+      c("d2", ["d1"], "2026-10-06T00:00:00Z"),
+      c("d1", ["m1"], "2026-10-05T00:00:00Z"),
+      c("m1", [], "2026-10-01T00:00:00Z"),
+    ];
+    expect(find(golive, [tip("main", "G"), tip("dev", "B")])).toEqual([]);
+    expect(find(golive, [tip("main", "G")], [tip("main", "G"), tip("dev", "B")])).toEqual([]);
+    const viaBranchWording = golive.map((x) => (x.hash === "G" ? { ...x, message: "Merge remote-tracking branch 'origin/dev'" } : x));
+    expect(find(viaBranchWording, [tip("main", "G"), tip("dev", "B")])).toEqual([]);
+  });
+
+  it("is a ghost once that name is gone", () => {
+    const golive = [c("G", ["m1", "d2"], "2026-10-07T00:00:00Z", "Merge dev: ship the thing"), c("d2", ["m1"], "2026-10-06T00:00:00Z"), c("m1", [], "2026-10-01T00:00:00Z")];
+    expect(find(golive, [tip("main", "G")]).map((g) => g.name)).toEqual(["dev"]);
+  });
+
   it("ignores octopus merges, root commits, and a second parent already in the first parent's history", () => {
     const odd: CommitInfo[] = [
       c("O", ["a", "b", "d"], "2026-10-05T00:00:00Z", "Merge feature/o: octopus"),
