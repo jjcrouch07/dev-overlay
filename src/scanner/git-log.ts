@@ -197,14 +197,15 @@ export async function getGithubRemote(
 const FETCH_TIMEOUT_MS = 30_000;
 
 /**
- * Refreshes the local copy of origin's refs (`git fetch origin`). Never touches local branches
- * or the working tree. Runs unattended, so it must not hang on a prompt: terminal credential
+ * Refreshes the local copy of origin's refs (`git fetch --prune origin`). Never touches local branches
+ * or the working tree. `--prune` drops the origin/* refs of branches deleted on the server: left behind they
+ * look like live branches, so a merged-then-deleted branch would never show as a ghost. Runs unattended, so it must not hang on a prompt: terminal credential
  * prompts are disabled, and ssh is told to fail instead of asking. Returns false on any
  * failure (no remote, offline, auth needed, timeout) rather than throwing.
  */
 export async function fetchOrigin(repoPath: string): Promise<boolean> {
   try {
-    await execFileAsync("git", ["fetch", "--quiet", "origin"], {
+    await execFileAsync("git", ["fetch", "--quiet", "--prune", "origin"], {
       cwd: repoPath,
       timeout: FETCH_TIMEOUT_MS,
       env: {
