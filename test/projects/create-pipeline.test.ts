@@ -5,18 +5,26 @@ import {
 } from "../../src/projects/create-pipeline";
 import type { GhApi, NewRepo } from "../../src/projects/gh";
 
-function harness(over: { gitStatus?: string; hasOrigin?: boolean; existing?: string[]; repoExists?: boolean } = {}) {
+const PUSH = "git -c credential.helper= -c credential.helper=!gh auth git-credential push -u origin main";
+
+function harness(over: { gitStatus?: string; hasOrigin?: boolean; existing?: string[]; repoExists?: boolean; commitError?: boolean } = {}) {
   const log: string[] = [];
   const files = new Set<string>(over.existing ?? []);
   const h = { log, failCreate: false };
   const exec = vi.fn(async (cmd: string, args: string[]) => {
     log.push([cmd, ...args].join(" "));
+    if (cmd === "git" && args[0] === "commit" && over.commitError) {
+      throw Object.assign(new Error("Command failed: git commit -m x\nAuthor identity unknown"), {
+        stderr: "Author identity unknown\n\n*** Please tell me who you are.",
+      });
+    }
     if (cmd === "git" && args[0] === "status") return { stdout: over.gitStatus ?? " M file\n", stderr: "" };
-    if (cmd === "git" && args[0] === "remote" && !over.hasOrigin) throw new Error("error: No such remote 'origin'");
+    if (cmd === "git" && args[0] === "remote" && args[1] === "get-url" && !over.hasOrigin) throw new Error("error: No such remote 'origin'");
     return { stdout: "", stderr: "" };
   });
   const gh: GhApi = {
     whoami: vi.fn(async () => "me"),
+    credentialHelper: vi.fn(async () => "!gh auth git-credential"),
     listOwners: vi.fn(async () => ["me"]),
     listRepos: vi.fn(async () => []),
     repoExists: vi.fn(async () => over.repoExists ?? false),
@@ -110,7 +118,7 @@ describe("create pipeline", () => {
       "git add -A",
       "git status --porcelain",
       "git commit -m chore: add Apps Script project",
-      "git push -u origin main",
+      PUSH,
       "rescan",
       "claude /v/proj",
     ]);
@@ -142,7 +150,7 @@ describe("create pipeline", () => {
   it("when the repo was already created but not pushed, retry pushes instead of creating again", async () => {
     const { h, deps } = harness({ hasOrigin: true });
     await runSteps(buildSteps(create(), deps), 0, noop);
-    expect(h.log).toContain("git push -u origin main");
+    expect(h.log).toContain(PUSH);
     expect(h.log.some((l) => l.startsWith("gh create"))).toBe(false);
   });
 
@@ -195,5 +203,41 @@ describe("clone pipeline", () => {
     expect(steps.map((s) => s.id)).toEqual(["preflight", "clone", "finish"]);
     expect(await runSteps(steps, 0, noop)).toBeNull();
     expect(h.log).toEqual(["gh clone acme/proj /v/proj", "rescan", "claude /v/proj"]);
+  });
+});
+
+describe("fixes from the final review", () => {
+  it("never lets git wait for a password prompt", async () => {
+    const { deps } = harness();
+    await runSteps(buildSteps(create(), deps).slice(1, 2), 0, noop);
+    const calls = (deps.exec as unknown as { mock: { calls: [string, string[], { env?: Record<string, string> }][] } }).mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call[2].env?.GIT_TERMINAL_PROMPT).toBe("0");
+  });
+
+  it("shows git's own reason when a git command fails, not 'Command failed: git ...'", async () => {
+    const { deps } = harness({ commitError: true });
+    let last: StepView[] = [];
+    const failed = await runSteps(buildSteps(create(), deps), 0, (v) => (last = v));
+    expect(failed).toBe(1);
+    expect(last[1].error).toBe("Author identity unknown");
+  });
+
+  it("when the GitHub repo exists but this folder has no origin (an earlier run stopped between the two), adds the remote and pushes instead of creating again", async () => {
+    const { h, deps } = harness({ repoExists: true });
+    const githubOnly = buildSteps(create(), deps).slice(2, 3);
+    expect(await runSteps(githubOnly, 0, noop)).toBeNull();
+    expect(h.log).toContain("git remote add origin https://github.com/acme/proj.git");
+    expect(h.log).toContain(PUSH);
+    expect(h.log.some((l) => l.startsWith("gh create"))).toBe(false);
+  });
+
+  it("a retried clone that finds a folder already there says so and leaves it alone", async () => {
+    const { h, deps } = harness({ existing: ["/v/proj"] });
+    let last: StepView[] = [];
+    const cloneOnly = buildSteps(clone, deps).slice(1, 2);
+    expect(await runSteps(cloneOnly, 0, (v) => (last = v))).toBe(0);
+    expect(last[0].error).toContain("left by an unfinished clone");
+    expect(h.log).toEqual([]);
   });
 });

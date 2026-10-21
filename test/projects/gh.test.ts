@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createGh, resolveGh, resetGhLookup, GhError } from "../../src/projects/gh";
 import type { Exec } from "../../src/gas/types";
 
-type Call = { cmd: string; args: string[]; opts: { cwd?: string; env?: Record<string, string> } };
+type Call = { cmd: string; args: string[]; opts: { cwd?: string; timeout?: number; env?: Record<string, string> } };
 function fakeExec(handler: (cmd: string, args: string[]) => string | Error) {
   const calls: Call[] = [];
   const exec = vi.fn(async (cmd: string, args: string[], opts: Call["opts"]) => {
@@ -123,5 +123,26 @@ describe("createGh", () => {
   it("reports the first line of gh's other errors", async () => {
     const { exec } = fakeExec(() => failure("boom\nmore detail"));
     await expect(createGh(() => GH, exec).whoami()).rejects.toMatchObject({ code: "gh-failed", message: "boom" });
+  });
+
+  it("credentialHelper is gh's git credential command, so plain git pushes use gh's login", async () => {
+    const { exec } = fakeExec(() => "");
+    expect(await createGh(() => GH, exec).credentialHelper()).toBe("!'/opt/homebrew/bin/gh' auth git-credential");
+  });
+
+  it("credentialHelper quotes a path with a space or a quote, and throws gh-missing when there is no gh", async () => {
+    const { exec } = fakeExec(() => "");
+    expect(await createGh(() => "/My Tools/it's/gh", exec).credentialHelper()).toBe("!'/My Tools/it'\\''s/gh' auth git-credential");
+    const none = fakeExec(() => new Error("exit 1"));
+    await expect(createGh(() => "", none.exec).credentialHelper()).rejects.toMatchObject({ code: "gh-missing" });
+  });
+
+  it("gives a clone far longer than the usual 60 seconds", async () => {
+    const { exec, calls } = fakeExec(() => "");
+    const gh = createGh(() => GH, exec);
+    await gh.cloneRepo("acme", "site", "/v/site");
+    await gh.whoami();
+    expect(calls[0].opts.timeout).toBeGreaterThanOrEqual(600_000);
+    expect(calls[1].opts.timeout).toBe(60_000);
   });
 });

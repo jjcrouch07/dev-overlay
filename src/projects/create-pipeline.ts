@@ -86,8 +86,27 @@ export async function checkAvailable(req: ProjectRequest, deps: PipelineDeps): P
   return null;
 }
 
+/** Runs git in `dir`. Never waits for a password prompt, and a failure says what git said, not "Command failed: git ...". */
 function gitIn(deps: PipelineDeps, dir: string) {
-  return (args: string[]) => deps.exec("git", args, { cwd: dir, timeout: GIT_TIMEOUT_MS });
+  return async (args: string[]) => {
+    try {
+      return await deps.exec("git", args, {
+        cwd: dir,
+        timeout: GIT_TIMEOUT_MS,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      });
+    } catch (err) {
+      const e = err as { stderr?: string; message: string };
+      const text = (e.stderr || e.message).trim();
+      throw new Error(text.split("\n")[0] || "git failed");
+    }
+  };
+}
+
+/** Pushes main with gh's login (not whatever git's own credential helper has), so it works whenever gh does. */
+async function pushMain(deps: PipelineDeps, dir: string): Promise<void> {
+  const helper = await deps.gh.credentialHelper();
+  await gitIn(deps, dir)(["-c", "credential.helper=", "-c", `credential.helper=${helper}`, "push", "-u", "origin", "main"]);
 }
 
 /** Stages everything and commits it, unless there is nothing new (so a retry never makes an empty commit). */
@@ -139,6 +158,10 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
         id: "clone",
         label: "Clone the repo",
         async run() {
+          // The preflight made sure the folder was free, so one here is left over from an earlier, unfinished clone.
+          if (await deps.fs.exists(dir)) {
+            throw new Error(`A folder named ${req.name} is already there, probably left by an unfinished clone. Remove or rename it, then retry.`);
+          }
           await deps.gh.cloneRepo(req.owner, req.name, dir);
         },
       },
@@ -167,7 +190,14 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
       async run() {
         // A retry after the repo was made but the push failed has an origin already: push, don't create again.
         if (await hasOrigin(deps, dir)) {
-          await gitIn(deps, dir)(["push", "-u", "origin", "main"]);
+          await pushMain(deps, dir);
+          return;
+        }
+        // The repo can exist without an origin when an earlier run stopped between the two (gh adds the remote last).
+        // The name was free at the preflight, so a repo that exists now is ours: connect it instead of failing forever.
+        if (await deps.gh.repoExists(req.owner, req.name)) {
+          await gitIn(deps, dir)(["remote", "add", "origin", `https://github.com/${req.owner}/${req.name}.git`]);
+          await pushMain(deps, dir);
           return;
         }
         await deps.gh.createRepo({
@@ -188,7 +218,7 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
         const appDir = join(dir, "apps", req.name);
         if (!(await deps.fs.exists(join(appDir, ".clasp.json")))) await deps.clasp.createProject(appDir, req.name);
         await commitAll(deps, dir, "chore: add Apps Script project");
-        await gitIn(deps, dir)(["push", "-u", "origin", "main"]);
+        await pushMain(deps, dir);
       },
     });
   }

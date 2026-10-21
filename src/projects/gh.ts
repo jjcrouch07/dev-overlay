@@ -3,6 +3,8 @@ import { defaultExec } from "../gas/clasp";
 import type { Exec } from "../gas/types";
 
 const GH_TIMEOUT_MS = 60_000;
+/** A clone of a real repo can take minutes. */
+const CLONE_TIMEOUT_MS = 10 * 60_000;
 
 export type GhErrorCode = "gh-missing" | "gh-not-logged-in" | "gh-failed";
 
@@ -30,6 +32,8 @@ export interface NewRepo {
 export interface GhApi {
   /** The logged-in user's login. Fails when gh is missing or not logged in. */
   whoami(): Promise<string>;
+  /** A git `credential.helper` value that signs in with gh's login, so plain `git push` works whenever gh does. */
+  credentialHelper(): Promise<string>;
   /** Who can own a repo: the user's own login first, then their organizations. */
   listOwners(): Promise<string[]>;
   listRepos(owner: string): Promise<GhRepo[]>;
@@ -58,13 +62,13 @@ export async function resolveGh(configured: string, exec: Exec = defaultExec): P
 }
 
 export function createGh(getConfiguredPath: () => string, exec: Exec = defaultExec): GhApi {
-  async function run(args: string[], cwd?: string): Promise<string> {
+  async function run(args: string[], cwd?: string, timeout: number = GH_TIMEOUT_MS): Promise<string> {
     const bin = await resolveGh(getConfiguredPath(), exec);
     if (!bin) throw new GhError("gh-missing", "gh not found. Install the GitHub CLI, or set its path in plugin settings.");
     try {
       const { stdout } = await exec(bin, args, {
         cwd,
-        timeout: GH_TIMEOUT_MS,
+        timeout,
         // gh shells out to git, so its folder goes on PATH; prompts off so it can never hang waiting for input.
         env: { ...process.env, PATH: `${dirname(bin)}:${process.env.PATH ?? ""}`, GH_PROMPT_DISABLED: "1" },
       });
@@ -85,6 +89,11 @@ export function createGh(getConfiguredPath: () => string, exec: Exec = defaultEx
 
   return {
     whoami,
+    async credentialHelper() {
+      const bin = await resolveGh(getConfiguredPath(), exec);
+      if (!bin) throw new GhError("gh-missing", "gh not found. Install the GitHub CLI, or set its path in plugin settings.");
+      return `!'${bin.replace(/'/g, "'\\''")}' auth git-credential`;
+    },
     async listOwners() {
       const login = await whoami();
       const orgs = (await run(["api", "user/orgs", "--paginate", "--jq", ".[].login"]))
@@ -122,7 +131,7 @@ export function createGh(getConfiguredPath: () => string, exec: Exec = defaultEx
       );
     },
     async cloneRepo(owner, name, dir) {
-      await run(["repo", "clone", `${owner}/${name}`, dir]);
+      await run(["repo", "clone", `${owner}/${name}`, dir], undefined, CLONE_TIMEOUT_MS);
     },
   };
 }
