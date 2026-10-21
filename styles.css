@@ -827,3 +827,125 @@
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-leg { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.7; pointer-events: none; }
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-tick { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; opacity: 0.8; pointer-events: none; }
 .cd-graph-svg g.cd-ghost-marks text.cd-ghost-label { font-size: 11px; font-family: var(--font-monospace); fill: var(--cd-lane-color, var(--text-normal)); pointer-events: none; paint-order: stroke; stroke: var(--background-primary); stroke-width: 3px; stroke-linejoin: round; }
+
+/* ---------- new project dialog ---------- */
+.cd-np-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.cd-np-tab[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.cd-np-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.cd-np-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.cd-np-field input,
+.cd-np-field select,
+.cd-np-search {
+  width: 100%;
+}
+.cd-np-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cd-np-name-error,
+.cd-np-error {
+  color: var(--text-error);
+  font-size: 12px;
+  min-height: 1em;
+  margin-bottom: 8px;
+}
+.cd-np-status {
+  padding: 16px 0;
+  color: var(--text-muted);
+}
+.cd-np-repos {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+}
+.cd-np-repo,
+.cd-np-empty {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+}
+.cd-np-repo {
+  cursor: pointer;
+}
+.cd-np-repo:hover,
+.cd-np-repo:focus-visible {
+  background: var(--background-modifier-hover);
+}
+.cd-np-repo[aria-selected="true"] {
+  background: var(--background-modifier-active-hover);
+}
+.cd-np-repo-desc,
+.cd-np-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.cd-np-repo-badge {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.cd-np-summary {
+  margin: 0 0 8px;
+}
+.cd-np-steps {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.cd-np-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0;
+}
+.cd-np-step[data-state="pending"] {
+  color: var(--text-faint);
+}
+.cd-np-step[data-state="failed"] .cd-np-step-mark {
+  color: var(--text-error);
+}
+.cd-np-step[data-state="done"] .cd-np-step-mark {
+  color: var(--text-success);
+}
+.cd-np-step-error {
+  flex-basis: 100%;
+  padding-left: 24px;
+  font-size: 12px;
+  color: var(--text-error);
+}
+.cd-np-step[data-state="running"] .cd-np-step-mark {
+  display: inline-block;
+  animation: cd-np-spin 1s linear infinite;
+}
+@keyframes cd-np-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cd-np-step[data-state="running"] .cd-np-step-mark {
+    animation: none;
+  }
+}
