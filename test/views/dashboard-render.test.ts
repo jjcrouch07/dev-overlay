@@ -1,6 +1,6 @@
 // test/views/dashboard-render.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderDashboard } from "../../src/views/dashboard-render";
+import { renderDashboard, renderToolbar } from "../../src/views/dashboard-render";
 import { addGroup, assignRepo, type Grouping } from "../../src/repo-groups";
 import type { RepoSummary } from "../../src/types";
 
@@ -252,5 +252,18 @@ describe("renderDashboard: actions", () => {
       vi.advanceTimersByTime(3000);
       expect(button.disabled).toBe(false);
     });
+  });
+});
+
+describe("renderToolbar", () => {
+  it("draws a New project button that calls back, with an accessible name", () => {
+    const container = document.createElement("div");
+    const onNew = vi.fn();
+    renderToolbar(container, onNew);
+    const button = container.querySelector(".cd-dash-bar .cd-new-project") as HTMLButtonElement;
+    expect(button.textContent).toBe("New project");
+    expect(button.getAttribute("aria-label")).toBe("Create or clone a project");
+    button.click();
+    expect(onNew).toHaveBeenCalledTimes(1);
   });
 });

@@ -41,6 +41,16 @@ function button(cls: string, text: string, label: string): HTMLButtonElement {
   return b;
 }
 
+/** The row above the groups. Drawn once by the view (not by renderDashboard, which clears its container on every refresh). */
+export function renderToolbar(container: HTMLElement, onNewProject: () => void): void {
+  const bar = document.createElement("div");
+  bar.className = "cd-dash-bar";
+  const create = button("cd-new-project", "New project", "Create or clone a project");
+  create.addEventListener("click", onNewProject);
+  bar.appendChild(create);
+  container.appendChild(bar);
+}
+
 function renderRow(repo: RepoSummary, callbacks: DashboardCallbacks, now: number): HTMLElement {
   const row = document.createElement("div");
   row.className = "cd-group-row";

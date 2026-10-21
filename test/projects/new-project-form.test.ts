@@ -1,0 +1,228 @@
+import { describe, it, expect, vi } from "vitest";
+import { mountNewProjectForm, type FormDeps } from "../../src/projects/new-project-form";
+import type { Step } from "../../src/projects/create-pipeline";
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const q = <T extends Element>(root: Element, selector: string): T => root.querySelector(selector) as T;
+const qa = (root: Element, selector: string): Element[] => [...root.querySelectorAll(selector)];
+const type = (input: HTMLInputElement, value: string): void => {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const click = (root: Element, selector: string): void => q<HTMLElement>(root, selector).click();
+
+function setup(over: Partial<FormDeps> = {}, steps?: Step[]) {
+  const ran: string[] = [];
+  const defaultSteps: Step[] = [
+    { id: "a", label: "First", run: async () => void ran.push("a") },
+    { id: "b", label: "Second", run: async () => void ran.push("b") },
+  ];
+  const deps: FormDeps = {
+    loadOwners: vi.fn(async () => ["me", "acme"]),
+    listRepos: vi.fn(async (owner: string) =>
+      owner === "acme"
+        ? [
+            { name: "site", description: "The site", isPrivate: true },
+            { name: "api", description: "", isPrivate: false },
+          ]
+        : []
+    ),
+    checkAvailable: vi.fn(async () => null),
+    buildSteps: vi.fn(() => steps ?? defaultSteps),
+    describePath: (name) => `~/dev/Coding/${name}`,
+    onDone: vi.fn(),
+    ...over,
+  };
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const form = mountNewProjectForm(root, deps);
+  return { root, deps, ran, form };
+}
+
+async function fillCreate(root: HTMLElement, name = "proj", description = "A thing") {
+  type(q(root, ".cd-np-name"), name);
+  type(q(root, ".cd-np-desc"), description);
+}
+
+describe("opening", () => {
+  it("shows a status while it checks GitHub, then offers the user first and then their orgs, private by default", async () => {
+    const { root } = setup();
+    expect(q(root, ".cd-np-status").textContent).toContain("Checking GitHub");
+    await flush();
+    expect(qa(root, ".cd-np-owner option").map((o) => o.textContent)).toEqual(["me", "acme"]);
+    expect(q<HTMLSelectElement>(root, ".cd-np-visibility").value).toBe("private");
+  });
+
+  it("when gh is missing or logged out, says so with the command to run and offers no way to create", async () => {
+    const loadOwners = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("gh is not logged in. Run `gh auth login` in a terminal."))
+      .mockResolvedValue(["me"]);
+    const { root } = setup({ loadOwners });
+    await flush();
+    expect(q(root, ".cd-np-status").textContent).toContain("gh auth login");
+    expect(root.querySelector(".cd-np-next")).toBeNull();
+    click(root, ".cd-np-retry");
+    await flush();
+    expect(root.querySelector(".cd-np-next")).not.toBeNull();
+    expect(loadOwners).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("create tab", () => {
+  it("keeps Review disabled until the name is valid and a description is given, and says why a name is not", async () => {
+    const { root } = setup();
+    await flush();
+    const next = q<HTMLButtonElement>(root, ".cd-np-next");
+    expect(next.disabled).toBe(true);
+    type(q(root, ".cd-np-name"), "my project");
+    expect(q(root, ".cd-np-name-error").textContent).toBe("Use only letters, numbers, dots, dashes and underscores.");
+    expect(next.disabled).toBe(true);
+    type(q(root, ".cd-np-name"), "proj");
+    expect(q(root, ".cd-np-name-error").textContent).toBe("");
+    expect(next.disabled).toBe(true); // no description yet
+    type(q(root, ".cd-np-desc"), "A thing");
+    expect(next.disabled).toBe(false);
+  });
+
+  it("a taken name shows the reason on the form and goes no further", async () => {
+    const { root, deps } = setup({ checkAvailable: vi.fn(async () => "A folder named proj already exists.") });
+    await flush();
+    await fillCreate(root);
+    click(root, ".cd-np-next");
+    await flush();
+    expect(q(root, ".cd-np-error").textContent).toBe("A folder named proj already exists.");
+    expect(q<HTMLInputElement>(root, ".cd-np-name").value).toBe("proj");
+    expect(root.querySelector(".cd-np-confirm")).toBeNull();
+    expect(deps.buildSteps).not.toHaveBeenCalled();
+  });
+
+  it("shows a plain summary to confirm, and nothing runs before Confirm", async () => {
+    const { root, deps, ran } = setup();
+    await flush();
+    await fillCreate(root);
+    q<HTMLInputElement>(root, ".cd-np-gas").click();
+    click(root, ".cd-np-next");
+    await flush();
+    const lines = qa(root, ".cd-np-summary li").map((li) => li.textContent);
+    expect(lines).toContain("Create a private GitHub repo me/proj");
+    expect(lines).toContain("Description: A thing");
+    expect(lines).toContain("Folder: ~/dev/Coding/proj, with .gitignore, README.md and CLAUDE.md");
+    expect(lines).toContain("Apps Script project in apps/proj/");
+    expect(deps.buildSteps).not.toHaveBeenCalled();
+    expect(ran).toEqual([]);
+    click(root, ".cd-np-back");
+    expect(q<HTMLInputElement>(root, ".cd-np-name").value).toBe("proj"); // Back keeps what was typed
+  });
+
+  it("sends the trimmed description to the pipeline as typed, quotes and all", async () => {
+    const { root, deps } = setup();
+    await flush();
+    type(q(root, ".cd-np-name"), "proj");
+    type(q(root, ".cd-np-desc"), '  He said "hi" && ls  ');
+    q<HTMLSelectElement>(root, ".cd-np-owner").value = "acme";
+    q<HTMLSelectElement>(root, ".cd-np-owner").dispatchEvent(new Event("change"));
+    q<HTMLSelectElement>(root, ".cd-np-visibility").value = "public";
+    q<HTMLSelectElement>(root, ".cd-np-visibility").dispatchEvent(new Event("change"));
+    click(root, ".cd-np-next");
+    await flush();
+    click(root, ".cd-np-confirm");
+    await flush();
+    expect(deps.buildSteps).toHaveBeenCalledWith({
+      kind: "create", name: "proj", description: 'He said "hi" && ls', owner: "acme", visibility: "public", gas: false,
+    });
+  });
+});
+
+describe("running", () => {
+  it("runs the steps once even when Confirm is clicked twice, then offers Done", async () => {
+    const { root, deps, ran } = setup();
+    await flush();
+    await fillCreate(root);
+    click(root, ".cd-np-next");
+    await flush();
+    const confirm = q<HTMLElement>(root, ".cd-np-confirm");
+    confirm.click();
+    confirm.click();
+    await flush();
+    expect(deps.buildSteps).toHaveBeenCalledTimes(1);
+    expect(ran).toEqual(["a", "b"]);
+    expect(qa(root, ".cd-np-step").map((li) => li.getAttribute("data-state"))).toEqual(["done", "done"]);
+    expect(q(root, ".cd-np-close").textContent).toBe("Done");
+    click(root, ".cd-np-close");
+    expect(deps.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("is busy while a step runs, so the dialog can refuse to close", async () => {
+    let release!: () => void;
+    const slow: Step[] = [{ id: "a", label: "Slow", run: () => new Promise<void>((resolve) => (release = resolve)) }];
+    const { root, form } = setup({}, slow);
+    await flush();
+    await fillCreate(root);
+    expect(form.isBusy()).toBe(false);
+    click(root, ".cd-np-next");
+    await flush();
+    click(root, ".cd-np-confirm");
+    expect(form.isBusy()).toBe(true);
+    expect(root.querySelector(".cd-np-close")).toBeNull(); // no way out while running
+    release();
+    await flush();
+    expect(form.isBusy()).toBe(false);
+  });
+
+  it("shows a failed step with its error and retries from it without redoing the earlier step", async () => {
+    let fail = true;
+    const ran: string[] = [];
+    const steps: Step[] = [
+      { id: "a", label: "First", run: async () => void ran.push("a") },
+      {
+        id: "b",
+        label: "Second",
+        run: async () => {
+          if (fail) throw new Error("push rejected");
+          ran.push("b");
+        },
+      },
+    ];
+    const { root } = setup({}, steps);
+    await flush();
+    await fillCreate(root);
+    click(root, ".cd-np-next");
+    await flush();
+    click(root, ".cd-np-confirm");
+    await flush();
+    expect(qa(root, ".cd-np-step").map((li) => li.getAttribute("data-state"))).toEqual(["done", "failed"]);
+    expect(q(root, ".cd-np-step-error").textContent).toBe("push rejected");
+    fail = false;
+    click(root, ".cd-np-retry");
+    await flush();
+    expect(ran).toEqual(["a", "b"]);
+    expect(q(root, ".cd-np-close").textContent).toBe("Done");
+  });
+});
+
+describe("clone tab", () => {
+  it("lists the owner's repos, filters them, and clones the one picked", async () => {
+    const { root, deps } = setup();
+    await flush();
+    click(root, '[data-tab="clone"]');
+    await flush();
+    expect(q(root, ".cd-np-empty").textContent).toBe("No repos found."); // "me" has none
+    const owner = q<HTMLSelectElement>(root, ".cd-np-owner");
+    owner.value = "acme";
+    owner.dispatchEvent(new Event("change"));
+    await flush();
+    expect(deps.listRepos).toHaveBeenCalledWith("acme");
+    expect(qa(root, ".cd-np-repo").map((li) => li.getAttribute("data-name"))).toEqual(["site", "api"]);
+    type(q(root, ".cd-np-search"), "si");
+    expect(qa(root, ".cd-np-repo").map((li) => li.getAttribute("data-name"))).toEqual(["site"]);
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
+    q<HTMLElement>(root, ".cd-np-repo").click();
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(false);
+    click(root, ".cd-np-next");
+    await flush();
+    click(root, ".cd-np-confirm");
+    await flush();
+    expect(deps.buildSteps).toHaveBeenCalledWith({ kind: "clone", name: "site", owner: "acme" });
+  });
+});

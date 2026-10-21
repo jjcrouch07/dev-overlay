@@ -61,4 +61,6 @@ export type Exec = (
 export interface ClaspApi {
   listDeployments(p: GasProject): Promise<GasDeployment[]>;
   pullVersion(p: GasProject, ver: string): Promise<{ dir: string; cleanup: () => Promise<void> }>;
+  /** Makes `dir` if needed and creates a standalone Apps Script project in it (writes .clasp.json and appsscript.json). */
+  createProject(dir: string, title: string): Promise<void>;
 }
