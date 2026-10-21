@@ -1,0 +1,226 @@
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { ClaspApi, Exec } from "../gas/types";
+import type { GhApi } from "./gh";
+import { claudeMdFile, gitignoreFile, readmeFile } from "./baseline-files";
+
+const GIT_TIMEOUT_MS = 30_000;
+
+export interface CreateRequest {
+  kind: "create";
+  name: string;
+  description: string;
+  owner: string;
+  visibility: "private" | "public";
+  gas: boolean;
+}
+export interface CloneRequest {
+  kind: "clone";
+  name: string;
+  owner: string;
+}
+export type ProjectRequest = CreateRequest | CloneRequest;
+
+export interface PipelineFs {
+  exists(path: string): Promise<boolean>;
+  mkdir(path: string): Promise<void>;
+  /** Writes the file only when it is not there yet, so a retry never overwrites the user's edits. */
+  writeIfMissing(path: string, content: string): Promise<void>;
+}
+
+export const nodeFs: PipelineFs = {
+  async exists(path) {
+    try {
+      await stat(path);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  async mkdir(path) {
+    await mkdir(path, { recursive: true });
+  },
+  async writeIfMissing(path, content) {
+    try {
+      await writeFile(path, content, { flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+  },
+};
+
+export interface PipelineDeps {
+  vaultRoot: string;
+  gh: GhApi;
+  clasp: Pick<ClaspApi, "createProject">;
+  exec: Exec;
+  fs: PipelineFs;
+  /** Redraws the dashboards from a fresh scan so the new repo shows up. */
+  rescan: () => void;
+  launchClaude: (dir: string) => Promise<void>;
+}
+
+export interface Step {
+  id: string;
+  label: string;
+  run: () => Promise<void>;
+}
+export type StepState = "pending" | "running" | "done" | "failed";
+export interface StepView {
+  id: string;
+  label: string;
+  state: StepState;
+  error?: string;
+}
+
+export function projectDir(vaultRoot: string, name: string): string {
+  return join(vaultRoot, name);
+}
+
+/** A reason the project can't be made (folder or repo already there), or null. */
+export async function checkAvailable(req: ProjectRequest, deps: PipelineDeps): Promise<string | null> {
+  if (await deps.fs.exists(projectDir(deps.vaultRoot, req.name))) return `A folder named ${req.name} already exists.`;
+  if (req.kind === "create" && (await deps.gh.repoExists(req.owner, req.name))) {
+    return `${req.owner}/${req.name} already exists on GitHub.`;
+  }
+  return null;
+}
+
+function gitIn(deps: PipelineDeps, dir: string) {
+  return (args: string[]) => deps.exec("git", args, { cwd: dir, timeout: GIT_TIMEOUT_MS });
+}
+
+/** Stages everything and commits it, unless there is nothing new (so a retry never makes an empty commit). */
+async function commitAll(deps: PipelineDeps, dir: string, message: string): Promise<void> {
+  const git = gitIn(deps, dir);
+  await git(["add", "-A"]);
+  const { stdout } = await git(["status", "--porcelain"]);
+  if (stdout.trim() === "") return;
+  await git(["commit", "-m", message]);
+}
+
+async function hasOrigin(deps: PipelineDeps, dir: string): Promise<boolean> {
+  try {
+    await gitIn(deps, dir)(["remote", "get-url", "origin"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const preflightLabel = "Check GitHub and the folder";
+const finishLabel = "Open Claude Code";
+
+export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
+  const dir = projectDir(deps.vaultRoot, req.name);
+
+  const preflight: Step = {
+    id: "preflight",
+    label: preflightLabel,
+    async run() {
+      await deps.gh.whoami();
+      const problem = await checkAvailable(req, deps);
+      if (problem) throw new Error(problem);
+    },
+  };
+  const finish: Step = {
+    id: "finish",
+    label: finishLabel,
+    async run() {
+      deps.rescan();
+      await deps.launchClaude(dir);
+    },
+  };
+
+  if (req.kind === "clone") {
+    return [
+      preflight,
+      {
+        id: "clone",
+        label: "Clone the repo",
+        async run() {
+          await deps.gh.cloneRepo(req.owner, req.name, dir);
+        },
+      },
+      finish,
+    ];
+  }
+
+  const steps: Step[] = [
+    preflight,
+    {
+      id: "local",
+      label: "Create the folder and first commit",
+      async run() {
+        await deps.fs.mkdir(dir);
+        if (!(await deps.fs.exists(join(dir, ".git")))) await gitIn(deps, dir)(["init", "-b", "main"]);
+        const text = { name: req.name, description: req.description };
+        await deps.fs.writeIfMissing(join(dir, ".gitignore"), gitignoreFile());
+        await deps.fs.writeIfMissing(join(dir, "README.md"), readmeFile(text));
+        await deps.fs.writeIfMissing(join(dir, "CLAUDE.md"), claudeMdFile(text));
+        await commitAll(deps, dir, "chore: initial commit");
+      },
+    },
+    {
+      id: "github",
+      label: "Create the GitHub repo",
+      async run() {
+        // A retry after the repo was made but the push failed has an origin already: push, don't create again.
+        if (await hasOrigin(deps, dir)) {
+          await gitIn(deps, dir)(["push", "-u", "origin", "main"]);
+          return;
+        }
+        await deps.gh.createRepo({
+          owner: req.owner,
+          name: req.name,
+          description: req.description,
+          visibility: req.visibility,
+          dir,
+        });
+      },
+    },
+  ];
+  if (req.gas) {
+    steps.push({
+      id: "gas",
+      label: "Create the Apps Script project",
+      async run() {
+        const appDir = join(dir, "apps", req.name);
+        if (!(await deps.fs.exists(join(appDir, ".clasp.json")))) await deps.clasp.createProject(appDir, req.name);
+        await commitAll(deps, dir, "chore: add Apps Script project");
+        await gitIn(deps, dir)(["push", "-u", "origin", "main"]);
+      },
+    });
+  }
+  steps.push(finish);
+  return steps;
+}
+
+function firstLine(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).split("\n")[0] || "Something went wrong.";
+}
+
+/**
+ * Runs steps[from..] in order, reporting every state change. Returns the index of the step that failed
+ * (later steps stay pending), or null when all passed. Steps before `from` are shown as done.
+ */
+export async function runSteps(steps: Step[], from: number, onUpdate: (views: StepView[]) => void): Promise<number | null> {
+  const views: StepView[] = steps.map((s, i) => ({ id: s.id, label: s.label, state: i < from ? "done" : "pending" }));
+  const emit = (): void => onUpdate(views.map((v) => ({ ...v })));
+  emit();
+  for (let i = from; i < steps.length; i++) {
+    views[i].state = "running";
+    emit();
+    try {
+      await steps[i].run();
+      views[i].state = "done";
+      emit();
+    } catch (err) {
+      views[i].state = "failed";
+      views[i].error = firstLine(err);
+      emit();
+      return i;
+    }
+  }
+  return null;
+}
