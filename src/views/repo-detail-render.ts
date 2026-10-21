@@ -1,5 +1,6 @@
 import { layoutTimeline, type LaidOutCommit } from "../graph/layout-graph";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
+import { defaultWeek, lastCommitWeek, weekRangeFor, type WeekWindow } from "../graph/week-window";
 import { computeBranchAttention } from "../graph/branch-attention";
 import { tracksFromGraph } from "../graph/build-tracks";
 import { buildLedger } from "../graph/ledger-model";
@@ -339,13 +340,24 @@ export function renderRepoDetail(
   zoomOutButton.type = "button";
   const zoomResetButton = document.createElement("button");
   zoomResetButton.className = "cd-zoom-reset";
-  zoomResetButton.textContent = "Reset";
+  zoomResetButton.textContent = "Full";
+  zoomResetButton.title = "Show the whole history";
   zoomResetButton.type = "button";
+  const lastCommitButton = document.createElement("button");
+  lastCommitButton.className = "cd-zoom-last-commit";
+  lastCommitButton.textContent = "Last commit";
+  lastCommitButton.title = "Jump to the week of the newest commit";
+  lastCommitButton.type = "button";
+  const todayButton = document.createElement("button");
+  todayButton.className = "cd-zoom-today";
+  todayButton.textContent = "Today";
+  todayButton.title = "Jump to this week";
+  todayButton.type = "button";
   const zoomInButton = document.createElement("button");
   zoomInButton.className = "cd-zoom-in";
   zoomInButton.textContent = "+";
   zoomInButton.type = "button";
-  zoomBar.append(zoomOutButton, zoomResetButton, zoomInButton);
+  zoomBar.append(zoomOutButton, zoomResetButton, lastCommitButton, todayButton, zoomInButton);
 
   graphContainer.appendChild(zoomBar);
 
@@ -620,6 +632,18 @@ export function renderRepoDetail(
   zoomInButton.addEventListener("click", () => zoomByFactor(1 - ZOOM_STEP_FACTOR));
   zoomOutButton.addEventListener("click", () => zoomByFactor(1 + ZOOM_STEP_FACTOR));
   zoomResetButton.addEventListener("click", () => setVisibleRange(filterStartMs, filterEndMs));
+
+  // Calendar weeks are the quick views: the default opens on this week (or the newest commit's week when this one is
+  // empty), since a repo's whole history is usually far too long to read at a glance.
+  function commitTimesInFilter(): number[] {
+    return layout.commits.map((c) => Date.parse(c.authorDate)).filter((ms) => ms >= filterStartMs && ms <= filterEndMs);
+  }
+  function showWeek(week: WeekWindow | null): void {
+    if (week) setVisibleRange(week.startMs, week.endMs);
+    else setVisibleRange(filterStartMs, filterEndMs);
+  }
+  lastCommitButton.addEventListener("click", () => showWeek(lastCommitWeek(commitTimesInFilter())));
+  todayButton.addEventListener("click", () => showWeek(weekRangeFor(now)));
 
   const WHEEL_ZOOM_SENSITIVITY = 0.01;
 
@@ -1096,7 +1120,7 @@ export function renderRepoDetail(
   graphCanvas.appendChild(svg);
   pageWrapper.appendChild(graphContainer);
 
-  renderGraphContent();
+  showWeek(defaultWeek(commitTimesInFilter(), now)); // draws the graph
 
   // The room for the branches is measured at draw time, and the pane may not have its final size
   // yet (or may be resized later), so re-fit whenever the graph's area changes size. One observer

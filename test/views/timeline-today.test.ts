@@ -20,6 +20,7 @@ const base: RepoDetailData = { repoName: "r", repoPath: "/r", graph, originHash:
 function render(now?: number): HTMLElement {
   const c = document.createElement("div");
   renderRepoDetail(c, { ...base, now }, deps);
+  (c.querySelector(".cd-zoom-reset") as HTMLElement).click(); // these tests are about the whole history; the page opens on a week
   return c;
 }
 // The trunk's line runs from its first commit to its last: "M x0 y L x1 y".
