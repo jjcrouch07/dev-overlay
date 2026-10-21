@@ -1,6 +1,6 @@
 import { layoutTimeline, type LaidOutCommit } from "../graph/layout-graph";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
-import { defaultWeek, lastCommitWeek, weekRangeFor, type WeekWindow } from "../graph/week-window";
+import { dayRangeFor, defaultWeek, lastCommitWeek, type WeekWindow } from "../graph/week-window";
 import { computeBranchAttention } from "../graph/branch-attention";
 import { tracksFromGraph } from "../graph/build-tracks";
 import { buildLedger } from "../graph/ledger-model";
@@ -351,7 +351,7 @@ export function renderRepoDetail(
   const todayButton = document.createElement("button");
   todayButton.className = "cd-zoom-today";
   todayButton.textContent = "Today";
-  todayButton.title = "Jump to this week";
+  todayButton.title = "Zoom to today";
   todayButton.type = "button";
   const zoomInButton = document.createElement("button");
   zoomInButton.className = "cd-zoom-in";
@@ -633,17 +633,19 @@ export function renderRepoDetail(
   zoomOutButton.addEventListener("click", () => zoomByFactor(1 + ZOOM_STEP_FACTOR));
   zoomResetButton.addEventListener("click", () => setVisibleRange(filterStartMs, filterEndMs));
 
-  // Calendar weeks are the quick views: the default opens on this week (or the newest commit's week when this one is
+  // Calendar weeks are the default and Last commit views, and Today is the current day: the default opens on this week (or the newest commit's week when this one is
   // empty), since a repo's whole history is usually far too long to read at a glance.
   function commitTimesInFilter(): number[] {
     return layout.commits.map((c) => Date.parse(c.authorDate)).filter((ms) => ms >= filterStartMs && ms <= filterEndMs);
   }
   function showWeek(week: WeekWindow | null): void {
-    if (week) setVisibleRange(week.startMs, week.endMs);
+    // The timeline ends now. A window running past it would be slid back to keep its width, turning "today" into the last
+    // 24 hours and "this week" into the last 7 days, so the end is trimmed to where the timeline stops instead.
+    if (week) setVisibleRange(week.startMs, Math.min(week.endMs, filterEndMs));
     else setVisibleRange(filterStartMs, filterEndMs);
   }
   lastCommitButton.addEventListener("click", () => showWeek(lastCommitWeek(commitTimesInFilter())));
-  todayButton.addEventListener("click", () => showWeek(weekRangeFor(now)));
+  todayButton.addEventListener("click", () => showWeek(dayRangeFor(now)));
 
   const WHEEL_ZOOM_SENSITIVITY = 0.01;
 

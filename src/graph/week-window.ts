@@ -4,6 +4,15 @@ export interface WeekWindow {
   endMs: number;
 }
 
+/** The local calendar day containing `ms`, midnight to midnight. */
+export function dayRangeFor(ms: number): WeekWindow {
+  const d = new Date(ms);
+  return {
+    startMs: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(),
+    endMs: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(),
+  };
+}
+
 /** The local Monday-to-Monday calendar week containing `ms`. */
 export function weekRangeFor(ms: number): WeekWindow {
   const d = new Date(ms);

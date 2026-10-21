@@ -42,9 +42,26 @@ describe("the week views", () => {
     expect(shown(c)).toEqual(["c"]);
   });
 
-  it("Today jumps to this week, even when it is empty", () => {
+  it("Today jumps to today, even when it is empty", () => {
     const c = render(new Date(2026, 1, 20).getTime());
     click(c, ".cd-zoom-today");
     expect(shown(c)).toEqual([]);
+  });
+
+  it("Today is tighter than a week: yesterday's commit is in this week but not in today", () => {
+    const c = render(new Date(2026, 0, 21, 12).getTime()); // the day after c
+    expect(shown(c)).toEqual(["c"]); // opens on the week
+    click(c, ".cd-zoom-today");
+    expect(shown(c)).toEqual([]);
+  });
+
+  it("this week starts on Monday, not seven days back: Tuesday's view leaves out last Sunday's commit", () => {
+    const g2: CommitGraph = { ...graph, commits: [
+      { hash: "a", message: "sun", authorDate: "2026-01-18T12:00:00", lane: 0, x: 0, isMerge: false }, // Sunday
+      { hash: "c", message: "tue", authorDate: "2026-01-20T12:00:00", lane: 0, x: 1, isMerge: false }, // Tuesday
+    ] };
+    const c = document.createElement("div");
+    renderRepoDetail(c, { repoName: "r", repoPath: "/r", graph: g2, originHash: null, ahead: 0, fileTree: [], now: new Date(2026, 0, 20, 18).getTime() }, deps);
+    expect(shown(c)).toEqual(["c"]);
   });
 });
