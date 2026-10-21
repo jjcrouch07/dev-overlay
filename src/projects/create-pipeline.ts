@@ -13,6 +13,8 @@ export interface CreateRequest {
   owner: string;
   visibility: "private" | "public";
   gas: boolean;
+  /** False keeps the project on this machine only; `owner` and `visibility` are then unused. */
+  github: boolean;
 }
 export interface CloneRequest {
   kind: "clone";
@@ -80,7 +82,7 @@ export function projectDir(vaultRoot: string, name: string): string {
 /** A reason the project can't be made (folder or repo already there), or null. */
 export async function checkAvailable(req: ProjectRequest, deps: PipelineDeps): Promise<string | null> {
   if (await deps.fs.exists(projectDir(deps.vaultRoot, req.name))) return `A folder named ${req.name} already exists.`;
-  if (req.kind === "create" && (await deps.gh.repoExists(req.owner, req.name))) {
+  if (req.kind === "create" && req.github && (await deps.gh.repoExists(req.owner, req.name))) {
     return `${req.owner}/${req.name} already exists on GitHub.`;
   }
   return null;
@@ -135,9 +137,9 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
 
   const preflight: Step = {
     id: "preflight",
-    label: preflightLabel,
+    label: req.kind === "create" && !req.github ? "Check the folder" : preflightLabel,
     async run() {
-      await deps.gh.whoami();
+      if (req.kind === "clone" || req.github) await deps.gh.whoami();
       const problem = await checkAvailable(req, deps);
       if (problem) throw new Error(problem);
     },
@@ -184,7 +186,9 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
         await commitAll(deps, dir, "chore: initial commit");
       },
     },
-    {
+  ];
+  if (req.github) {
+    steps.push({
       id: "github",
       label: "Create the GitHub repo",
       async run() {
@@ -208,8 +212,8 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
           dir,
         });
       },
-    },
-  ];
+    });
+  }
   if (req.gas) {
     steps.push({
       id: "gas",
@@ -218,7 +222,7 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
         const appDir = join(dir, "apps", req.name);
         if (!(await deps.fs.exists(join(appDir, ".clasp.json")))) await deps.clasp.createProject(appDir, req.name);
         await commitAll(deps, dir, "chore: add Apps Script project");
-        await pushMain(deps, dir);
+        if (req.github) await pushMain(deps, dir);
       },
     });
   }

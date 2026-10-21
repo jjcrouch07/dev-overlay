@@ -53,19 +53,50 @@ describe("opening", () => {
     expect(q<HTMLSelectElement>(root, ".cd-np-visibility").value).toBe("private");
   });
 
-  it("when gh is missing or logged out, says so with the command to run and offers no way to create", async () => {
+  it("when gh is missing or logged out, still opens, says so with the command to run, and can only make a local project", async () => {
     const loadOwners = vi
       .fn()
       .mockRejectedValueOnce(new Error("gh is not logged in. Run `gh auth login` in a terminal."))
       .mockResolvedValue(["me"]);
+    const { root, deps } = setup({ loadOwners });
+    await flush();
+    expect(q(root, ".cd-np-gh-note").textContent).toContain("gh auth login");
+    const box = q<HTMLInputElement>(root, ".cd-np-github");
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+    expect(q<HTMLElement>(root, ".cd-np-github-fields").hidden).toBe(true);
+    await fillCreate(root);
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(false);
+    click(root, ".cd-np-next");
+    await flush();
+    click(root, ".cd-np-confirm");
+    await flush();
+    expect(deps.buildSteps).toHaveBeenCalledWith({
+      kind: "create", name: "proj", description: "A thing", owner: "", visibility: "private", gas: false, github: false,
+    });
+  });
+
+  it("Check again after fixing gh turns GitHub back on", async () => {
+    const loadOwners = vi.fn().mockRejectedValueOnce(new Error("gh not found.")).mockResolvedValue(["me", "acme"]);
     const { root } = setup({ loadOwners });
     await flush();
-    expect(q(root, ".cd-np-status").textContent).toContain("gh auth login");
-    expect(root.querySelector(".cd-np-next")).toBeNull();
-    click(root, ".cd-np-retry");
+    click(root, ".cd-np-gh-retry");
     await flush();
-    expect(root.querySelector(".cd-np-next")).not.toBeNull();
+    expect(root.querySelector(".cd-np-gh-note")).toBeNull();
+    const box = q<HTMLInputElement>(root, ".cd-np-github");
+    expect(box.disabled).toBe(false);
+    expect(box.checked).toBe(true);
     expect(loadOwners).toHaveBeenCalledTimes(2);
+  });
+
+  it("the Clone tab needs gh: with gh down it explains instead of listing repos", async () => {
+    const { root } = setup({ loadOwners: vi.fn().mockRejectedValue(new Error("gh not found.")) });
+    await flush();
+    click(root, '[data-tab="clone"]');
+    await flush();
+    expect(q(root, ".cd-np-gh-note").textContent).toContain("gh not found.");
+    expect(root.querySelector(".cd-np-search")).toBeNull();
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
   });
 });
 
@@ -129,8 +160,41 @@ describe("create tab", () => {
     click(root, ".cd-np-confirm");
     await flush();
     expect(deps.buildSteps).toHaveBeenCalledWith({
-      kind: "create", name: "proj", description: 'He said "hi" && ls', owner: "acme", visibility: "public", gas: false,
+      kind: "create", name: "proj", description: 'He said "hi" && ls', owner: "acme", visibility: "public", gas: false, github: true,
     });
+  });
+});
+
+describe("keeping it off GitHub", () => {
+  it("unticking Put it on GitHub hides owner and visibility, and the summary says it stays on this machine", async () => {
+    const { root, deps } = setup();
+    await flush();
+    const box = q<HTMLInputElement>(root, ".cd-np-github");
+    expect(box.checked).toBe(true);
+    expect(q<HTMLElement>(root, ".cd-np-github-fields").hidden).toBe(false);
+    await fillCreate(root);
+    box.click();
+    expect(q<HTMLElement>(root, ".cd-np-github-fields").hidden).toBe(true);
+    click(root, ".cd-np-next");
+    await flush();
+    const lines = qa(root, ".cd-np-summary li").map((li) => li.textContent);
+    expect(lines).toContain("Not on GitHub: this project will exist only on this machine.");
+    expect(lines).toContain("Folder: ~/dev/Coding/proj, with .gitignore, README.md and CLAUDE.md");
+    expect(lines.some((l) => l?.includes("GitHub repo"))).toBe(false);
+    click(root, ".cd-np-confirm");
+    await flush();
+    expect(deps.buildSteps).toHaveBeenCalledWith({
+      kind: "create", name: "proj", description: "A thing", owner: "", visibility: "private", gas: false, github: false,
+    });
+  });
+
+  it("a GitHub project's summary does not say it is local only", async () => {
+    const { root } = setup();
+    await flush();
+    await fillCreate(root);
+    click(root, ".cd-np-next");
+    await flush();
+    expect(qa(root, ".cd-np-summary li").some((li) => li.textContent?.includes("Not on GitHub"))).toBe(false);
   });
 });
 
