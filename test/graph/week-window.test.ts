@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { weekRangeFor, lastCommitWeek, defaultWeek } from "../../src/graph/week-window";
+import { dayRangeFor, weekRangeFor, lastCommitWeek, defaultWeek } from "../../src/graph/week-window";
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
 
@@ -36,5 +36,13 @@ describe("lastCommitWeek", () => {
   });
   it("is null with no commits", () => {
     expect(lastCommitWeek([])).toBeNull();
+  });
+});
+
+describe("dayRangeFor", () => {
+  it("runs midnight to the next midnight, local time", () => {
+    const d = dayRangeFor(at(2026, 10, 20, 15));
+    expect(d.startMs).toBe(at(2026, 10, 20, 0));
+    expect(d.endMs).toBe(at(2026, 10, 21, 0));
   });
 });
