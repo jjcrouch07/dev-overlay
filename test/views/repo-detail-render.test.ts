@@ -1329,6 +1329,7 @@ describe("renderRepoDetail", () => {
         { repoName: "r", repoPath: "/r", graph: denseGraph(), originHash: null, ahead: 0, fileTree: [], now: nowMs },
         basicCallbacks
       );
+      (container.querySelector(".cd-zoom-reset") as HTMLElement).click();
       expect(container.querySelector(".cd-now-line")).not.toBeNull();
     });
 
@@ -1815,6 +1816,7 @@ describe("date-range filter", () => {
       { repoName: "r", repoPath: "/r", graph: twoMonthGraph(), originHash: null, ahead: 0, fileTree: [] },
       { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
     );
+    (container.querySelector(".cd-zoom-reset") as HTMLElement).click();
     // two months at the width of the pane: too far out for ticks, so commits are bars (here one per stretch)
     expect(container.querySelector('[data-hash="jan"]')).not.toBeNull();
     expect(container.querySelectorAll("path.cd-strand").length).toBeGreaterThan(0);

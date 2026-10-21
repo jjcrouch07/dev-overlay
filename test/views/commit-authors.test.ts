@@ -25,6 +25,7 @@ function render(graph: CommitGraph): HTMLElement {
   const data: RepoDetailData = { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] };
   const container = document.createElement("div");
   renderRepoDetail(container, data, deps);
+  (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // these tests are about the whole history; the page opens on a week
   return container;
 }
 

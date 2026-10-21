@@ -18,6 +18,7 @@ function mount() {
     { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [], now: start + 130 * 86_400_000 },
     { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c }
   );
+  (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // these tests are about the whole history; the page opens on a week
   return container;
 }
 const hoverBar = (c: Element, selector: string) =>

@@ -7,6 +7,7 @@ function render(data: Partial<RepoDetailData> & Pick<RepoDetailData, "graph">): 
   const container = document.createElement("div");
   document.body.appendChild(container);
   renderRepoDetail(container, { repoName: "r", repoPath: "/r", originHash: null, ahead: 0, fileTree: [], now: Date.parse("2026-09-30T00:00:00Z"), ...data }, callbacks);
+  (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // these tests are about the whole history; the page opens on a week
   return container;
 }
 const talon = () => {
