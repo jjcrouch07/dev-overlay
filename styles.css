@@ -949,3 +949,12 @@
     animation: none;
   }
 }
+
+.cd-dash-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.cd-new-project {
+  font-weight: 600;
+}

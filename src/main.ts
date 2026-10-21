@@ -7,15 +7,24 @@ import { DashboardView, DASHBOARD_VIEW_TYPE } from "./views/dashboard-view";
 import { RepoDetailView, REPO_DETAIL_VIEW_TYPE } from "./views/repo-detail-view";
 import { DEFAULT_SETTINGS, type CodingDashboardSettings } from "./settings";
 import type { RepoSummary } from "./types";
+import { join } from "node:path";
+import { homedir } from "node:os";
+import { startClaudeCode } from "./actions/claude-launcher";
+import { createClasp, defaultExec } from "./gas/clasp";
+import { createGh } from "./projects/gh";
+import { buildSteps, checkAvailable, nodeFs, type PipelineDeps } from "./projects/create-pipeline";
+import { NewProjectModal } from "./projects/new-project-modal";
 
 export default class CodingDashboardPlugin extends Plugin {
   settings: CodingDashboardSettings = DEFAULT_SETTINGS;
+  private vaultRoot = "";
 
   async onload(): Promise<void> {
     await this.loadSettings();
 
     const adapter = this.app.vault.adapter;
     const vaultRoot = adapter instanceof FileSystemAdapter ? adapter.getBasePath() : "";
+    this.vaultRoot = vaultRoot;
 
     this.registerView(
       DASHBOARD_VIEW_TYPE,
@@ -27,7 +36,8 @@ export default class CodingDashboardPlugin extends Plugin {
           (repo) => this.openRepoDetail(repo),
           () => this.settings.hiddenRepos,
           () => this.getGrouping(),
-          (repo, event) => this.showRepoMenu(repo, event)
+          (repo, event) => this.showRepoMenu(repo, event),
+          () => this.openNewProject()
         )
     );
     this.registerView(
@@ -54,6 +64,11 @@ export default class CodingDashboardPlugin extends Plugin {
       name: "Open Coding Dashboard",
       callback: () => this.openDashboard(),
     });
+    this.addCommand({
+      id: "new-project",
+      name: "New project",
+      callback: () => this.openNewProject(),
+    });
 
     this.addSettingTab(new CodingDashboardSettingTab(this.app, this));
   }
@@ -65,6 +80,30 @@ export default class CodingDashboardPlugin extends Plugin {
       await leaf.setViewState({ type: DASHBOARD_VIEW_TYPE, active: true });
     }
     this.app.workspace.revealLeaf(leaf);
+  }
+
+  private openNewProject(): void {
+    if (!this.vaultRoot) {
+      new Notice("The vault has no folder on disk to put a project in.");
+      return;
+    }
+    const gh = createGh(() => this.settings.ghPath);
+    const deps: PipelineDeps = {
+      vaultRoot: this.vaultRoot,
+      gh,
+      clasp: createClasp(() => this.settings.claspPath),
+      exec: defaultExec,
+      fs: nodeFs,
+      rescan: () => this.refreshDashboards(),
+      launchClaude: (dir) => startClaudeCode(dir, (cmd, args) => defaultExec(cmd, args, {})),
+    };
+    new NewProjectModal(this.app, {
+      loadOwners: () => gh.listOwners(),
+      listRepos: (owner) => gh.listRepos(owner),
+      checkAvailable: (req) => checkAvailable(req, deps),
+      buildSteps: (req) => buildSteps(req, deps),
+      describePath: (name) => join(this.vaultRoot, name).replace(homedir(), "~"),
+    }).open();
   }
 
   private async openRepoDetail(repo: RepoSummary): Promise<void> {
@@ -239,6 +278,19 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.claspPath)
           .onChange(async (value) => {
             this.plugin.settings.claspPath = value.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(this.containerEl)
+      .setName("gh path")
+      .setDesc("Where the GitHub CLI lives, used by New project to create and clone repos. Leave blank to find it automatically.")
+      .addText((text) =>
+        text
+          .setPlaceholder("/opt/homebrew/bin/gh")
+          .setValue(this.plugin.settings.ghPath)
+          .onChange(async (value) => {
+            this.plugin.settings.ghPath = value.trim();
             await this.plugin.saveSettings();
           })
       );

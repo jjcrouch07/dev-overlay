@@ -6,4 +6,8 @@ describe("DEFAULT_SETTINGS", () => {
     expect(DEFAULT_SETTINGS.claspPath).toBe("");
     expect(DEFAULT_SETTINGS.gasCache).toEqual({});
   });
+
+  it("has an empty gh path (auto-detect)", () => {
+    expect(DEFAULT_SETTINGS.ghPath).toBe("");
+  });
 });

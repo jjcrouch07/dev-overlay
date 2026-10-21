@@ -15,6 +15,7 @@ for the implementation plan.
 - `git` on the PATH that launches Obsidian — typically `/usr/bin/git` from
   the Xcode Command Line Tools on a default macOS setup.
 - The `claude` CLI on the same PATH, for "Start Claude Code" to find it.
+- For **New project**: the GitHub CLI (`gh`), logged in (`gh auth login`); and, for the Apps Script option, `clasp`, logged in (`clasp login`) with the Apps Script API turned on.
 
 ## Development
 
@@ -27,6 +28,14 @@ npm run build   # produces main.js
 Manual verification (view rendering, the actual plugin running inside
 Obsidian) has to be done by hand in a dev vault — see the plan's Task 11
 for the checklist.
+
+## New project
+
+The **New project** button on the dashboard (or the command of the same name) makes or clones a project in the vault folder.
+
+- **Create:** name, description, owner (you or one of your GitHub organizations), visibility (private by default) and an optional Apps Script project. After you confirm a summary it makes the folder with `.gitignore`, `README.md` and `CLAUDE.md`, a first commit, the GitHub repo (pushed), and, if ticked, `apps/<name>/` with a standalone Apps Script project. Then it opens Claude Code in the folder.
+- **Clone:** pick one of an owner's repos and it is cloned into the vault, then Claude Code opens.
+- If a step fails the earlier work stays and **Retry from this step** picks up where it stopped. Nothing is deleted.
 
 ## Deleted branches
 

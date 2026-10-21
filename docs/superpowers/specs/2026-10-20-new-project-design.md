@@ -47,7 +47,7 @@ while a step runs; a pending flag guards double clicks. Failures show the first 
 Steps run in order through `exec(cmd, args, opts)` (`execFile`, so no shell and no injection through the name or
 description). Each step is `{ id, label, run }`.
 
-1. **preflight** — `gh auth status`; owner and orgs via `gh api user/orgs --jq '.[].login'` (also used to fill
+1. **preflight** — `gh api user` (who is logged in); owner and orgs via `gh api user/orgs --jq '.[].login'` (also used to fill
    the dropdown); folder and `gh repo view <owner>/<name>` are free.
 2. **local** — create the folder, `git init -b main`, write `.gitignore` (`.DS_Store`, `node_modules/`, `.env`,
    build output, `.claude/worktrees/`), `README.md` (title and description), `CLAUDE.md` (project name, build/test
@@ -64,7 +64,7 @@ and the repo exists).
 
 ## Clone pipeline
 
-1. **preflight** — `gh auth status`; target folder free.
+1. **preflight** — `gh api user`; target folder free.
 2. **clone** — `gh repo clone <owner>/<name> <folder>`.
 3. **finish** — rescan, open Claude Code in the folder. (If the clone has Apps Script projects the scanner
    already finds them.)
@@ -78,11 +78,13 @@ New, under `src/projects/`:
 - `names.ts` — pure: `validateProjectName`.
 - `create-pipeline.ts` — pure-ish: builds the step lists, runs them, reports progress via a callback, supports
   resume-from-step.
-- `new-project-modal.ts` — the modal (Obsidian `Modal`), following `confirm-modal.ts` / `text-prompt-modal.ts`.
+- `new-project-form.ts` — the form as plain DOM (no Obsidian import, so happy-dom can test it).
+- `new-project-modal.ts` — a thin Obsidian `Modal` around the form; ignores close requests while a step runs.
 
 Changed:
 - `src/gas/clasp.ts` + `types.ts` — add `createProject(dir, title)` to `ClaspApi`.
-- `src/main.ts` — `New project` command and dashboard button; passes `exec`, rescan, and launcher.
+- `src/views/dashboard-render.ts` / `dashboard-view.ts` — a `New project` toolbar button (`renderToolbar`).
+- `src/main.ts` — `New project` command; passes `exec`, rescan, and launcher.
 - Resolving `gh` mirrors `resolveClasp` (login-shell `command -v gh`, since Obsidian doesn't inherit PATH), with a
   `ghPath` setting alongside `claspPath`.
 - `README.md` — requirements gain `gh` (logged in) and clasp (logged in) for the Apps Script option.

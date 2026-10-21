@@ -71,4 +71,10 @@ describe("styles.css", () => {
       expect(css, live).toContain(`.${live}`);
     }
   });
+
+  it("styles the dashboard toolbar", () => {
+    for (const live of ["cd-dash-bar", "cd-new-project"]) {
+      expect(css, live).toContain(`.${live}`);
+    }
+  });
 });

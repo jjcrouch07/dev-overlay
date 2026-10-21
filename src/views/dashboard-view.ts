@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { listRepos, listWorktrees } from "../scanner/repo-scanner";
 import { getHeadCommit } from "../scanner/git-log";
 import { getActivityLevel, combineActivity, hasSessionHistory } from "../scanner/session-status";
-import { renderDashboard } from "./dashboard-render";
+import { renderDashboard, renderToolbar } from "./dashboard-render";
 import { filterHidden } from "../hidden-repos";
 import type { Grouping } from "../repo-groups";
 import { createLoadingBar } from "./loading-bar";
@@ -36,7 +36,8 @@ export class DashboardView extends ItemView {
     onOpenRepo: (repo: RepoSummary) => void,
     private getHiddenRepos: () => string[] = () => [],
     private getGrouping: () => Grouping = () => ({ groups: [], assignment: {} }),
-    private onRepoMenu?: (repo: RepoSummary, event: MouseEvent) => void
+    private onRepoMenu?: (repo: RepoSummary, event: MouseEvent) => void,
+    private onNewProject?: () => void
   ) {
     super(leaf);
     this.vaultRoot = vaultRoot;
@@ -93,6 +94,7 @@ export class DashboardView extends ItemView {
   async onOpen(): Promise<void> {
     this.contentEl.empty();
     this.setLoading = createLoadingBar(this.contentEl).setLoading;
+    if (this.onNewProject) renderToolbar(this.contentEl, this.onNewProject);
     this.bodyEl = this.contentEl.createDiv();
     await this.refresh();
     this.timer = window.setInterval(() => void this.refresh(), this.pollIntervalMs);
