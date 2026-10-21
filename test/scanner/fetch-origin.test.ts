@@ -52,6 +52,22 @@ describe("fetchOrigin", () => {
     expect((await git(repoPath, "rev-parse", "HEAD")).stdout).toBe(head);
   });
 
+  it("drops the remote-tracking ref of a branch deleted on origin, and leaves a local branch of that name alone", async () => {
+    const sha = (cwd: string, ref: string) => git(cwd, "rev-parse", "--verify", ref).then((r) => r.stdout.trim());
+    await git(otherPath, "checkout", "-q", "-b", "gone");
+    await git(otherPath, "commit", "--allow-empty", "-q", "-m", "on gone");
+    await git(otherPath, "push", "-q", "origin", "gone");
+    expect(await fetchOrigin(repoPath)).toBe(true);
+    const tip = await sha(repoPath, "origin/gone");
+    await git(repoPath, "branch", "gone", "origin/gone"); // local work on the same name
+
+    await git(otherPath, "push", "-q", "origin", "--delete", "gone");
+    expect(await fetchOrigin(repoPath)).toBe(true);
+
+    await expect(sha(repoPath, "origin/gone")).rejects.toThrow();
+    expect(await sha(repoPath, "gone")).toBe(tip);
+  });
+
   it("reports failure instead of throwing when there is no origin", async () => {
     const lonely = join(root, "lonely");
     await mkdir(lonely);
