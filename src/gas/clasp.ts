@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ClaspApi, Exec, GasDeployment, GasProject } from "./types";
@@ -79,6 +79,10 @@ export function createClasp(getConfiguredPath: () => string, exec: Exec = defaul
         await cleanup();
         throw err;
       }
+    },
+    async createProject(dir: string, title: string) {
+      await mkdir(dir, { recursive: true });
+      await run(["create", "--type", "standalone", "--title", title], dir);
     },
   };
 }
