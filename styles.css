@@ -958,3 +958,18 @@
 .cd-new-project {
   font-weight: 600;
 }
+.cd-np-gh-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.cd-np-gh-retry {
+  font-size: 12px;
+}
+.cd-np-github-fields {
+  margin-bottom: 0;
+}

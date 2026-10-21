@@ -70,7 +70,7 @@ function harness(over: { gitStatus?: string; hasOrigin?: boolean; existing?: str
 }
 
 const create = (over: Partial<CreateRequest> = {}): CreateRequest => ({
-  kind: "create", name: "proj", description: "A thing", owner: "acme", visibility: "private", gas: false, ...over,
+  kind: "create", name: "proj", description: "A thing", owner: "acme", visibility: "private", gas: false, github: true, ...over,
 });
 const clone: CloneRequest = { kind: "clone", name: "proj", owner: "acme" };
 const noop = () => {};
@@ -239,5 +239,54 @@ describe("fixes from the final review", () => {
     expect(await runSteps(cloneOnly, 0, (v) => (last = v))).toBe(0);
     expect(last[0].error).toContain("left by an unfinished clone");
     expect(h.log).toEqual([]);
+  });
+});
+
+describe("a project that stays on this machine", () => {
+  const local = (over: Partial<CreateRequest> = {}) => create({ github: false, owner: "", ...over });
+
+  it("does not claim to check GitHub", () => {
+    const { deps } = harness();
+    expect(buildSteps(local(), deps)[0].label).toBe("Check the folder");
+  });
+
+  it("has no GitHub step", () => {
+    const { deps } = harness();
+    expect(buildSteps(local(), deps).map((s) => s.id)).toEqual(["preflight", "local", "finish"]);
+    expect(buildSteps(local({ gas: true }), deps).map((s) => s.id)).toEqual(["preflight", "local", "gas", "finish"]);
+  });
+
+  it("makes the folder, the files and the first commit, opens Claude, and never touches gh", async () => {
+    const { h, deps, gh } = harness();
+    expect(await runSteps(buildSteps(local(), deps), 0, noop)).toBeNull();
+    expect(h.log).toEqual([
+      "mkdir /v/proj",
+      "git init -b main",
+      "write /v/proj/.gitignore",
+      "write /v/proj/README.md",
+      "write /v/proj/CLAUDE.md",
+      "git add -A",
+      "git status --porcelain",
+      "git commit -m chore: initial commit",
+      "rescan",
+      "claude /v/proj",
+    ]);
+    for (const call of Object.values(gh)) expect(call).not.toHaveBeenCalled();
+  });
+
+  it("adds the Apps Script project and commits it, but has nowhere to push", async () => {
+    const { h, deps } = harness();
+    await runSteps(buildSteps(local({ gas: true }), deps), 0, noop);
+    expect(h.log).toContain("clasp create /v/proj/apps/proj proj");
+    expect(h.log).toContain("git commit -m chore: add Apps Script project");
+    expect(h.log.some((l) => l.includes("push"))).toBe(false);
+  });
+
+  it("only checks the folder name, not GitHub", async () => {
+    const { deps, gh } = harness({ repoExists: true });
+    expect(await checkAvailable(local(), deps)).toBeNull();
+    expect(gh.repoExists).not.toHaveBeenCalled();
+    const taken = harness({ existing: ["/v/proj"] });
+    expect(await checkAvailable(local(), taken.deps)).toBe("A folder named proj already exists.");
   });
 });

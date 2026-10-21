@@ -20,7 +20,7 @@ export interface MountedForm {
   isBusy(): boolean;
 }
 
-type Screen = "loading" | "unavailable" | "form" | "checking" | "confirm" | "progress";
+type Screen = "loading" | "form" | "checking" | "confirm" | "progress";
 type Tab = "create" | "clone";
 
 const STEP_MARK = { pending: "○", running: "◔", done: "✓", failed: "✗" } as const;
@@ -64,7 +64,8 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
   let repos: GhRepo[] | null = null;
   let pickedRepo = "";
   let problem: string | null = null;
-  let unavailable = "";
+  let ghProblem = ""; // why GitHub can't be used right now (gh missing or logged out); empty when it works
+  let github = true; // Create tab: put the project on GitHub
   let request: ProjectRequest | null = null;
   let steps: Step[] = [];
   let views: StepView[] = [];
@@ -73,14 +74,16 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
   let repoLoad = 0; // counts repo-list requests so a slow answer for a previous owner is ignored
 
   function canReview(): boolean {
-    if (owner === "") return false;
-    if (tab === "create") return validateProjectName(name).ok && description.trim() !== "";
-    return pickedRepo !== "";
+    if (tab === "create") {
+      if (github && owner === "") return false;
+      return validateProjectName(name).ok && description.trim() !== "";
+    }
+    return owner !== "" && pickedRepo !== "";
   }
 
   function buildRequest(): ProjectRequest {
     return tab === "create"
-      ? { kind: "create", name, description: description.trim(), owner, visibility, gas }
+      ? { kind: "create", name, description: description.trim(), owner: github ? owner : "", visibility, gas, github }
       : { kind: "clone", name: pickedRepo, owner };
   }
 
@@ -90,11 +93,16 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
     try {
       owners = await deps.loadOwners();
       owner = owner && owners.includes(owner) ? owner : (owners[0] ?? "");
-      screen = "form";
+      ghProblem = "";
+      github = true;
     } catch (err) {
-      unavailable = messageOf(err);
-      screen = "unavailable";
+      // Without gh a project can still be made on this machine, so the form opens anyway.
+      owners = [];
+      owner = "";
+      ghProblem = messageOf(err);
+      github = false;
     }
+    screen = "form";
     render();
   }
 
@@ -226,6 +234,18 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
       next.disabled = busy || !canReview();
     };
 
+    const ghNote = (): HTMLElement => {
+      const note = el("div", "cd-np-gh-note");
+      note.setAttribute("role", "status");
+      note.append(el("span", "", `GitHub is not available: ${ghProblem}`));
+      const again = button("cd-np-gh-retry", "Check again");
+      again.addEventListener("click", () => {
+        if (!busy) void load();
+      });
+      note.appendChild(again);
+      return note;
+    };
+
     const ownerSelect = el("select", "cd-np-owner");
     for (const o of owners) {
       const opt = el("option", "", o);
@@ -239,7 +259,7 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
       if (tab === "clone") void loadRepos();
       else refresh();
     });
-    root.appendChild(field("Owner", ownerSelect));
+    const ownerField = field("Owner", ownerSelect);
 
     if (tab === "create") {
       const nameInput = el("input", "cd-np-name");
@@ -264,6 +284,24 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
       });
       root.appendChild(field("Description", descInput));
 
+      const githubBox = el("input", "cd-np-github");
+      githubBox.type = "checkbox";
+      githubBox.checked = github;
+      githubBox.disabled = ghProblem !== "";
+      const githubRow = el("label", "cd-np-check");
+      githubRow.append(githubBox, el("span", "", "Put it on GitHub"));
+      root.appendChild(githubRow);
+      if (ghProblem !== "") root.appendChild(ghNote());
+
+      // Owner and visibility only matter for a GitHub repo, so they hide (not rebuild, which would drop focus) when it is off.
+      const githubFields = el("div", "cd-np-github-fields");
+      githubFields.hidden = !github;
+      githubBox.addEventListener("change", () => {
+        github = githubBox.checked;
+        githubFields.hidden = !github;
+        refresh();
+      });
+
       const visSelect = el("select", "cd-np-visibility");
       for (const [value, label] of [["private", "Private"], ["public", "Public"]] as const) {
         const opt = el("option", "", label);
@@ -274,7 +312,8 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
       visSelect.addEventListener("change", () => {
         visibility = visSelect.value === "public" ? "public" : "private";
       });
-      root.appendChild(field("Visibility", visSelect));
+      githubFields.append(ownerField, field("Visibility", visSelect));
+      root.appendChild(githubFields);
 
       const gasBox = el("input", "cd-np-gas");
       gasBox.type = "checkbox";
@@ -285,7 +324,10 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
       const gasRow = el("label", "cd-np-check");
       gasRow.append(gasBox, el("span", "", "Also create an Apps Script project"));
       root.appendChild(gasRow);
+    } else if (ghProblem !== "") {
+      root.appendChild(ghNote());
     } else {
+      root.appendChild(ownerField);
       const searchInput = el("input", "cd-np-search");
       searchInput.type = "search";
       searchInput.placeholder = "Search this owner's repos";
@@ -316,11 +358,12 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
     const where = deps.describePath(req.name);
     if (req.kind === "clone") return [`Clone ${req.owner}/${req.name} into ${where}`, "Open Claude Code in the folder"];
     return [
-      `Create a ${req.visibility} GitHub repo ${req.owner}/${req.name}`,
+      ...(req.github ? [`Create a ${req.visibility} GitHub repo ${req.owner}/${req.name}`] : []),
       `Description: ${req.description}`,
       `Folder: ${where}, with .gitignore, README.md and CLAUDE.md`,
       ...(req.gas ? [`Apps Script project in apps/${req.name}/`] : []),
       "Open Claude Code in the folder",
+      ...(req.github ? [] : ["Not on GitHub: this project will exist only on this machine."]),
     ];
   }
 
@@ -376,15 +419,6 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
         const status = el("div", "cd-np-status", "Checking GitHub…");
         status.setAttribute("role", "status");
         root.appendChild(status);
-        break;
-      }
-      case "unavailable": {
-        root.appendChild(el("div", "cd-np-status cd-np-error", unavailable));
-        const row = el("div", "cd-confirm-buttons");
-        const again = button("cd-np-retry", "Check again");
-        again.addEventListener("click", () => void load());
-        row.appendChild(again);
-        root.appendChild(row);
         break;
       }
       case "checking": {

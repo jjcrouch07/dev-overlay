@@ -66,7 +66,7 @@ describe("styles.css", () => {
     for (const live of [
       "cd-np-tabs", "cd-np-tab", "cd-np-field", "cd-np-label", "cd-np-check", "cd-np-name-error", "cd-np-error", "cd-np-status",
       "cd-np-repos", "cd-np-repo", "cd-np-empty", "cd-np-repo-desc", "cd-np-repo-badge", "cd-np-summary", "cd-np-steps", "cd-np-step",
-      "cd-np-step-mark", "cd-np-step-error",
+      "cd-np-step-mark", "cd-np-step-error", "cd-np-gh-note", "cd-np-gh-retry", "cd-np-github-fields",
     ]) {
       expect(css, live).toContain(`.${live}`);
     }
