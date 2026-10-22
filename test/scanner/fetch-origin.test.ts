@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { fetchOrigin, getOriginTipHash } from "../../src/scanner/git-log";
+import { fetchOrigin, fetchOriginDetailed, classifyFetchFailure, getOriginTipHash } from "../../src/scanner/git-log";
 
 const execFileAsync = promisify(execFile);
 const git = (cwd: string, ...args: string[]) => execFileAsync("git", args, { cwd });
@@ -94,5 +94,79 @@ describe("fetchOrigin", () => {
     await mkdir(lonely);
     await git(lonely, "init", "-q");
     expect(await fetchOrigin(lonely)).toBe(false);
+  });
+});
+
+describe("classifyFetchFailure", () => {
+  // The texts are what git printed when these failures were reproduced.
+  it("calls a refused or impossible sign-in an auth failure", () => {
+    for (const text of [
+      "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+      "fatal: Cannot prompt because user interactivity has been disabled.\nfatal: could not read Username for 'https://github.com': terminal prompts disabled",
+      "remote: Invalid username or token. Password authentication is not supported for Git operations.\nfatal: Authentication failed for 'https://github.com/o/r.git/'",
+      "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
+      "fatal: could not read Password for 'https://me@gitlab.com': terminal prompts disabled",
+    ]) {
+      expect(classifyFetchFailure(text), text).toBe("auth");
+    }
+  });
+
+  it("calls an unreachable remote offline", () => {
+    for (const text of [
+      "fatal: unable to access 'https://no-such-host.invalid/x.git/': Could not resolve host: no-such-host.invalid",
+      "ssh: connect to host github.com port 22: Network is unreachable",
+      "fatal: unable to access 'https://github.com/o/r.git/': Failed to connect to github.com port 443 after 3 ms: Couldn't connect to server",
+      "kex_exchange_identification: read: Operation timed out",
+      "fatal: unable to access 'https://github.com/o/r.git/': Connection timed out after 30001 milliseconds",
+    ]) {
+      expect(classifyFetchFailure(text), text).toBe("offline");
+    }
+  });
+
+  it("calls anything else other, including no text at all", () => {
+    expect(classifyFetchFailure("fatal: '/nowhere' does not appear to be a git repository")).toBe("other");
+    expect(classifyFetchFailure("")).toBe("other");
+  });
+});
+
+describe("fetchOriginDetailed", () => {
+  it("says ok on success", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-detail-"));
+    try {
+      const originPath = join(root, "origin.git");
+      const repo = join(root, "repo");
+      await git(root, "init", "-q", "--bare", originPath);
+      await git(root, "clone", "-q", originPath, repo);
+      expect(await fetchOriginDetailed(repo)).toEqual({ ok: true });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("says why when the fetch fails, with git's own words", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-detail-"));
+    try {
+      await git(root, "init", "-q", "repo");
+      const repo = join(root, "repo");
+      await git(repo, "remote", "add", "origin", join(root, "missing.git"));
+      const result = await fetchOriginDetailed(repo);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).toBe("other");
+        expect(result.message).toContain("does not appear to be a git repository");
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps fetchOrigin's true/false answer", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-detail-"));
+    try {
+      await git(root, "init", "-q", "repo");
+      expect(await fetchOrigin(join(root, "repo"))).toBe(false); // no origin at all
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

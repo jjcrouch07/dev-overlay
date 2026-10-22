@@ -63,6 +63,8 @@ export interface RepoDetailData {
   ghosts?: GhostBranch[];
   /** Open GitHub pull requests, drawn as badges on their branches' tips. */
   openPrs?: OpenPr[];
+  /** The last fetch of the remote failed because it would not accept the saved sign-in (or had none). */
+  signInFailed?: boolean;
   /**
    * One-shot instruction: scroll to and flash this commit hash on this
    * render. Set by the caller right after a worktree-switch click, which
@@ -100,6 +102,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     gas: data.gas,
     ghosts: data.ghosts,
     openPrs: data.openPrs,
+    signInFailed: data.signInFailed,
     // Only the state, not the timestamp — a sync attempt that lands on the
     // same state (e.g. still "synced") must not force a re-render just
     // because time passed, or the diff guard above stops protecting
@@ -418,6 +421,16 @@ export function renderRepoDetail(
   zoomInButton.textContent = "+";
   zoomInButton.type = "button";
   zoomBar.append(zoomOutButton, zoomResetButton, lastCommitButton, todayButton, zoomInButton);
+
+  if (data.signInFailed) {
+    const remoteWord = data.remoteName ?? "GitHub";
+    const warning = document.createElement("span");
+    warning.className = "cd-signin-warning";
+    warning.setAttribute("role", "status");
+    warning.title = `Couldn't sign in to ${remoteWord}, so remote branches may be out of date. Run git fetch once in a terminal for this repo to sign in again.`;
+    warning.textContent = `⚠ ${remoteWord} sign-in failed`;
+    zoomBar.appendChild(warning);
+  }
 
   const onRefresh = callbacks.onRefresh;
   if (onRefresh) {

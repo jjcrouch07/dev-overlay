@@ -12,7 +12,7 @@ import {
   getBranchSync,
   getRemoteBranchTips,
   getReachableHashes,
-  fetchOrigin,
+  fetchOriginDetailed,
   getGithubRemote,
   getOriginUrl,
   getRemoteHost,
@@ -78,6 +78,8 @@ export class RepoDetailView extends ItemView {
   private isFetchingGithub = false;
   private isFetchingGitlab = false;
   private isFetchingOrigin = false;
+  /** The last fetch failed because the remote would not accept the sign-in. Shown as a chip beside Refresh. */
+  private originSignInFailed = false;
   private isCheckingGas = false;
   private lastGasCheckAt = 0;
   private gasProjects: GasProject[] | null = null;
@@ -106,7 +108,7 @@ export class RepoDetailView extends ItemView {
   private manualRefresh = createManualRefresh({
     fetchOrigin: async () => {
       this.lastOriginFetchAt = Date.now();
-      return fetchOrigin(this.repoPath);
+      return this.fetchOriginTracked();
     },
     refresh: () => this.refresh(true),
   });
@@ -179,7 +181,7 @@ export class RepoDetailView extends ItemView {
   private renderIfChanged(payload: RepoDetailData): void {
     // `now` ends the timeline at today instead of at the last commit; the key only changes with
     // the day, so the 15s poll still skips redundant renders.
-    const withNow = { ...payload, openPrs: this.openPrs, gas: this.gasView, now: Date.now() };
+    const withNow = { ...payload, openPrs: this.openPrs, signInFailed: this.originSignInFailed, gas: this.gasView, now: Date.now() };
     const key = repoDetailRenderKey(withNow);
     if (key === this.lastRenderedKey) return;
     this.lastRenderedKey = key;
@@ -308,6 +310,20 @@ export class RepoDetailView extends ItemView {
     }
   }
 
+  /**
+   * Fetches origin and remembers whether it failed on the sign-in. Being offline is normal on a laptop, so only a
+   * refused sign-in raises the chip; any other result clears it. A change redraws, so the chip comes and goes.
+   */
+  private async fetchOriginTracked(): Promise<boolean> {
+    const result = await fetchOriginDetailed(this.repoPath);
+    const failed = !result.ok && result.reason === "auth";
+    if (failed !== this.originSignInFailed) {
+      this.originSignInFailed = failed;
+      if (!this.isClosed) this.rerender();
+    }
+    return result.ok;
+  }
+
   // Fire-and-forget like the GitHub status fetch: never holds `isRefreshing`, so a slow or
   // offline remote can't delay the local graph. The timestamp is stamped BEFORE fetching so a
   // failing remote is retried on the normal interval, not on every 15s poll. A successful fetch
@@ -318,7 +334,7 @@ export class RepoDetailView extends ItemView {
     this.isFetchingOrigin = true;
     this.lastOriginFetchAt = Date.now();
     try {
-      const fetched = await fetchOrigin(this.repoPath);
+      const fetched = await this.fetchOriginTracked();
       if (fetched && !this.isClosed) await this.refresh();
     } finally {
       this.isFetchingOrigin = false;
