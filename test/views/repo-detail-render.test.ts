@@ -1611,6 +1611,11 @@ describe("renderRepoDetail", () => {
 });
 
 describe("repoDetailRenderKey", () => {
+  it("changes when the open PRs change", () => {
+    const pr = { number: 1, title: "t", url: "u", author: "a", head: "h", base: "main", headHash: "x" };
+    expect(repoDetailRenderKey({ ...data, openPrs: [pr] })).not.toBe(repoDetailRenderKey({ ...data, openPrs: [] }));
+  });
+
   it("produces the same key for identical data regardless of the 'now' field (a poll tick with no real change must not force a re-render)", () => {
     const keyA = repoDetailRenderKey({ ...data, now: 1000 });
     const keyB = repoDetailRenderKey({ ...data, now: 2000 });

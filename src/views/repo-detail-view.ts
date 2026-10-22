@@ -26,8 +26,8 @@ import { listWorktrees } from "../scanner/repo-scanner";
 import { renderRepoDetail, repoDetailRenderKey } from "./repo-detail-render";
 import type { RepoDetailData, GithubSyncStatus } from "./repo-detail-render";
 import { startClaudeCode } from "../actions/claude-launcher";
-import { fetchGithubStatus } from "../github/github-client";
-import type { GithubStatusMap } from "../github/github-status";
+import { fetchGithubData } from "../github/github-client";
+import type { GithubStatusMap, OpenPr } from "../github/github-status";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import { findGasProjects } from "../gas/gas-projects";
 import { createClasp } from "../gas/clasp";
@@ -86,6 +86,7 @@ export class RepoDetailView extends ItemView {
   private lastOriginFetchAt = 0;
   private githubToken: string;
   private githubStatus: GithubStatusMap | undefined;
+  private openPrs: OpenPr[] = [];
   private githubSyncStatus: GithubSyncStatus = { state: "disabled" };
   private timer: number | null = null;
   private lastRenderedKey: string | null = null;
@@ -174,7 +175,7 @@ export class RepoDetailView extends ItemView {
   private renderIfChanged(payload: RepoDetailData): void {
     // `now` ends the timeline at today instead of at the last commit; the key only changes with
     // the day, so the 15s poll still skips redundant renders.
-    const withNow = { ...payload, gas: this.gasView, now: Date.now() };
+    const withNow = { ...payload, openPrs: this.openPrs, gas: this.gasView, now: Date.now() };
     const key = repoDetailRenderKey(withNow);
     if (key === this.lastRenderedKey) return;
     this.lastRenderedKey = key;
@@ -333,7 +334,9 @@ export class RepoDetailView extends ItemView {
         .slice(0, MAX_GITHUB_QUERY_COMMITS)
         .map((c) => c.hash);
       if (hashes.length === 0) return;
-      this.githubStatus = await fetchGithubStatus(remote.owner, remote.repo, hashes, this.githubToken);
+      const data = await fetchGithubData(remote.owner, remote.repo, hashes, this.githubToken);
+      this.githubStatus = data.status;
+      this.openPrs = data.prs;
       this.githubSyncStatus = { state: "synced", lastSyncedAt: Date.now() };
     } catch (err) {
       console.error(`GitHub status fetch failed for ${this.repoPath}:`, err);
