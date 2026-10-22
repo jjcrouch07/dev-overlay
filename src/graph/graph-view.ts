@@ -14,6 +14,8 @@ export interface GraphViewInput {
   /** Tips of origin's branches (refs/remotes/origin), named without the "origin/" prefix. */
   remoteTips: BranchTip[];
   trunkName: string;
+  /** A branch other than the trunk that work is merged into (e.g. Development). Only changes what counts as merged. */
+  mergeTarget?: string;
   /** Hashes reachable from local / origin tips; needed to tag which side each commit is on. */
   localReach?: Set<string>;
   remoteReach?: Set<string>;
@@ -70,7 +72,7 @@ function branchColorSlots(localTips: BranchTip[], remoteTips: BranchTip[], trunk
  * it is just your branches.
  */
 export function buildGraphForView(input: GraphViewInput): CommitGraph {
-  const { commits, localTips, remoteTips, trunkName, localReach, remoteReach } = input;
+  const { commits, localTips, remoteTips, trunkName, mergeTarget, localReach, remoteReach } = input;
   const canUseRemote = hasRemoteTrunk(remoteTips, trunkName);
 
   // Is a merge commit in your main's history, in GitHub's main's, or both? Worked out from the
@@ -122,11 +124,19 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   const onGithubBranches = needsReach ? ancestorsOf(remoteTips.map((t) => t.tipHash)) : new Set<string>();
   const localByName = new Map(localTips.map((tip) => [tip.name, tip]));
   const remoteByName = new Map(remoteTips.map((tip) => [tip.name, tip]));
+  // Merged into the chosen target: every copy of the branch (yours and origin's) is inside the target's history.
+  const targetName = mergeTarget && mergeTarget !== trunkName ? mergeTarget : undefined;
+  const targetReach = targetName
+    ? ancestorsOf([...localTips, ...remoteTips].filter((t) => t.name === targetName).flatMap((t) => [t.tipHash, ...(t.extraTipHashes ?? [])]))
+    : undefined;
+  const reachedTarget = (name: string): boolean =>
+    [...localTips, ...remoteTips].filter((t) => t.name === name).every((t) => [t.tipHash, ...(t.extraTipHashes ?? [])].every((h) => targetReach!.has(h)));
   const lanes = graph.lanes.map((lane) => {
     const local = localByName.get(lane.branchName);
     const remote = remoteByName.get(lane.branchName);
     return {
       ...lane,
+      ...(targetReach ? (lane.branchName === targetName ? { isMergeTarget: true } : { mergedIntoTarget: reachedTarget(lane.branchName) }) : {}),
       colorSlot: lane.branchName === trunkName ? 0 : (slots.get(lane.branchName) ?? lane.index),
       onMachine: local !== undefined,
       onGithub: remote !== undefined,

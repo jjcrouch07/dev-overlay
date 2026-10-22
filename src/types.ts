@@ -87,6 +87,10 @@ export interface GraphLane {
    * branch that merge sits on. That merge is where this branch is marked as merged.
    */
   mergedInto?: { hash: string; branchName: string };
+  /** Only when the user picked a branch other than the trunk to measure merging against: has this branch's work reached it? */
+  mergedIntoTarget?: boolean;
+  /** Only then too: this lane is that branch. */
+  isMergeTarget?: boolean;
 }
 
 export interface GraphCommit {

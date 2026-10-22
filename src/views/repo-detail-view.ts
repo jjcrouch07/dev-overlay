@@ -6,6 +6,7 @@ import {
   getCommitLog,
   getBranchTips,
   pickTrunkBranch,
+  pickMergeTarget,
   getOriginTipHash,
   getAheadCount,
   getBranchSync,
@@ -228,8 +229,9 @@ export class RepoDetailView extends ItemView {
         return;
       }
 
-      const chosenTrunk = this.trunkHooks?.getTrunk(this.repoPath);
-      const trunkName = pickTrunkBranch(branchTips, chosenTrunk);
+      const trunkName = pickTrunkBranch(branchTips);
+      const chosenTarget = this.trunkHooks?.getTrunk(this.repoPath);
+      const mergeTarget = pickMergeTarget(branchTips, chosenTarget);
       const remoteTips = await getRemoteBranchTips(this.repoPath);
       // With a GitHub copy of the trunk both sides are drawn together, so each commit knows which
       // sides it is on; without one there is nothing to compare with.
@@ -239,7 +241,7 @@ export class RepoDetailView extends ItemView {
             getReachableHashes(this.repoPath, remoteTips.map((t) => t.tipHash)),
           ])
         : [undefined, undefined];
-      const graph = buildGraphForView({ commits, localTips: branchTips, remoteTips, trunkName, localReach, remoteReach });
+      const graph = buildGraphForView({ commits, localTips: branchTips, remoteTips, trunkName, mergeTarget, localReach, remoteReach });
       const trunkTip = branchTips.find((b) => b.name === trunkName);
       // Resolved unconditionally (not gated on the checked-out branch's
       // upstream status): getOriginTipHash already returns null when there
@@ -260,8 +262,9 @@ export class RepoDetailView extends ItemView {
         ahead,
         branchSync,
         remoteName: remoteLabel(remoteHost),
+        mergeTarget,
         ...(this.trunkHooks
-          ? { trunk: { current: trunkName, options: branchTips.map((t) => t.name).sort(), chosen: Boolean(chosenTrunk && chosenTrunk === trunkName) } }
+          ? { trunk: { current: mergeTarget, options: branchTips.map((t) => t.name).sort(), chosen: Boolean(chosenTarget && chosenTarget === mergeTarget), auto: trunkName } }
           : {}),
         ghosts: findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName }),
         fileTree,

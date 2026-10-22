@@ -52,12 +52,14 @@ export function laneMergeSentence(input: {
   /** Set when the connector lands on a merge into another branch (not on the trunk). */
   mergedHereInto?: string;
   unmerged: boolean;
+  /** The branch "not merged" is measured against, when the user chose one other than main. */
+  targetLabel?: string;
 }): string {
-  const { lane, mainLabel, mergeDate, mergedHereInto, unmerged } = input;
+  const { lane, mainLabel, mergeDate, mergedHereInto, unmerged, targetLabel = mainLabel } = input;
   if (lane.index === 0) return "";
   if (lane.merged) {
     if (mergedHereInto) return `in ${mainLabel} through ${mergedHereInto}, merged into it ${mergeDate}`;
     return mergeDate ? `in ${mainLabel}, entered ${mergeDate}` : `in ${mainLabel}`;
   }
-  return unmerged ? `not merged into ${mainLabel}` : "";
+  return unmerged ? `not merged into ${targetLabel}` : "";
 }
