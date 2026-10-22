@@ -29,6 +29,23 @@ export interface PrMarker {
   target: { x: number; y: number } | null;
 }
 
+function badgeTexts(pr: OpenPr): { numText: string; targetText: string; numWidth: number; width: number } {
+  const numText = `${pr.prefix ?? "#"}${pr.number}`;
+  const targetText = `→ ${pr.base}`;
+  const numWidth = numText.length * CHAR_PX;
+  return { numText, targetText, numWidth, width: PAD_PX * 2 + numWidth + NUM_GAP_PX + targetText.length * CHAR_PX };
+}
+
+/**
+ * How much room the graph needs to the right of its last tip so the badges always fit there: the widest group of
+ * PRs on one branch, side by side, plus the gap before it. Zero when there are none.
+ */
+export function prReservePx(prs: OpenPr[]): number {
+  const byHead = new Map<string, number>();
+  for (const pr of prs) byHead.set(pr.head, (byHead.get(pr.head) ?? 0) + badgeTexts(pr).width + PR_BADGE_GAP_PX);
+  return Math.max(0, ...byHead.values());
+}
+
 const CI_WORDS: Record<PrCi, string> = { passing: "CI passing", failing: "CI failing", running: "CI running", none: "no CI result" };
 
 /** Where a row's line ends on screen, whichever side is longer; undefined when the row draws no line. */
@@ -67,9 +84,7 @@ export function buildPrMarkers(i: { prs: OpenPr[]; ledger: Ledger; scene: Ledger
         : { x: Math.min(Math.max(endX, left), right), y: targetY };
 
     const ci: PrCi = pr.ci ?? i.status?.[pr.headHash]?.ciStatus ?? "none";
-    const numText = `${pr.prefix ?? "#"}${pr.number}`;
-    const targetText = `→ ${pr.base}`;
-    const numWidth = numText.length * CHAR_PX;
+    const { numText, targetText, numWidth, width } = badgeTexts(pr);
     // After the furthest side's tip, so the pill never covers commits that are on one side only.
     const sideXs = row.sides.map((side) => scene.xOfHash(side.tipHash)).filter((x): x is number => x !== undefined);
     const group = groups.get(row.id) ?? { anchorX: Math.max(tipX, ...sideXs), at: [] };
@@ -83,7 +98,7 @@ export function buildPrMarkers(i: { prs: OpenPr[]; ledger: Ledger; scene: Ledger
       rowY: y,
       badgeX: 0,
       badgeY: y,
-      width: PAD_PX * 2 + numWidth + NUM_GAP_PX + targetText.length * CHAR_PX,
+      width,
       numText,
       numWidth,
       targetText,
@@ -91,12 +106,9 @@ export function buildPrMarkers(i: { prs: OpenPr[]; ledger: Ledger; scene: Ledger
       target,
     });
   }
-  // Side by side on the row's own line, so a badge never spills into the next row. A group that would run past the
-  // window's right edge (a fresh tip is always near it) goes to the left of the tip instead.
+  // Side by side on the row's own line, always to the right of the tip: the graph leaves room for them (prReservePx).
   for (const { anchorX, at } of groups.values()) {
-    const total = at.reduce((sum, i) => sum + out[i].width, 0) + PR_BADGE_GAP_PX * (at.length - 1);
     let x = anchorX + PR_BADGE_GAP_PX;
-    if (x + total > right) x = Math.max(left, anchorX - PR_BADGE_GAP_PX - total);
     for (const i of at) {
       out[i].badgeX = x;
       x += out[i].width + PR_BADGE_GAP_PX;
