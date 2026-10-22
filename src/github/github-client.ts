@@ -1,4 +1,4 @@
-import { parseGithubResponse, type GithubStatusMap } from "./github-status";
+import { parseGithubResponse, parseOpenPrs, type GithubStatusMap, type OpenPr } from "./github-status";
 
 const REQUEST_TIMEOUT_MS = 8_000;
 
@@ -23,20 +23,25 @@ function buildQuery(owner: string, repo: string, commitHashes: string[]): string
       repository(owner: "${owner}", name: "${repo}") {
         ${commitFields}
         pullRequests(states: OPEN, first: 50) {
-          nodes { number headRefOid }
+          nodes { number title url headRefName baseRefName headRefOid isCrossRepository author { login } }
         }
       }
     }
   `;
 }
 
-export async function fetchGithubStatus(
+export interface GithubData {
+  status: GithubStatusMap;
+  prs: OpenPr[];
+}
+
+export async function fetchGithubData(
   owner: string,
   repo: string,
   commitHashes: string[],
   token: string,
   fetchImpl: typeof fetch = fetch
-): Promise<GithubStatusMap> {
+): Promise<GithubData> {
   const response = await fetchImpl("https://api.github.com/graphql", {
     method: "POST",
     headers: {
@@ -52,5 +57,15 @@ export async function fetchGithubStatus(
   }
 
   const rawJson = await response.json();
-  return parseGithubResponse(rawJson, commitHashes);
+  return { status: parseGithubResponse(rawJson, commitHashes), prs: parseOpenPrs(rawJson) };
+}
+
+export async function fetchGithubStatus(
+  owner: string,
+  repo: string,
+  commitHashes: string[],
+  token: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<GithubStatusMap> {
+  return (await fetchGithubData(owner, repo, commitHashes, token, fetchImpl)).status;
 }

@@ -1,6 +1,6 @@
 // test/github/github-status.test.ts
 import { describe, it, expect } from "vitest";
-import { parseGithubResponse } from "../../src/github/github-status";
+import { parseGithubResponse, parseOpenPrs } from "../../src/github/github-status";
 
 const HASH_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const HASH_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -123,5 +123,51 @@ describe("parseGithubResponse", () => {
   it("throws when the response contains a GraphQL errors array", () => {
     const raw = { errors: [{ message: "Bad credentials" }] };
     expect(() => parseGithubResponse(raw, [HASH_A])).toThrow("Bad credentials");
+  });
+});
+
+describe("parseOpenPrs", () => {
+  const node = (over: Record<string, unknown> = {}) => ({
+    number: 42,
+    title: "Add login form",
+    url: "https://github.com/acme/widgets/pull/42",
+    headRefName: "feature/login-form",
+    baseRefName: "dev",
+    headRefOid: "a".repeat(40),
+    isCrossRepository: false,
+    author: { login: "jjcrouch07" },
+    ...over,
+  });
+  const raw = (nodes: unknown[]) => ({ data: { repository: { pullRequests: { nodes } } } });
+
+  it("maps a PR node to an OpenPr", () => {
+    expect(parseOpenPrs(raw([node()]))).toEqual([
+      {
+        number: 42,
+        title: "Add login form",
+        url: "https://github.com/acme/widgets/pull/42",
+        author: "jjcrouch07",
+        head: "feature/login-form",
+        base: "dev",
+        headHash: "a".repeat(40),
+      },
+    ]);
+  });
+
+  it("skips PRs from forks", () => {
+    expect(parseOpenPrs(raw([node({ isCrossRepository: true })]))).toEqual([]);
+  });
+
+  it("says unknown when the author account is gone", () => {
+    expect(parseOpenPrs(raw([node({ author: null })]))[0].author).toBe("unknown");
+  });
+
+  it("skips a node missing a branch name", () => {
+    expect(parseOpenPrs(raw([node({ headRefName: undefined }), node({ baseRefName: "" })]))).toEqual([]);
+  });
+
+  it("returns an empty list when there is no repository", () => {
+    expect(parseOpenPrs({ data: {} })).toEqual([]);
+    expect(parseOpenPrs({})).toEqual([]);
   });
 });

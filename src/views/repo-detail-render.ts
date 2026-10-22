@@ -17,12 +17,14 @@ import { nextMagnify, railTransform, scrollForAnchor, svgUserScale } from "./mag
 import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, formatShortDate, shortHash } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
-import type { GithubStatusMap } from "../github/github-status";
+import type { GithubStatusMap, OpenPr } from "../github/github-status";
 import type { GasView } from "../gas/types";
 import { buildGasMarkers } from "../graph/gas-markers";
 import { drawGasMarks, type GasBounds } from "./gas-draw";
 import { drawGhosts, type GhostUi } from "./ghost-draw";
 import { buildGhostMarkers } from "../graph/ghost-scene";
+import { drawPrMarks, type PrUi } from "./pr-draw";
+import { buildPrMarkers } from "../graph/pr-markers";
 import type { GhostBranch } from "../graph/ghost-branches";
 import { gasBarContent, renderGasBar } from "./gas-bar";
 
@@ -59,6 +61,8 @@ export interface RepoDetailData {
   gas?: GasView;
   /** Merged branches whose name is gone, rebuilt from their merge commits. */
   ghosts?: GhostBranch[];
+  /** Open GitHub pull requests, drawn as badges on their branches' tips. */
+  openPrs?: OpenPr[];
   /**
    * One-shot instruction: scroll to and flash this commit hash on this
    * render. Set by the caller right after a worktree-switch click, which
@@ -95,6 +99,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     mergeTarget: data.mergeTarget,
     gas: data.gas,
     ghosts: data.ghosts,
+    openPrs: data.openPrs,
     // Only the state, not the timestamp — a sync attempt that lands on the
     // same state (e.g. still "synced") must not force a re-render just
     // because time passed, or the diff guard above stops protecting
@@ -131,6 +136,16 @@ function ghostUiFor(repoPath: string): GhostUi {
   if (!ui) {
     ui = { pinned: [] };
     ghostPins.set(repoPath, ui);
+  }
+  return ui;
+}
+// The PR pinned open per repo, kept here because every redraw rebuilds the svg.
+const prPins = new Map<string, PrUi>();
+function prUiFor(repoPath: string): PrUi {
+  let ui = prPins.get(repoPath);
+  if (!ui) {
+    ui = { pinned: null };
+    prPins.set(repoPath, ui);
   }
   return ui;
 }
@@ -1159,6 +1174,11 @@ export function renderRepoDetail(
       ghostUiFor(data.repoPath),
       { hover: { show: showTooltip, hide: hideTooltip }, window: { left: graphLeftPx, right: containerWidth - graphRightPx, xOfMs }, ghosts: data.ghosts ?? [] }
     );
+    drawPrMarks(svg, buildPrMarkers({ prs: data.openPrs ?? [], scene: ledgerScene, ledger, status: data.githubStatus }), prUiFor(data.repoPath), {
+      hover: { show: showTooltip, hide: hideTooltip },
+      openUrl: (url) => window.open(url),
+      known: (data.openPrs ?? []).map((p) => `pr:${p.number}`),
+    });
     pinColumns();
     if (focusedRowId) {
       const cell = Array.from(svg.querySelectorAll<SVGGElement>("g.cd-ledger-name")).find((c) => c.getAttribute("data-row-id") === focusedRowId);

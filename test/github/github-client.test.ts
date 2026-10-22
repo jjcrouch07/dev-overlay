@@ -1,6 +1,6 @@
 // test/github/github-client.test.ts
 import { describe, it, expect, vi } from "vitest";
-import { fetchGithubStatus } from "../../src/github/github-client";
+import { fetchGithubStatus, fetchGithubData } from "../../src/github/github-client";
 
 const HASH_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -75,5 +75,38 @@ describe("fetchGithubStatus", () => {
     await expect(
       fetchGithubStatus("acme", "widgets", [HASH_A], "bad-token", fetchImpl as unknown as typeof fetch)
     ).rejects.toThrow("Bad credentials");
+  });
+});
+
+describe("fetchGithubData", () => {
+  it("asks for the fields an open PR marker needs", async () => {
+    const fetchImpl = mockFetch({ data: { repository: { pullRequests: { nodes: [] } } } });
+    await fetchGithubData("acme", "widgets", [HASH_A], "tok", fetchImpl as unknown as typeof fetch);
+    const { query } = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    for (const field of ["title", "url", "headRefName", "baseRefName", "headRefOid", "isCrossRepository", "author { login }"]) {
+      expect(query).toContain(field);
+    }
+  });
+
+  it("returns the CI status map and the open PRs from one response", async () => {
+    const fetchImpl = mockFetch({
+      data: {
+        repository: {
+          [`commit_${HASH_A}`]: { statusCheckRollup: { state: "SUCCESS" } },
+          pullRequests: {
+            nodes: [
+              { number: 7, title: "T", url: "u", headRefName: "feat", baseRefName: "main", headRefOid: HASH_A, isCrossRepository: false, author: { login: "pat" } },
+            ],
+          },
+        },
+      },
+    });
+    const { status, prs } = await fetchGithubData("acme", "widgets", [HASH_A], "tok", fetchImpl as unknown as typeof fetch);
+    expect(status[HASH_A]).toEqual({ ciStatus: "passing", prNumber: 7 });
+    expect(prs).toEqual([{ number: 7, title: "T", url: "u", author: "pat", head: "feat", base: "main", headHash: HASH_A }]);
+  });
+
+  it("rejects on an HTTP error like fetchGithubStatus does", async () => {
+    await expect(fetchGithubData("a", "b", [HASH_A], "t", mockFetch({}, false) as unknown as typeof fetch)).rejects.toThrow();
   });
 });

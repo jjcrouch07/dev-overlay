@@ -26,6 +26,12 @@ describe("styles.css", () => {
     }
   });
 
+  it("styles every class the PR marks emit", () => {
+    for (const live of ["cd-pr-badge", "cd-pr-pill", "cd-pr-num", "cd-pr-target", "cd-pr-ci", "cd-pr-ci-passing", "cd-pr-ci-failing", "cd-pr-ci-running", "cd-pr-link", "cd-pr-ring"]) {
+      expect(css, live).toContain(live);
+    }
+  });
+
   it("only animates the tick flash when motion is allowed", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*cd-tick-flash/);
   });
