@@ -66,8 +66,8 @@ export function buildPrMarkers(i: { prs: OpenPr[]; ledger: Ledger; scene: Ledger
         ? null
         : { x: Math.min(Math.max(endX, left), right), y: targetY };
 
-    const ci: PrCi = i.status?.[pr.headHash]?.ciStatus ?? "none";
-    const numText = `#${pr.number}`;
+    const ci: PrCi = pr.ci ?? i.status?.[pr.headHash]?.ciStatus ?? "none";
+    const numText = `${pr.prefix ?? "#"}${pr.number}`;
     const targetText = `→ ${pr.base}`;
     const numWidth = numText.length * CHAR_PX;
     // After the furthest side's tip, so the pill never covers commits that are on one side only.

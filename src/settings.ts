@@ -10,6 +10,8 @@ export interface CodingDashboardSettings {
   claspPath: string;
   /** Path to the gh binary; blank means look it up in a login shell. */
   ghPath: string;
+  /** Path to the glab binary, used to read GitLab merge requests; blank means look it up in a login shell. */
+  glabPath: string;
   /** Hash maps of live Apps Script versions, by scriptId then version. Versions never change, so this is safe to keep. */
   gasCache: GasCache;
   /** The groups repos are sorted into on the dashboard, in display order. */
@@ -26,6 +28,7 @@ export const DEFAULT_SETTINGS: CodingDashboardSettings = {
   hiddenRepos: [],
   claspPath: "",
   ghPath: "",
+  glabPath: "",
   gasCache: {},
   repoGroups: [],
   repoGroupOf: {},

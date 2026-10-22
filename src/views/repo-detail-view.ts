@@ -14,6 +14,7 @@ import {
   getReachableHashes,
   fetchOrigin,
   getGithubRemote,
+  getOriginUrl,
   getRemoteHost,
   getHeadCommit,
 } from "../scanner/git-log";
@@ -27,6 +28,7 @@ import { renderRepoDetail, repoDetailRenderKey } from "./repo-detail-render";
 import type { RepoDetailData, GithubSyncStatus } from "./repo-detail-render";
 import { startClaudeCode } from "../actions/claude-launcher";
 import { fetchGithubData } from "../github/github-client";
+import { fetchGitlabMrs, parseGitlabRemote } from "../gitlab/gitlab-mrs";
 import type { GithubStatusMap, OpenPr } from "../github/github-status";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
 import { findGasProjects } from "../gas/gas-projects";
@@ -74,6 +76,7 @@ export class RepoDetailView extends ItemView {
   private selectedWorktreePath = "";
   private isRefreshing = false;
   private isFetchingGithub = false;
+  private isFetchingGitlab = false;
   private isFetchingOrigin = false;
   private isCheckingGas = false;
   private lastGasCheckAt = 0;
@@ -113,7 +116,8 @@ export class RepoDetailView extends ItemView {
     githubToken: string,
     private onHideRepo?: (repoPath: string) => void,
     private gasHooks?: GasHooks,
-    private trunkHooks?: TrunkHooks
+    private trunkHooks?: TrunkHooks,
+    private getGlabPath: () => string = () => ""
   ) {
     super(leaf);
     this.githubToken = githubToken;
@@ -286,6 +290,7 @@ export class RepoDetailView extends ItemView {
       this.pendingScrollToHash = undefined;
 
       void this.refreshGithubStatus(graph);
+      void this.refreshGitlabMrs();
       void this.refreshGas(graph);
       void this.fetchOriginIfDue();
     } catch (err) {
@@ -318,6 +323,24 @@ export class RepoDetailView extends ItemView {
     } finally {
       this.isFetchingOrigin = false;
     }
+  }
+
+  /** Open merge requests of a gitlab.com repo, read with glab. A failed read keeps the last good list. */
+  private async refreshGitlabMrs(): Promise<void> {
+    if (this.isFetchingGitlab) return;
+    this.isFetchingGitlab = true;
+    try {
+      const url = await getOriginUrl(this.repoPath);
+      const project = url ? parseGitlabRemote(url) : null;
+      if (!project) return;
+      this.openPrs = await fetchGitlabMrs(project, this.getGlabPath());
+    } catch (err) {
+      console.error(`GitLab merge request fetch failed for ${this.repoPath}:`, err);
+      return;
+    } finally {
+      this.isFetchingGitlab = false;
+    }
+    this.rerender();
   }
 
   private async refreshGithubStatus(graph: CommitGraph): Promise<void> {

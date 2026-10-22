@@ -62,7 +62,8 @@ export default class CodingDashboardPlugin extends Plugin {
               else delete this.settings.trunkOf[repoPath];
               void this.saveSettings();
             },
-          }
+          },
+          () => this.settings.glabPath
         )
     );
 
@@ -300,6 +301,19 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.ghPath)
           .onChange(async (value) => {
             this.plugin.settings.ghPath = value.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(this.containerEl)
+      .setName("glab path")
+      .setDesc("Where the GitLab CLI lives, used to show open merge requests on repos with a gitlab.com origin. Leave blank to find it automatically.")
+      .addText((text) =>
+        text
+          .setPlaceholder("/opt/homebrew/bin/glab")
+          .setValue(this.plugin.settings.glabPath)
+          .onChange(async (value) => {
+            this.plugin.settings.glabPath = value.trim();
             await this.plugin.saveSettings();
           })
       );
