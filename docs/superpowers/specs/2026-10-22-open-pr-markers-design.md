@@ -28,13 +28,14 @@ Out:
 
 - **At rest:** a purple badge `#42 → dev` after the tip of the PR's branch. The tip ring takes the
   CI colour: green passing, red failing, amber running, none when unknown.
-- **On hover or focus:** a dashed purple line from the badge to a hollow ring on the target
+- **On hover:** a dashed purple line from the badge to a hollow ring on the target
   branch's line (at the target's tip), plus a tooltip: title, author, target, CI.
 - **On click or Enter:** pins the preview open. Click again, Esc, or a click on empty graph unpins.
   One pin at a time, same as ghost branches.
 - **Opening the PR:** clicking the `#42` text of a pinned badge opens the PR on GitHub. Plain click
   on an unpinned badge only pins.
-- **Several PRs on one tip:** badges stack.
+- **Several PRs on one branch:** badges sit side by side on the branch's row.
+- **Near the right edge:** a badge that would run past the window flips to the left of the tip.
 - The badge is a pill, a shape no other marker uses (dots, rings, diamond, ghost square).
 
 ## Design
@@ -84,12 +85,12 @@ buildPrMarkers({ prs, ledger, scene, status }): PrMarker[]
 - Matching is by name, not by commit hash, so a PR still shows when its tip is not among the
   queried hashes.
 - Badge x is the tip's x plus a small gap, y is the branch's row. A PR whose tip is outside the
-  visible window gets no badge. PRs from one branch stack, one badge height apart.
+  visible window gets no badge. PRs from one branch sit side by side. The badge starts after the furthest side's tip (so it never covers commits on one side only), or flips left of it when it would pass the window's right edge.
 
 ### 3. Drawing and interaction: `src/views/pr-draw.ts`
 
 - `g.cd-pr-badge`: pill plus text, `tabindex=0`, `role=button`, `aria-label` naming the PR number,
-  title and target. Hover and focus preview; click or Enter pins.
+  title and target. Hover previews; click or Enter pins (keyboard users get the link by pinning, since a repaint on focus would drop focus).
 - Preview line, ring and pinned state draw into `g.cd-pr-marks`, rebuilt on each change.
 - Pinned state is a module-level map keyed by repo path in `repo-detail-render.ts`, like the ghost
   pin. A pin whose PR is no longer open is dropped. Esc and a click on empty graph unpin; the click
@@ -105,7 +106,7 @@ On fetch failure the last good `openPrs` stays, as `githubStatus` does today.
 ### 5. Errors and limits
 
 - No token, a non-GitHub remote, or a failed fetch: nothing drawn, no new error UI.
-- Only the newest 50 open PRs are fetched, as today.
+- Only the first 50 open PRs are fetched (no ordering is asked for), as today.
 - `refreshGithubStatus` returns early when there are no hashes; PRs follow the same path, so a repo
   with no drawn commits shows none.
 

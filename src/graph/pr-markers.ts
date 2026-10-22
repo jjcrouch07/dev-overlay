@@ -4,7 +4,6 @@ import type { LedgerScene } from "./ledger-scene";
 
 export const PR_BADGE_GAP_PX = 10;
 export const PR_BADGE_HEIGHT_PX = 20;
-export const PR_STACK_PX = 22;
 export const PR_RING_RADIUS_PX = 7;
 const WINDOW_MARGIN_PX = 12;
 const CHAR_PX = 6.6;
@@ -48,8 +47,9 @@ export function buildPrMarkers(i: { prs: OpenPr[]; ledger: Ledger; scene: Ledger
   const rowY = new Map(scene.rows.map((r) => [r.id, r.y]));
   const rowOfName = (name: string): string | undefined =>
     name === ledger.mainName ? "main" : ledger.branches.find((b) => b.names.some((n) => n.name === name))?.id;
-  const stacked = new Map<string, number>();
   const out: PrMarker[] = [];
+  // Badges of one branch row, laid out side by side after the loop: where the row's lines end, and which markers.
+  const groups = new Map<string, { anchorX: number; at: number[] }>();
   for (const pr of i.prs) {
     const row = ledger.branches.find((b) => b.names.some((n) => n.name === pr.head));
     const y = row ? rowY.get(row.id) : undefined;
@@ -70,16 +70,19 @@ export function buildPrMarkers(i: { prs: OpenPr[]; ledger: Ledger; scene: Ledger
     const numText = `#${pr.number}`;
     const targetText = `→ ${pr.base}`;
     const numWidth = numText.length * CHAR_PX;
-    const index = stacked.get(row.id) ?? 0;
-    stacked.set(row.id, index + 1);
+    // After the furthest side's tip, so the pill never covers commits that are on one side only.
+    const sideXs = row.sides.map((side) => scene.xOfHash(side.tipHash)).filter((x): x is number => x !== undefined);
+    const group = groups.get(row.id) ?? { anchorX: Math.max(tipX, ...sideXs), at: [] };
+    group.at.push(out.length);
+    groups.set(row.id, group);
     out.push({
       id: `pr:${pr.number}`,
       pr,
       ci,
       tipX,
       rowY: y,
-      badgeX: tipX + PR_BADGE_GAP_PX,
-      badgeY: y + index * PR_STACK_PX,
+      badgeX: 0,
+      badgeY: y,
       width: PAD_PX * 2 + numWidth + NUM_GAP_PX + targetText.length * CHAR_PX,
       numText,
       numWidth,
@@ -87,6 +90,17 @@ export function buildPrMarkers(i: { prs: OpenPr[]; ledger: Ledger; scene: Ledger
       tooltip: `${numText} ${pr.title} · ${pr.head} → ${pr.base} · by ${pr.author} · ${CI_WORDS[ci]}`,
       target,
     });
+  }
+  // Side by side on the row's own line, so a badge never spills into the next row. A group that would run past the
+  // window's right edge (a fresh tip is always near it) goes to the left of the tip instead.
+  for (const { anchorX, at } of groups.values()) {
+    const total = at.reduce((sum, i) => sum + out[i].width, 0) + PR_BADGE_GAP_PX * (at.length - 1);
+    let x = anchorX + PR_BADGE_GAP_PX;
+    if (x + total > right) x = Math.max(left, anchorX - PR_BADGE_GAP_PX - total);
+    for (const i of at) {
+      out[i].badgeX = x;
+      x += out[i].width + PR_BADGE_GAP_PX;
+    }
   }
   return out;
 }

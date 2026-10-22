@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPrMarkers, PR_BADGE_GAP_PX, PR_STACK_PX } from "../../src/graph/pr-markers";
+import { buildPrMarkers, PR_BADGE_GAP_PX } from "../../src/graph/pr-markers";
 import type { OpenPr } from "../../src/github/github-status";
 import type { Ledger } from "../../src/graph/ledger-model";
 import type { LedgerScene } from "../../src/graph/ledger-scene";
@@ -76,9 +76,29 @@ describe("buildPrMarkers", () => {
     expect(m.target?.x).toBe(400);
   });
 
-  it("stacks two PRs on the same tip so the badges do not overlap", () => {
+  it("lays two PRs from one branch side by side on the row, so neither spills into the next row", () => {
     const out = buildPrMarkers({ prs: [pr(), pr({ number: 43, base: "main" })], ledger, scene: sceneOf(XS) });
-    expect(out.map((m) => m.badgeY)).toEqual([154, 154 + PR_STACK_PX]);
+    expect(out.map((m) => m.badgeY)).toEqual([154, 154]);
+    expect(out[1].badgeX).toBe(out[0].badgeX + out[0].width + PR_BADGE_GAP_PX);
+  });
+
+  it("flips the badge to the left of the tip when it would run past the window's right edge", () => {
+    const [m] = buildPrMarkers({ prs: [pr()], ledger, scene: sceneOf({ ...XS, g2: 690 }) });
+    expect(m.badgeX + m.width).toBeLessThanOrEqual(690 - PR_BADGE_GAP_PX);
+    expect(m.tipX).toBe(690);
+  });
+
+  it("flips a whole side-by-side group together at the right edge", () => {
+    const out = buildPrMarkers({ prs: [pr(), pr({ number: 43, base: "main" })], ledger, scene: sceneOf({ ...XS, g2: 690 }) });
+    const right = Math.max(...out.map((m) => m.badgeX + m.width));
+    expect(right).toBeLessThanOrEqual(690 - PR_BADGE_GAP_PX);
+    expect(out[1].badgeX).toBeGreaterThan(out[0].badgeX);
+  });
+
+  it("puts the badge after the furthest side's tip, so unpushed commits stay uncovered, while the ring stays on the GitHub tip", () => {
+    const [m] = buildPrMarkers({ prs: [pr()], ledger, scene: sceneOf({ ...XS, g2: 330, m2: 420 }) });
+    expect(m.tipX).toBe(330);
+    expect(m.badgeX).toBe(420 + PR_BADGE_GAP_PX);
   });
 
   it("reads CI from the status map by head commit, defaulting to none", () => {
