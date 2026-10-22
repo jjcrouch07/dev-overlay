@@ -862,6 +862,18 @@
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-leg { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.7; pointer-events: none; }
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-tick { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; opacity: 0.8; pointer-events: none; }
 .cd-graph-svg g.cd-ghost-marks text.cd-ghost-label { font-size: 11px; font-family: var(--font-monospace); fill: var(--cd-lane-color, var(--text-normal)); pointer-events: none; paint-order: stroke; stroke: var(--background-primary); stroke-width: 3px; stroke-linejoin: round; }
+.cd-graph-svg g.cd-pr-marks g.cd-pr-badge { outline: none; cursor: pointer; }
+.cd-graph-svg g.cd-pr-marks .cd-pr-pill { fill: var(--color-purple); }
+.cd-graph-svg g.cd-pr-marks g.cd-pr-badge:focus-visible .cd-pr-pill { stroke: var(--interactive-accent); stroke-width: 3; }
+.cd-graph-svg g.cd-pr-marks text.cd-pr-num { font-size: 11px; font-weight: 600; font-family: var(--font-monospace); fill: #fff; }
+.cd-graph-svg g.cd-pr-marks text.cd-pr-num:hover { text-decoration: underline; }
+.cd-graph-svg g.cd-pr-marks text.cd-pr-target { font-size: 11px; font-family: var(--font-monospace); fill: #fff; pointer-events: none; }
+.cd-graph-svg g.cd-pr-marks .cd-pr-ci { fill: none; stroke: var(--color-purple); stroke-width: 2.5; pointer-events: none; }
+.cd-graph-svg g.cd-pr-marks .cd-pr-ci-passing { stroke: var(--color-green); }
+.cd-graph-svg g.cd-pr-marks .cd-pr-ci-failing { stroke: var(--color-red); }
+.cd-graph-svg g.cd-pr-marks .cd-pr-ci-running { stroke: var(--color-yellow); }
+.cd-graph-svg g.cd-pr-marks .cd-pr-link { fill: none; stroke: var(--color-purple); stroke-width: 2; stroke-dasharray: 5 4; pointer-events: none; }
+.cd-graph-svg g.cd-pr-marks .cd-pr-ring { fill: none; stroke: var(--color-purple); stroke-width: 2; pointer-events: none; }
 
 /* ---------- new project dialog ---------- */
 .cd-np-tabs {
