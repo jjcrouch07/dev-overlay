@@ -234,7 +234,7 @@ const FETCH_TIMEOUT_MS = 30_000;
  * Refreshes the local copy of origin's refs (`git fetch --prune origin`). Never touches local branches
  * or the working tree. `--prune` drops the origin/* refs of branches deleted on the server: left behind they
  * look like live branches, so a merged-then-deleted branch would never show as a ghost. Runs unattended, so it must not hang on a prompt: terminal credential
- * prompts are disabled, and ssh is told to fail instead of asking. Returns false on any
+ * prompts are disabled, Git Credential Manager is told not to open a browser, and ssh is told to fail instead of asking. Returns false on any
  * failure (no remote, offline, auth needed, timeout) rather than throwing.
  */
 export async function fetchOrigin(repoPath: string): Promise<boolean> {
@@ -245,6 +245,9 @@ export async function fetchOrigin(repoPath: string): Promise<boolean> {
       env: {
         ...process.env,
         GIT_TERMINAL_PROMPT: "0",
+        // GIT_TERMINAL_PROMPT only stops git's own prompts. Git Credential Manager opens a browser sign-in on its own
+        // unless told not to, so an unattended fetch of a repo it has no login for would pop a page up.
+        GCM_INTERACTIVE: "never",
         GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes",
       },
     });

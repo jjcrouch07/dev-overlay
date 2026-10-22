@@ -1,6 +1,6 @@
 // test/scanner/fetch-origin.test.ts
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile, readFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -44,6 +44,27 @@ describe("fetchOrigin", () => {
 
     expect(await fetchOrigin(repoPath)).toBe(true);
     expect(await getOriginTipHash(repoPath, "main")).not.toBe(before);
+  });
+
+  it("tells Git Credential Manager never to open a browser or ask anything, whatever the user's own environment says", async () => {
+    // A hook runs inside the fetch with the fetch's environment, so it shows what git was given.
+    const seen = join(root, "gcm-seen.txt");
+    const hook = join(repoPath, ".git", "hooks", "reference-transaction");
+    await writeFile(hook, `#!/bin/sh\nprintf '%s' "$GCM_INTERACTIVE" > '${seen}'\n`);
+    await chmod(hook, 0o755);
+    const saved = process.env.GCM_INTERACTIVE;
+    process.env.GCM_INTERACTIVE = "auto";
+    try {
+      await git(otherPath, "checkout", "-q", "main");
+      await git(otherPath, "commit", "--allow-empty", "-q", "-m", "so the fetch has something to update");
+      await git(otherPath, "push", "-q", "origin", "main");
+      expect(await fetchOrigin(repoPath)).toBe(true);
+      expect(await readFile(seen, "utf8")).toBe("never");
+    } finally {
+      if (saved === undefined) delete process.env.GCM_INTERACTIVE;
+      else process.env.GCM_INTERACTIVE = saved;
+      await rm(hook, { force: true });
+    }
   });
 
   it("does not touch the local branch or working tree", async () => {
