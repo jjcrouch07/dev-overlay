@@ -5,11 +5,35 @@ export interface GithubStatusMap {
   };
 }
 
+export interface OpenPr {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  /** headRefName: the branch the PR comes from. */
+  head: string;
+  /** baseRefName: the branch it would merge into. */
+  base: string;
+  /** headRefOid: the commit at the PR's tip. */
+  headHash: string;
+}
+
+interface RawPrNode {
+  number?: number;
+  title?: string;
+  url?: string;
+  headRefName?: string;
+  baseRefName?: string;
+  headRefOid?: string;
+  isCrossRepository?: boolean;
+  author?: { login?: string } | null;
+}
+
 interface RawRepositoryPayload {
-  pullRequests?: { nodes: { number: number; headRefOid: string }[] };
+  pullRequests?: { nodes: RawPrNode[] };
   [alias: string]:
     | { statusCheckRollup: { state: string } | null }
-    | { nodes: { number: number; headRefOid: string }[] }
+    | { nodes: RawPrNode[] }
     | undefined;
 }
 
@@ -43,10 +67,32 @@ export function parseGithubResponse(rawJson: unknown, commitHashes: string[]): G
 
   const prNodes = repository.pullRequests?.nodes ?? [];
   for (const pr of prNodes) {
+    if (pr.headRefOid === undefined || pr.number === undefined) continue;
     if (result[pr.headRefOid]) {
       result[pr.headRefOid].prNumber = pr.number;
     }
   }
 
   return result;
+}
+
+/** The open, same-repository PRs in a GraphQL response. Nodes missing a branch name are dropped. */
+export function parseOpenPrs(rawJson: unknown): OpenPr[] {
+  const parsed = rawJson as { data?: { repository?: { pullRequests?: { nodes?: RawPrNode[] } } } };
+  const nodes = parsed.data?.repository?.pullRequests?.nodes ?? [];
+  const out: OpenPr[] = [];
+  for (const n of nodes) {
+    if (n.isCrossRepository) continue;
+    if (!n.headRefName || !n.baseRefName || n.number === undefined || !n.headRefOid) continue;
+    out.push({
+      number: n.number,
+      title: n.title ?? "",
+      url: n.url ?? "",
+      author: n.author?.login ?? "unknown",
+      head: n.headRefName,
+      base: n.baseRefName,
+      headHash: n.headRefOid,
+    });
+  }
+  return out;
 }

@@ -56,36 +56,37 @@ interface OpenPr {
 ```
 
 `parseGithubResponse` keeps returning `GithubStatusMap` unchanged and a new `parseOpenPrs`
-returns `OpenPr[]` (skipping `isCrossRepository`). Both read the same response; `fetchGithubStatus`
-returns `{ status, prs }`. CI colour for a PR is looked up by `headHash` in the status map; a PR
-whose head commit was not in the queried hashes gets "none".
+returns `OpenPr[]` (skipping `isCrossRepository`). Both read the same response. A new
+`fetchGithubData` returns `{ status, prs }`; `fetchGithubStatus` stays and returns the status map.
+CI colour for a PR is looked up by `headHash` in the status map; a PR whose head commit was not in
+the queried hashes gets "none".
 
-### 2. Model: `src/graph/pr-markers.ts` (pure, no I/O)
+### 2. Model and geometry: `src/graph/pr-markers.ts` (pure, no I/O)
 
 ```ts
 interface PrMarker {
+  id: string;                 // `pr:${number}`
   pr: OpenPr;
-  tipHash: string;          // tip of the strand named pr.head
-  targetLane: number | null;// track named pr.base, null when not drawn
   ci: "passing" | "failing" | "running" | "none";
+  tipX: number; rowY: number; // the branch tip and its row
+  badgeX: number; badgeY: number; width: number;
+  numText: string; numWidth: number; targetText: string; tooltip: string;
+  target: { x: number; y: number } | null; // ring on the target's line; null when not drawn
 }
-buildPrMarkers({ prs, tracks, status }): PrMarker[]
+buildPrMarkers({ prs, ledger, scene, status }): PrMarker[]
 ```
 
-- The branch is the track strand whose name equals `pr.head` (either side). No strand, no marker.
-- The target is the track whose names include `pr.base`; the trunk counts. Not drawn gives
-  `targetLane: null`, so the badge shows and the hover line and ring are left out.
+- The branch is the ledger row whose names include `pr.head` (either side); the tip is its GitHub
+  side's tip, else the first side. No row, no marker.
+- The target is the row whose names include `pr.base`; the trunk counts. Not drawn, or the same row
+  as the branch, gives `target: null`, so the badge shows and the hover line and ring are left out.
+  The ring sits at the end of the target's line, clamped into the window.
 - Matching is by name, not by commit hash, so a PR still shows when its tip is not among the
   queried hashes.
+- Badge x is the tip's x plus a small gap, y is the branch's row. A PR whose tip is outside the
+  visible window gets no badge. PRs from one branch stack, one badge height apart.
 
-### 3. Scene: `src/graph/pr-scene.ts` (pure)
-
-Reads the ledger scene like `ghost-scene.ts`. Badge x is `scene.xOfHash(tipHash)` plus a small
-gap, y is the strand's row. The target ring sits at the target's tip x on the target's row.
-A marker whose tip is outside the visible window gets no badge. Stacking offsets badges on the
-same tip by one badge height.
-
-### 4. Drawing and interaction: `src/views/pr-draw.ts`
+### 3. Drawing and interaction: `src/views/pr-draw.ts`
 
 - `g.cd-pr-badge`: pill plus text, `tabindex=0`, `role=button`, `aria-label` naming the PR number,
   title and target. Hover and focus preview; click or Enter pins.
@@ -95,13 +96,13 @@ same tip by one badge height.
   that ends a drag-to-pan does not.
 - Tooltip uses the existing `showTooltip`. Colours reuse existing tokens plus one new purple.
 
-### 5. Data flow
+### 4. Data flow
 
-`refreshGithubStatus` (repo-detail-view) -> `fetchGithubStatus` -> `RepoDetailData.openPrs` ->
-`buildPrMarkers` with the tracks -> `buildPrScene` -> `drawPrMarks`, called after the ghost draw.
+`refreshGithubStatus` (repo-detail-view) -> `fetchGithubData` -> `RepoDetailData.openPrs` ->
+`buildPrMarkers` with the ledger and ledger scene -> `drawPrMarks`, called after the ghost draw.
 On fetch failure the last good `openPrs` stays, as `githubStatus` does today.
 
-### 6. Errors and limits
+### 5. Errors and limits
 
 - No token, a non-GitHub remote, or a failed fetch: nothing drawn, no new error UI.
 - Only the newest 50 open PRs are fetched, as today.
@@ -111,7 +112,7 @@ On fetch failure the last good `openPrs` stays, as `githubStatus` does today.
 ## Testing
 
 - Unit: `parseOpenPrs` (fields, fork skipped, empty), `buildPrMarkers` (match by head name, target
-  found, target missing, no strand, CI lookup, several PRs on one tip), `buildPrScene` (stacking,
+  found, target missing, no row, CI lookup, several PRs on one tip, stacking and
   out-of-window).
 - Existing `github-status` tests keep passing unchanged.
 - Run `npm test` and the build. Check in the running app on a repo with an open PR and say so; if
