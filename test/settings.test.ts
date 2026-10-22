@@ -9,5 +9,6 @@ describe("DEFAULT_SETTINGS", () => {
 
   it("has an empty gh path (auto-detect)", () => {
     expect(DEFAULT_SETTINGS.ghPath).toBe("");
+    expect(DEFAULT_SETTINGS.glabPath).toBe("");
   });
 });

@@ -203,6 +203,16 @@ export async function getGithubRemote(
   return { owner: match[1], repo: match[2] };
 }
 
+/** The url origin points at, or null when there is no origin. */
+export async function getOriginUrl(repoPath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], { cwd: repoPath });
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** The host origin points at (github.com, gitlab.com, ...), or null when there is no origin or its url has no host. */
 export async function getRemoteHost(repoPath: string): Promise<string | null> {
   let stdout: string;

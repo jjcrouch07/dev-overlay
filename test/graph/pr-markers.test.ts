@@ -107,6 +107,13 @@ describe("buildPrMarkers", () => {
     expect(buildPrMarkers({ prs: [pr()], ledger, scene: sceneOf(XS) })[0].ci).toBe("none");
   });
 
+  it("shows a GitLab merge request as !N, with the CI it brought along", () => {
+    const [m] = buildPrMarkers({ prs: [pr({ number: 6, prefix: "!", ci: "running" })], ledger, scene: sceneOf(XS), status: { h1: { ciStatus: "failing" } } });
+    expect(m.numText).toBe("!6");
+    expect(m.ci).toBe("running");
+    expect(m.tooltip).toContain("!6 Add login form");
+  });
+
   it("writes a tooltip with number, title, branches, author and CI", () => {
     const status = { h1: { ciStatus: "passing" as const } };
     const [m] = buildPrMarkers({ prs: [pr()], ledger, scene: sceneOf(XS), status });

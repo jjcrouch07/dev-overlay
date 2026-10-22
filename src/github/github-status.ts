@@ -16,6 +16,10 @@ export interface OpenPr {
   base: string;
   /** headRefOid: the commit at the PR's tip. */
   headHash: string;
+  /** What goes before the number: `#` for a GitHub PR (the default), `!` for a GitLab merge request. */
+  prefix?: "#" | "!";
+  /** CI state when the source already knows it (GitLab); GitHub's comes from the status map by `headHash`. */
+  ci?: "passing" | "failing" | "running" | "none";
 }
 
 interface RawPrNode {
