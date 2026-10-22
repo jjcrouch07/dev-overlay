@@ -26,6 +26,10 @@ describe("styles.css", () => {
     }
   });
 
+  it("styles the sign-in warning chip", () => {
+    expect(css).toContain("cd-signin-warning");
+  });
+
   it("styles every class the PR marks emit", () => {
     for (const live of ["cd-pr-badge", "cd-pr-pill", "cd-pr-num", "cd-pr-target", "cd-pr-ci", "cd-pr-ci-passing", "cd-pr-ci-failing", "cd-pr-ci-running", "cd-pr-link", "cd-pr-ring"]) {
       expect(css, live).toContain(live);

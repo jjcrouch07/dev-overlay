@@ -238,6 +238,21 @@ const FETCH_TIMEOUT_MS = 30_000;
  * failure (no remote, offline, auth needed, timeout) rather than throwing.
  */
 export async function fetchOrigin(repoPath: string): Promise<boolean> {
+  return (await fetchOriginDetailed(repoPath)).ok;
+}
+
+export type FetchFailureReason = "auth" | "offline" | "other";
+export type FetchResult = { ok: true } | { ok: false; reason: FetchFailureReason; message: string };
+
+/** Why a fetch failed, from what git printed: the sign-in was refused or could not be asked for, the remote was out of reach, or something else. */
+export function classifyFetchFailure(stderr: string): FetchFailureReason {
+  if (/terminal prompts disabled|Cannot prompt because user interactivity|Authentication failed|Invalid username or (?:token|password)|Permission denied \(publickey|could not read (?:Username|Password)/i.test(stderr)) return "auth";
+  if (/Could not resolve host|Network is unreachable|Failed to connect|Couldn't connect|timed out|No route to host|Connection refused/i.test(stderr)) return "offline";
+  return "other";
+}
+
+/** Same fetch as fetchOrigin, but says why it failed so the view can tell a lost sign-in from being offline. */
+export async function fetchOriginDetailed(repoPath: string): Promise<FetchResult> {
   try {
     await execFileAsync("git", ["fetch", "--quiet", "--prune", "origin"], {
       cwd: repoPath,
@@ -251,9 +266,11 @@ export async function fetchOrigin(repoPath: string): Promise<boolean> {
         GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes",
       },
     });
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (err) {
+    const e = err as { stderr?: string; message?: string; killed?: boolean };
+    const message = (e.stderr || e.message || "").trim();
+    return { ok: false, reason: e.killed ? "offline" : classifyFetchFailure(message), message };
   }
 }
 
