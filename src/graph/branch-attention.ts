@@ -8,30 +8,31 @@ export interface BranchAttention {
   unpublished: { count: number | null; text: string } | null;
 }
 
-function unpublishedFor(sync: BranchSync | undefined): BranchAttention["unpublished"] {
+function unpublishedFor(sync: BranchSync | undefined, remote: string): BranchAttention["unpublished"] {
+  const where = remote.toUpperCase();
   if (!sync) return null;
   if (sync.state === "noUpstream") {
     // The branch NAME isn't on GitHub, but its commits may be (merged into main, or under another
     // branch). Only commits that are on no GitHub branch at all count as missing.
-    if (sync.notOnGithub === undefined) return { count: null, text: "NOT ON GITHUB" };
-    return sync.notOnGithub > 0 ? commitsText(sync.notOnGithub) : null;
+    if (sync.notOnGithub === undefined) return { count: null, text: `NOT ON ${where}` };
+    return sync.notOnGithub > 0 ? commitsText(sync.notOnGithub, where) : null;
   }
   if (sync.state === "ahead" || sync.state === "diverged") {
     const missing = sync.aheadNew ?? sync.ahead; // aheadNew: of the ahead commits, on no GitHub branch
-    return missing > 0 ? commitsText(missing) : null;
+    return missing > 0 ? commitsText(missing, where) : null;
   }
   return null;
 }
 
-function commitsText(count: number): { count: number; text: string } {
-  return { count, text: `${count} COMMIT${count === 1 ? "" : "S"} NOT ON GITHUB` };
+function commitsText(count: number, where: string): { count: number; text: string } {
+  return { count, text: `${count} COMMIT${count === 1 ? "" : "S"} NOT ON ${where}` };
 }
 
 /**
  * Per lane: is it waiting to be merged into the trunk, and is any of its work missing from GitHub?
  * A branch that adds nothing beyond the trunk has nothing left to merge, so it is never "unmerged".
  */
-export function computeBranchAttention(graph: CommitGraph, branchSync: BranchSync[]): Map<number, BranchAttention> {
+export function computeBranchAttention(graph: CommitGraph, branchSync: BranchSync[], remote = "GitHub"): Map<number, BranchAttention> {
   const syncByName = new Map(branchSync.map((s) => [s.name, s]));
   const lanesWithCommits = new Set(graph.commits.map((c) => c.lane));
   return new Map(
@@ -39,7 +40,7 @@ export function computeBranchAttention(graph: CommitGraph, branchSync: BranchSyn
       lane.index,
       {
         unmerged: lane.index !== 0 && !lane.merged && lanesWithCommits.has(lane.index),
-        unpublished: unpublishedFor(syncByName.get(lane.branchName)),
+        unpublished: unpublishedFor(syncByName.get(lane.branchName), remote),
       },
     ])
   );

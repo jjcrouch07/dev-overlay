@@ -2,6 +2,7 @@ import { layoutTimeline, type LaidOutCommit } from "../graph/layout-graph";
 import { computeTimelineTicks } from "../graph/timeline-ticks";
 import { dayRangeFor, defaultWeek, lastCommitWeek, type WeekWindow } from "../graph/week-window";
 import { computeBranchAttention } from "../graph/branch-attention";
+import { remoteWords } from "../remote-label";
 import { tracksFromGraph } from "../graph/build-tracks";
 import { buildLedger } from "../graph/ledger-model";
 import { highlightFor } from "../graph/ledger-highlight";
@@ -46,6 +47,8 @@ export interface RepoDetailData {
   selectedWorktreePath?: string;
   githubStatus?: GithubStatusMap;
   githubSyncStatus?: GithubSyncStatus;
+  /** What origin is called in the text: "GitHub" (the default) or "origin" for any other host. */
+  remoteName?: string;
   /** Per-branch comparison with origin; feeds the attention banner above the graph. */
   branchSync?: BranchSync[];
   /** Apps Script live-version check. Absent when the repo has no .clasp.json. */
@@ -83,6 +86,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     selectedWorktreePath: data.selectedWorktreePath,
     githubStatus: data.githubStatus,
     branchSync: data.branchSync,
+    remoteName: data.remoteName,
     gas: data.gas,
     ghosts: data.ghosts,
     // Only the state, not the timestamp — a sync attempt that lands on the
@@ -272,7 +276,8 @@ export function renderRepoDetail(
 
   // Which branches are waiting to be merged into the trunk, and which have work that isn't on
   // GitHub: a banner above the graph names them (the graph shows them only when zoomed in).
-  const attention = computeBranchAttention(data.graph, data.branchSync ?? []);
+  const remote = data.remoteName ?? "GitHub";
+  const attention = computeBranchAttention(data.graph, data.branchSync ?? [], remote);
   const unmergedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unmerged);
   const unpublishedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unpublished);
   if (unmergedLanes.length > 0 || unpublishedLanes.length > 0) {
@@ -292,7 +297,7 @@ export function renderRepoDetail(
     if (unpublishedLanes.length > 0) {
       addLine(
         "cd-attention-unpublished",
-        "Not on GitHub",
+        `Not on ${remote}`,
         unpublishedLanes.map((l) => {
           const n = attention.get(l.index)!.unpublished!.count;
           return n === null ? l.branchName : `${l.branchName} (${n})`;
@@ -770,7 +775,8 @@ export function renderRepoDetail(
     tick.addEventListener("animationend", () => tick.classList.remove("cd-tick-flash"), { once: true });
   }
 
-  const sideWords = (side: string | undefined): string =>
+  const sideWords = (side: string | undefined): string => remoteWords(sideWordsOnGithub(side), remote);
+  const sideWordsOnGithub = (side: string | undefined): string =>
     !model.hasGithub
       ? "on your machine"
       : side === "github"
@@ -786,7 +792,7 @@ export function renderRepoDetail(
     if (c.authorName) parts.push(c.authorName);
     parts.push(sideWords(c.side));
     const lane = laneByIndex.get(c.lane);
-    if (c.isMerge && lane?.route) parts.push(describeMergeRoute(lane.branchName, mainLabel, lane.route, lane.mergedInto));
+    if (c.isMerge && lane?.route) parts.push(remoteWords(describeMergeRoute(lane.branchName, mainLabel, lane.route, lane.mergedInto), remote));
     return parts.join(" · ");
   }
 
@@ -805,11 +811,11 @@ export function renderRepoDetail(
           })
         : "";
       const hasWorktree = branch.names.some((n) => worktreeBranches.has(n.name));
-      return [branch.names.map((n) => n.name).join(" / "), sentence, branch.where, hasWorktree ? "has an active worktree" : ""].filter(Boolean).join(" · ");
+      return [branch.names.map((n) => n.name).join(" / "), sentence, remoteWords(branch.where, remote), hasWorktree ? "has an active worktree" : ""].filter(Boolean).join(" · ");
     }
     const name = ledger.names.find((r) => r.id === rowId);
     if (name) {
-      return `${name.name} is a branch name on a ${name.onMain ? mainLabel : "branch"} commit from ${name.dateText}, ${name.where}. No commits of its own: it was fast-forwarded in, never committed to, or left behind as the trunk moved on. Git does not record which.`;
+      return `${name.name} is a branch name on a ${name.onMain ? mainLabel : "branch"} commit from ${name.dateText}, ${remoteWords(name.where, remote)}. No commits of its own: it was fast-forwarded in, never committed to, or left behind as the trunk moved on. Git does not record which.`;
     }
     return "";
   }
@@ -839,7 +845,7 @@ export function renderRepoDetail(
               ? `${local} only on your machine, the rest on both`
               : "on both";
     return [
-      `${first === last ? first : `${first} to ${last}`} · ${commits.length} commits · ${where}`,
+      `${first === last ? first : `${first} to ${last}`} · ${commits.length} commits · ${remoteWords(where, remote)}`,
       ...commits.slice(0, 3).map((c) => `${shortHash(c.hash)} ${c.message}`),
       ...(commits.length > 3 ? [`+ ${commits.length - 3} more`] : []),
     ].join(" · ");

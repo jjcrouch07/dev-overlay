@@ -74,6 +74,14 @@ describe("attention banner above the graph", () => {
     expect(line.textContent).toContain("3");
   });
 
+  it("says origin, not GitHub, when the remote isn't GitHub", () => {
+    const c = document.createElement("div");
+    renderRepoDetail(c, { ...base, branchSync: unpublishedSync, remoteName: "origin" }, deps);
+    const line = banner(c)!.querySelector(".cd-attention-unpublished") as HTMLElement;
+    expect(line.textContent).toContain("Not on origin");
+    expect(line.textContent).not.toContain("GitHub");
+  });
+
   it("omits a line that has nothing to say", () => {
     const b = banner(render())!;
     expect(b.querySelector(".cd-attention-unpublished")).toBeNull();

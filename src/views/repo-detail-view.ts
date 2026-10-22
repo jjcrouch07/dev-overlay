@@ -13,8 +13,10 @@ import {
   getReachableHashes,
   fetchOrigin,
   getGithubRemote,
+  getRemoteHost,
   getHeadCommit,
 } from "../scanner/git-log";
+import { remoteLabel } from "../remote-label";
 import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
 import { findGhostBranches } from "../graph/ghost-branches";
 import { buildFileTree } from "../scanner/file-tree";
@@ -236,9 +238,10 @@ export class RepoDetailView extends ItemView {
       // is no origin/<trunk> ref, and the checked-out worktree may be on a
       // different branch than trunk entirely (final review Important #7).
       const originHash = await getOriginTipHash(this.repoPath, trunkName);
-      const [ahead, branchSync] = await Promise.all([
+      const [ahead, branchSync, remoteHost] = await Promise.all([
         originHash && trunkTip ? getAheadCount(this.repoPath, originHash, trunkTip.tipHash) : 0,
         getBranchSync(this.repoPath, branchTips),
+        getRemoteHost(this.repoPath),
       ]);
 
       this.lastLocalData = {
@@ -248,6 +251,7 @@ export class RepoDetailView extends ItemView {
         originHash,
         ahead,
         branchSync,
+        remoteName: remoteLabel(remoteHost),
         ghosts: findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName }),
         fileTree,
         worktrees,

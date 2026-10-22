@@ -67,6 +67,13 @@ describe("computeBranchAttention: not on GitHub", () => {
     expect(unpublished(sync("open", "behind", { behind: 5 }))).toBeNull();
   });
 
+  it("names the remote it was told about instead of GitHub", () => {
+    const r = (s: BranchSync) => computeBranchAttention(graph, [s], "origin").get(1)?.unpublished;
+    expect(r(sync("open", "noUpstream"))).toEqual({ count: null, text: "NOT ON ORIGIN" });
+    expect(r(sync("open", "noUpstream", { notOnGithub: 3 }))).toEqual({ count: 3, text: "3 COMMITS NOT ON ORIGIN" });
+    expect(r(sync("open", "ahead", { ahead: 1, aheadNew: 1 }))).toEqual({ count: 1, text: "1 COMMIT NOT ON ORIGIN" });
+  });
+
   it("applies to the trunk too", () => {
     const r = computeBranchAttention(graph, [sync("main", "ahead", { ahead: 2 })]);
     expect(r.get(0)?.unpublished).toEqual({ count: 2, text: "2 COMMITS NOT ON GITHUB" });

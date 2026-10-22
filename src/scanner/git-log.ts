@@ -194,6 +194,21 @@ export async function getGithubRemote(
   return { owner: match[1], repo: match[2] };
 }
 
+/** The host origin points at (github.com, gitlab.com, ...), or null when there is no origin or its url has no host. */
+export async function getRemoteHost(repoPath: string): Promise<string | null> {
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], { cwd: repoPath }));
+  } catch {
+    return null;
+  }
+  const url = stdout.trim();
+  const scheme = /^[a-z+]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url); // https://me@host/..., ssh://git@host:22/...
+  if (scheme) return scheme[1].toLowerCase();
+  const scp = /^(?:[^@/]+@)?([^:/]+):/.exec(url); // git@host:owner/repo
+  return scp ? scp[1].toLowerCase() : null;
+}
+
 const FETCH_TIMEOUT_MS = 30_000;
 
 /**
