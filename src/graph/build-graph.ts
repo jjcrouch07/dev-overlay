@@ -164,13 +164,57 @@ export function buildCommitGraph(
   const landedAt = new Map<number, string | null>(); // lane index -> commit it merged into the trunk at
   const tippedAt = new Map<number, string>(); // lane index -> date of its newest tip commit
 
-  const otherBranches = branchTips
+  const reachFrom = (tips: string[]): Set<string> => {
+    const seen = new Set<string>();
+    const pending = [...tips];
+    while (pending.length > 0) {
+      const hash = pending.pop()!;
+      if (seen.has(hash)) continue;
+      seen.add(hash);
+      pending.push(...(byHash.get(hash)?.parents ?? []));
+    }
+    return seen;
+  };
+  const trunkReach = reachFrom(tipHashesOf(trunkTip));
+  const ownCommits = new Map<string, { tips: string[]; reach: Set<string>; own: Set<string> }>();
+  for (const branch of branchTips) {
+    if (branch.name === trunkName) continue;
+    const tips = tipHashesOf(branch);
+    const reach = reachFrom(tips);
+    ownCommits.set(branch.name, { tips, reach, own: new Set([...reach].filter((h) => !trunkReach.has(h))) });
+  }
+
+  // Branches are walked oldest tip first, and the first to reach a commit keeps it. Two exceptions,
+  // where git cannot say which branch came first and the date guess goes wrong:
+  //  - a branch whose tip another branch already contains goes first (the other one is built on it);
+  //  - two branches that split after sharing commits: the bigger one keeps the shared commits,
+  //    so the smaller one reads as forked from it. Without this, whichever tip happens to be older
+  //    takes every shared commit, even when the other branch is the original that kept growing.
+  const walksBefore = (a: BranchTip, b: BranchTip): boolean => {
+    const ia = ownCommits.get(a.name)!;
+    const ib = ownCommits.get(b.name)!;
+    const aInB = ia.tips.every((t) => ib.reach.has(t));
+    const bInA = ib.tips.every((t) => ia.reach.has(t));
+    if (aInB !== bInA) return aInB;
+    if (aInB) return false; // the same commits: keep the date order
+    if (ia.own.size === ib.own.size) return false;
+    const shares = [...ia.own].some((h) => ib.own.has(h));
+    return shares && ia.own.size > ib.own.size;
+  };
+  const byTipDate = branchTips
     .filter((b) => b.name !== trunkName)
     .sort((a, b) => {
       const ca = byHash.get(a.tipHash)?.authorDate ?? "";
       const cb = byHash.get(b.tipHash)?.authorDate ?? "";
       return ca.localeCompare(cb);
     });
+  // Each branch goes in date order, but ahead of the first branch it should be walked before (which
+  // can be several places back: unrelated branches in between don't stop it).
+  const otherBranches: BranchTip[] = [];
+  for (const branch of byTipDate) {
+    const at = otherBranches.findIndex((placed) => walksBefore(branch, placed));
+    otherBranches.splice(at === -1 ? otherBranches.length : at, 0, branch);
+  }
 
   otherBranches.forEach((branch, i) => {
     const laneIndex = i + 1;
