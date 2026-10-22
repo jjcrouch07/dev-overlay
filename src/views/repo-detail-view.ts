@@ -56,6 +56,12 @@ const FETCH_INTERVAL_MS = 5 * 60_000;
 // on any repo with more than a few hundred commits.
 const MAX_GITHUB_QUERY_COMMITS = 100;
 
+/** Which branch a repo's graph is measured against, remembered per repo. */
+export interface TrunkHooks {
+  getTrunk: (repoPath: string) => string | undefined;
+  setTrunk: (repoPath: string, branch: string | null) => void;
+}
+
 interface RepoDetailViewState {
   repoName?: string;
   repoPath?: string;
@@ -104,7 +110,8 @@ export class RepoDetailView extends ItemView {
     leaf: WorkspaceLeaf,
     githubToken: string,
     private onHideRepo?: (repoPath: string) => void,
-    private gasHooks?: GasHooks
+    private gasHooks?: GasHooks,
+    private trunkHooks?: TrunkHooks
   ) {
     super(leaf);
     this.githubToken = githubToken;
@@ -221,7 +228,8 @@ export class RepoDetailView extends ItemView {
         return;
       }
 
-      const trunkName = pickTrunkBranch(branchTips);
+      const chosenTrunk = this.trunkHooks?.getTrunk(this.repoPath);
+      const trunkName = pickTrunkBranch(branchTips, chosenTrunk);
       const remoteTips = await getRemoteBranchTips(this.repoPath);
       // With a GitHub copy of the trunk both sides are drawn together, so each commit knows which
       // sides it is on; without one there is nothing to compare with.
@@ -252,6 +260,9 @@ export class RepoDetailView extends ItemView {
         ahead,
         branchSync,
         remoteName: remoteLabel(remoteHost),
+        ...(this.trunkHooks
+          ? { trunk: { current: trunkName, options: branchTips.map((t) => t.name).sort(), chosen: Boolean(chosenTrunk && chosenTrunk === trunkName) } }
+          : {}),
         ghosts: findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName }),
         fileTree,
         worktrees,
@@ -400,6 +411,10 @@ export class RepoDetailView extends ItemView {
         }
       },
       onRefresh: this.manualRefresh,
+      onChangeTrunk: (branch: string | null) => {
+        this.trunkHooks?.setTrunk(this.repoPath, branch);
+        void this.refresh(true);
+      },
       onSelectWorktree: (path: string) => {
         this.selectedWorktreePath = path;
         this.pendingScrollToHash = this.lastLocalData?.worktrees?.find((wt) => wt.path === path)?.lastCommitHash;

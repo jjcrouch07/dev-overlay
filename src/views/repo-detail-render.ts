@@ -49,6 +49,8 @@ export interface RepoDetailData {
   githubSyncStatus?: GithubSyncStatus;
   /** What origin is called in the text: "GitHub" (the default) or "origin" for any other host. */
   remoteName?: string;
+  /** The branch the graph is measured against, and the branches to choose from. `chosen` is false when the trunk was picked automatically (absent counts as chosen). */
+  trunk?: { current: string; options: string[]; chosen?: boolean };
   /** Per-branch comparison with origin; feeds the attention banner above the graph. */
   branchSync?: BranchSync[];
   /** Apps Script live-version check. Absent when the repo has no .clasp.json. */
@@ -87,6 +89,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     githubStatus: data.githubStatus,
     branchSync: data.branchSync,
     remoteName: data.remoteName,
+    trunk: data.trunk,
     gas: data.gas,
     ghosts: data.ghosts,
     // Only the state, not the timestamp — a sync attempt that lands on the
@@ -110,6 +113,8 @@ export interface RepoDetailCallbacks {
   onHideRepo?: (repoPath: string) => void;
   /** Refresh button: fetch origin and re-read the repo. The button is hidden when this is missing. */
   onRefresh?: () => Promise<void>;
+  /** Trunk picker: a branch name, or null to go back to picking automatically. The picker is hidden when this is missing. */
+  onChangeTrunk?: (branch: string | null) => void;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -227,6 +232,35 @@ export function renderRepoDetail(
       }, 1000);
     });
     header.appendChild(hideButton);
+  }
+  if (data.trunk && callbacks.onChangeTrunk) {
+    const { current, options } = data.trunk;
+    const onChangeTrunk = callbacks.onChangeTrunk;
+    const picker = document.createElement("label");
+    picker.className = "cd-trunk-picker";
+    picker.title = "The branch the graph measures everything against";
+    const pickerLabel = document.createElement("span");
+    pickerLabel.textContent = "Trunk";
+    const pickerSelect = document.createElement("select");
+    pickerSelect.className = "cd-trunk-select";
+    const auto = document.createElement("option");
+    auto.value = "";
+    auto.textContent = `Automatic (${current})`;
+    pickerSelect.appendChild(auto);
+    for (const name of options) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      pickerSelect.appendChild(option);
+    }
+    pickerSelect.value = data.trunk.chosen === false ? "" : current;
+    pickerSelect.addEventListener("change", () => {
+      if (pickerSelect.disabled) return;
+      pickerSelect.disabled = true; // the graph is redrawn from scratch once the choice lands
+      onChangeTrunk(pickerSelect.value === "" ? null : pickerSelect.value);
+    });
+    picker.append(pickerLabel, pickerSelect);
+    header.appendChild(picker);
   }
   pageWrapper.appendChild(header);
 

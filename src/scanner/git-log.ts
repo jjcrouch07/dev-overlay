@@ -120,8 +120,10 @@ export async function getReachableHashes(
   }
 }
 
-export function pickTrunkBranch(branchTips: BranchTip[]): string {
+/** The branch everything is measured against: the user's choice when that branch still exists, else main, master, or the first by name. */
+export function pickTrunkBranch(branchTips: BranchTip[], chosen?: string): string {
   const names = branchTips.map((b) => b.name);
+  if (chosen && names.includes(chosen)) return chosen;
   if (names.includes("main")) return "main";
   if (names.includes("master")) return "master";
   return [...names].sort()[0] ?? "main";

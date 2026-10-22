@@ -360,6 +360,18 @@
   padding: 2px 8px;
   line-height: 1.4;
 }
+.cd-trunk-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.cd-trunk-select {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+}
 .cd-zoom-bar .cd-refresh {
   margin-left: auto;
   display: inline-flex;
