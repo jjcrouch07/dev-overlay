@@ -30,6 +30,7 @@ import { findGasProjects } from "../gas/gas-projects";
 import { createClasp } from "../gas/clasp";
 import { checkGasLive, orderCandidates, keepLastGood } from "../gas/gas-live";
 import type { GasCache, GasProject, GasView } from "../gas/types";
+import { createManualRefresh } from "./manual-refresh";
 
 export interface GasHooks {
   getClaspPath(): string;
@@ -87,6 +88,15 @@ export class RepoDetailView extends ItemView {
   // position the click handler set on the previous render's now-destroyed
   // DOM. One-shot: never carried into a later, unrelated re-render.
   private pendingScrollToHash: string | undefined;
+  // The Refresh button. Fetches regardless of lastOriginFetchAt, and restarts that clock so the
+  // timer doesn't fetch again right behind it.
+  private manualRefresh = createManualRefresh({
+    fetchOrigin: async () => {
+      this.lastOriginFetchAt = Date.now();
+      return fetchOrigin(this.repoPath);
+    },
+    refresh: () => this.refresh(true),
+  });
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -385,6 +395,7 @@ export class RepoDetailView extends ItemView {
           return hljs.highlightAuto(code).value;
         }
       },
+      onRefresh: this.manualRefresh,
       onSelectWorktree: (path: string) => {
         this.selectedWorktreePath = path;
         this.pendingScrollToHash = this.lastLocalData?.worktrees?.find((wt) => wt.path === path)?.lastCommitHash;

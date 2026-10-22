@@ -360,6 +360,29 @@
   padding: 2px 8px;
   line-height: 1.4;
 }
+.cd-zoom-bar .cd-refresh {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cd-refresh-icon {
+  display: inline-block;
+}
+.cd-refresh.cd-refreshing {
+  cursor: progress;
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cd-refresh.cd-refreshing .cd-refresh-icon {
+    animation: cd-refresh-spin 0.9s linear infinite;
+  }
+}
+@keyframes cd-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 .cd-graph-svg {
   display: block;
