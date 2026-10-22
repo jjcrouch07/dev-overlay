@@ -49,8 +49,10 @@ export interface RepoDetailData {
   githubSyncStatus?: GithubSyncStatus;
   /** What origin is called in the text: "GitHub" (the default) or "origin" for any other host. */
   remoteName?: string;
-  /** The branch the graph is measured against, and the branches to choose from. `chosen` is false when the trunk was picked automatically (absent counts as chosen). */
-  trunk?: { current: string; options: string[]; chosen?: boolean };
+  /** The branch work is merged into when it isn't the trunk (e.g. Development); drives "not merged" and its wording. */
+  mergeTarget?: string;
+  /** The picker: the branch merging is measured against, the branches to choose from, and what Automatic would pick. `chosen` is false when it was picked automatically (absent counts as chosen). */
+  trunk?: { current: string; options: string[]; chosen?: boolean; auto?: string };
   /** Per-branch comparison with origin; feeds the attention banner above the graph. */
   branchSync?: BranchSync[];
   /** Apps Script live-version check. Absent when the repo has no .clasp.json. */
@@ -90,6 +92,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     branchSync: data.branchSync,
     remoteName: data.remoteName,
     trunk: data.trunk,
+    mergeTarget: data.mergeTarget,
     gas: data.gas,
     ghosts: data.ghosts,
     // Only the state, not the timestamp — a sync attempt that lands on the
@@ -158,6 +161,7 @@ export function renderRepoDetail(
   const now = data.now ?? Date.now();
 
   const mainLabel = data.graph.lanes[0]?.branchName ?? "main";
+  const targetLabel = data.mergeTarget ?? mainLabel;
   const model = data.graph.tracks ?? tracksFromGraph(data.graph);
   const graphCommitsByHash = new Map(data.graph.commits.map((c) => [c.hash, c]));
   const laneByIndex = new Map(data.graph.lanes.map((l) => [l.index, l]));
@@ -238,14 +242,14 @@ export function renderRepoDetail(
     const onChangeTrunk = callbacks.onChangeTrunk;
     const picker = document.createElement("label");
     picker.className = "cd-trunk-picker";
-    picker.title = "The branch the graph measures everything against";
+    picker.title = "The branch work is merged into: \"not merged\" is measured against it";
     const pickerLabel = document.createElement("span");
     pickerLabel.textContent = "Trunk";
     const pickerSelect = document.createElement("select");
     pickerSelect.className = "cd-trunk-select";
     const auto = document.createElement("option");
     auto.value = "";
-    auto.textContent = `Automatic (${current})`;
+    auto.textContent = `Automatic (${data.trunk.auto ?? current})`;
     pickerSelect.appendChild(auto);
     for (const name of options) {
       const option = document.createElement("option");
@@ -339,7 +343,7 @@ export function renderRepoDetail(
       );
     }
     if (unmergedLanes.length > 0) {
-      addLine("cd-attention-unmerged", `Not merged into ${mainLabel}`, unmergedLanes.map((l) => l.branchName));
+      addLine("cd-attention-unmerged", `Not merged into ${targetLabel}`, unmergedLanes.map((l) => l.branchName));
     }
     graphContainer.appendChild(bar);
   }
@@ -842,6 +846,7 @@ export function renderRepoDetail(
             ...(at ? { mergeDate: formatCommitDate(at.authorDate) } : {}),
             ...(lane.mergedInto && lane.mergedInto.hash === branch.mergeHash ? { mergedHereInto: lane.mergedInto.branchName } : {}),
             unmerged: attention.get(branch.laneIndex)?.unmerged ?? false,
+            targetLabel,
           })
         : "";
       const hasWorktree = branch.names.some((n) => worktreeBranches.has(n.name));

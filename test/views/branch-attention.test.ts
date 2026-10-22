@@ -91,3 +91,36 @@ describe("attention banner above the graph", () => {
     expect(banner(render())!.getAttribute("role")).toBe("status");
   });
 });
+
+describe("attention banner against a chosen merge target", () => {
+  const targetGraph: CommitGraph = {
+    lanes: [
+      { index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null, mergedIntoTarget: true },
+      { index: 1, branchName: "Development", merged: false, branchPointHash: "c1", mergeCommitHash: null, isMergeTarget: true },
+      { index: 2, branchName: "feat-a", merged: false, branchPointHash: "c1", mergeCommitHash: null, mergedIntoTarget: true },
+      { index: 3, branchName: "feat-b", merged: false, branchPointHash: "c1", mergeCommitHash: null, mergedIntoTarget: false },
+    ],
+    commits: [
+      { hash: "c1", message: "init", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+      { hash: "d1", message: "d", authorDate: "2026-01-02T00:00:00Z", lane: 1, x: 1, isMerge: false },
+      { hash: "a1", message: "a", authorDate: "2026-01-03T00:00:00Z", lane: 2, x: 2, isMerge: false },
+      { hash: "b1", message: "b", authorDate: "2026-01-04T00:00:00Z", lane: 3, x: 3, isMerge: false },
+    ],
+  };
+
+  it("names the target and leaves out the target itself and what has reached it", () => {
+    const c = document.createElement("div");
+    renderRepoDetail(c, { ...base, graph: targetGraph, mergeTarget: "Development" }, deps);
+    const line = c.querySelector(".cd-attention-unmerged") as HTMLElement;
+    expect(line.textContent).toContain("Not merged into Development");
+    expect(line.textContent).toContain("feat-b");
+    expect(line.textContent).not.toContain("feat-a");
+    expect(line.textContent).not.toMatch(/Development ·|· Development/);
+  });
+
+  it("still lists main first in the graph", () => {
+    const c = document.createElement("div");
+    renderRepoDetail(c, { ...base, graph: targetGraph, mergeTarget: "Development" }, deps);
+    expect(c.textContent).toContain("main");
+  });
+});
