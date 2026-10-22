@@ -54,6 +54,14 @@ export default class CodingDashboardPlugin extends Plugin {
               this.settings.gasCache = cache;
               void this.saveSettings();
             },
+          },
+          {
+            getTrunk: (repoPath) => this.settings.trunkOf[repoPath],
+            setTrunk: (repoPath, branch) => {
+              if (branch) this.settings.trunkOf[repoPath] = branch;
+              else delete this.settings.trunkOf[repoPath];
+              void this.saveSettings();
+            },
           }
         )
     );
@@ -219,6 +227,7 @@ export default class CodingDashboardPlugin extends Plugin {
       ...saved,
       hiddenRepos: saved.hiddenRepos ?? [],
       gasCache: saved.gasCache ?? {},
+      trunkOf: saved.trunkOf ?? {},
       repoGroups: grouping.groups,
       repoGroupOf: grouping.assignment,
     };

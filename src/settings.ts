@@ -16,6 +16,8 @@ export interface CodingDashboardSettings {
   repoGroups: RepoGroup[];
   /** Repo path -> group id. */
   repoGroupOf: Record<string, string>;
+  /** Repo path -> the branch its graph is measured against, when it isn't main (e.g. a class repo that merges into Development). */
+  trunkOf: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: CodingDashboardSettings = {
@@ -27,4 +29,5 @@ export const DEFAULT_SETTINGS: CodingDashboardSettings = {
   gasCache: {},
   repoGroups: [],
   repoGroupOf: {},
+  trunkOf: {},
 };

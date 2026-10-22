@@ -192,6 +192,18 @@ describe("pickTrunkBranch", () => {
     ).toBe("master");
   });
 
+  it("uses the branch the user chose when it exists", () => {
+    const tips = [
+      { name: "Development", tipHash: "a" },
+      { name: "main", tipHash: "b" },
+    ];
+    expect(pickTrunkBranch(tips, "Development")).toBe("Development");
+  });
+
+  it("ignores a chosen branch that no longer exists", () => {
+    expect(pickTrunkBranch([{ name: "main", tipHash: "b" }], "Development")).toBe("main");
+  });
+
   it("falls back to the alphabetically first branch otherwise", () => {
     expect(
       pickTrunkBranch([

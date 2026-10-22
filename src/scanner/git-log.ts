@@ -120,8 +120,10 @@ export async function getReachableHashes(
   }
 }
 
-export function pickTrunkBranch(branchTips: BranchTip[]): string {
+/** The branch everything is measured against: the user's choice when that branch still exists, else main, master, or the first by name. */
+export function pickTrunkBranch(branchTips: BranchTip[], chosen?: string): string {
   const names = branchTips.map((b) => b.name);
+  if (chosen && names.includes(chosen)) return chosen;
   if (names.includes("main")) return "main";
   if (names.includes("master")) return "master";
   return [...names].sort()[0] ?? "main";
@@ -192,6 +194,21 @@ export async function getGithubRemote(
   const match = GITHUB_SSH_RE.exec(url) ?? GITHUB_HTTPS_RE.exec(url);
   if (!match) return null;
   return { owner: match[1], repo: match[2] };
+}
+
+/** The host origin points at (github.com, gitlab.com, ...), or null when there is no origin or its url has no host. */
+export async function getRemoteHost(repoPath: string): Promise<string | null> {
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], { cwd: repoPath }));
+  } catch {
+    return null;
+  }
+  const url = stdout.trim();
+  const scheme = /^[a-z+]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url); // https://me@host/..., ssh://git@host:22/...
+  if (scheme) return scheme[1].toLowerCase();
+  const scp = /^(?:[^@/]+@)?([^:/]+):/.exec(url); // git@host:owner/repo
+  return scp ? scp[1].toLowerCase() : null;
 }
 
 const FETCH_TIMEOUT_MS = 30_000;

@@ -36,6 +36,11 @@ describe("styles.css", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*cd-refresh-spin/);
   });
 
+  it("styles the trunk picker", () => {
+    expect(css).toContain(".cd-trunk-picker");
+    expect(css).toContain(".cd-trunk-select");
+  });
+
   it("keeps the attention banner and the CI/PR glyph styles", () => {
     expect(css).toContain(".cd-attention-");
     expect(css).toContain(".cd-node-ci");
