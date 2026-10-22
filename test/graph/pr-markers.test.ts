@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPrMarkers, PR_BADGE_GAP_PX } from "../../src/graph/pr-markers";
+import { buildPrMarkers, prReservePx, PR_BADGE_GAP_PX } from "../../src/graph/pr-markers";
 import type { OpenPr } from "../../src/github/github-status";
 import type { Ledger } from "../../src/graph/ledger-model";
 import type { LedgerScene } from "../../src/graph/ledger-scene";
@@ -82,17 +82,15 @@ describe("buildPrMarkers", () => {
     expect(out[1].badgeX).toBe(out[0].badgeX + out[0].width + PR_BADGE_GAP_PX);
   });
 
-  it("flips the badge to the left of the tip when it would run past the window's right edge", () => {
+  it("always puts the badge to the right of the tip, even at the window's right edge", () => {
     const [m] = buildPrMarkers({ prs: [pr()], ledger, scene: sceneOf({ ...XS, g2: 690 }) });
-    expect(m.badgeX + m.width).toBeLessThanOrEqual(690 - PR_BADGE_GAP_PX);
-    expect(m.tipX).toBe(690);
+    expect(m.badgeX).toBe(690 + PR_BADGE_GAP_PX);
   });
 
-  it("flips a whole side-by-side group together at the right edge", () => {
+  it("keeps a side-by-side group to the right of the tip at the right edge", () => {
     const out = buildPrMarkers({ prs: [pr(), pr({ number: 43, base: "main" })], ledger, scene: sceneOf({ ...XS, g2: 690 }) });
-    const right = Math.max(...out.map((m) => m.badgeX + m.width));
-    expect(right).toBeLessThanOrEqual(690 - PR_BADGE_GAP_PX);
-    expect(out[1].badgeX).toBeGreaterThan(out[0].badgeX);
+    expect(out[0].badgeX).toBe(690 + PR_BADGE_GAP_PX);
+    expect(out[1].badgeX).toBe(out[0].badgeX + out[0].width + PR_BADGE_GAP_PX);
   });
 
   it("puts the badge after the furthest side's tip, so unpushed commits stay uncovered, while the ring stays on the GitHub tip", () => {
@@ -124,5 +122,23 @@ describe("buildPrMarkers", () => {
     const [m] = buildPrMarkers({ prs: [pr()], ledger, scene: sceneOf(XS) });
     expect(m.width).toBeGreaterThan(m.numWidth);
     expect(m.numWidth).toBeGreaterThan(0);
+  });
+});
+
+describe("prReservePx", () => {
+  it("is zero when there are no open PRs", () => {
+    expect(prReservePx([])).toBe(0);
+  });
+
+  it("makes room for one badge plus its gap", () => {
+    const [m] = buildPrMarkers({ prs: [pr()], ledger, scene: sceneOf(XS) });
+    expect(prReservePx([pr()])).toBe(m.width + PR_BADGE_GAP_PX);
+  });
+
+  it("makes room for the widest group on one branch, badges side by side", () => {
+    const a = buildPrMarkers({ prs: [pr(), pr({ number: 43, base: "release/long-name" })], ledger, scene: sceneOf(XS) });
+    const other = pr({ number: 50, head: "fix/date", base: "main" });
+    const reserve = prReservePx([pr(), pr({ number: 43, base: "release/long-name" }), other]);
+    expect(reserve).toBe(a[0].width + PR_BADGE_GAP_PX + a[1].width + PR_BADGE_GAP_PX);
   });
 });

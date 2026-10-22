@@ -24,7 +24,7 @@ import { drawGasMarks, type GasBounds } from "./gas-draw";
 import { drawGhosts, type GhostUi } from "./ghost-draw";
 import { buildGhostMarkers } from "../graph/ghost-scene";
 import { drawPrMarks, type PrUi } from "./pr-draw";
-import { buildPrMarkers } from "../graph/pr-markers";
+import { buildPrMarkers, prReservePx } from "../graph/pr-markers";
 import type { GhostBranch } from "../graph/ghost-branches";
 import { gasBarContent, renderGasBar } from "./gas-bar";
 
@@ -597,7 +597,9 @@ export function renderRepoDetail(
   // Ledger columns: names and start on the left, where it ended and who has it on the right, the time axis between.
   let columns = columnLayout(DEFAULT_GRAPH_WIDTH_PX);
   let graphLeftPx = columns.left + 24;
-  let graphRightPx = columns.right + 24;
+  // Open PRs hang their badges to the right of the last tip, so the graph leaves room for the widest group.
+  const prRoomPx = prReservePx(data.openPrs ?? []);
+  let graphRightPx = columns.right + 24 + prRoomPx;
 
   // Empty repo / single commit: epochEndMs - epochStartMs is 0. Clamp to a ±1 day window around
   // the single timestamp so pxPerMinute never divides by zero.
@@ -976,7 +978,7 @@ export function renderRepoDetail(
 
     columns = columnLayout(currentContainerWidth());
     graphLeftPx = columns.left + 24;
-    graphRightPx = columns.right + 24;
+    graphRightPx = columns.right + 24 + prRoomPx;
     const containerWidth = currentContainerWidth();
     const effectiveWidth = currentEffectiveWidth();
     const rangeMinutes = (visibleEndMs - visibleStartMs) / 60000;
