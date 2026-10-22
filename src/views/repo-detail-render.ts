@@ -104,6 +104,8 @@ export interface RepoDetailCallbacks {
   highlight: (code: string, fileName: string) => string;
   onSelectWorktree?: (path: string) => void;
   onHideRepo?: (repoPath: string) => void;
+  /** Refresh button: fetch origin and re-read the repo. The button is hidden when this is missing. */
+  onRefresh?: () => Promise<void>;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -358,6 +360,34 @@ export function renderRepoDetail(
   zoomInButton.textContent = "+";
   zoomInButton.type = "button";
   zoomBar.append(zoomOutButton, zoomResetButton, lastCommitButton, todayButton, zoomInButton);
+
+  const onRefresh = callbacks.onRefresh;
+  if (onRefresh) {
+    const refreshButton = document.createElement("button");
+    refreshButton.className = "cd-refresh";
+    refreshButton.type = "button";
+    refreshButton.title = "Fetch origin and re-read this repo now";
+    const refreshIcon = document.createElement("span");
+    refreshIcon.className = "cd-refresh-icon";
+    refreshIcon.setAttribute("aria-hidden", "true");
+    refreshIcon.textContent = "↻";
+    const refreshLabel = document.createElement("span");
+    refreshLabel.textContent = "Refresh";
+    refreshButton.append(refreshIcon, refreshLabel);
+    refreshButton.addEventListener("click", () => {
+      if (refreshButton.disabled) return;
+      refreshButton.disabled = true;
+      refreshButton.classList.add("cd-refreshing");
+      refreshButton.setAttribute("aria-busy", "true");
+      const done = () => {
+        refreshButton.disabled = false;
+        refreshButton.classList.remove("cd-refreshing");
+        refreshButton.removeAttribute("aria-busy");
+      };
+      onRefresh().then(done, done);
+    });
+    zoomBar.appendChild(refreshButton);
+  }
 
   graphContainer.appendChild(zoomBar);
 

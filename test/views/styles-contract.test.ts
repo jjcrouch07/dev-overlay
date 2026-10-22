@@ -30,6 +30,12 @@ describe("styles.css", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*cd-tick-flash/);
   });
 
+  it("styles the refresh button and spins it only when motion is allowed", () => {
+    expect(css).toContain(".cd-refresh");
+    expect(css).toContain(".cd-refreshing");
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*cd-refresh-spin/);
+  });
+
   it("keeps the attention banner and the CI/PR glyph styles", () => {
     expect(css).toContain(".cd-attention-");
     expect(css).toContain(".cd-node-ci");
