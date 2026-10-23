@@ -67,7 +67,13 @@ function displayLaneOrder(
 export function buildCommitGraph(
   commits: CommitInfo[],
   branchTips: BranchTip[],
-  trunkName: string
+  trunkName: string,
+  /**
+   * The branch the user picked to measure merging against, when it isn't the trunk. It keeps the history it
+   * shares with any other branch (git cannot say which was first, and the picked one is the integration branch),
+   * so another name on one of its commits reads as sitting there, and a branch that split off reads as forked from it.
+   */
+  pickedName?: string
 ): CommitGraph {
   const byHash = new Map(commits.map((c) => [c.hash, c]));
 
@@ -195,6 +201,12 @@ export function buildCommitGraph(
     const ib = ownCommits.get(b.name)!;
     const aInB = ia.tips.every((t) => ib.reach.has(t));
     const bInA = ib.tips.every((t) => ia.reach.has(t));
+    // The picked branch goes first against any branch it shares commits with, so it keeps them and the other
+    // branch reads as forked from it. That covers a branch whose tip it contains (the same commit counts).
+    if (pickedName !== undefined && (a.name === pickedName || b.name === pickedName)) {
+      const related = aInB || bInA || [...ia.own].some((h) => ib.own.has(h));
+      if (related) return a.name === pickedName;
+    }
     if (aInB !== bInA) return aInB;
     if (aInB) return false; // the same commits: keep the date order
     if (ia.own.size === ib.own.size) return false;
