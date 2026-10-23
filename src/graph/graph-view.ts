@@ -91,9 +91,10 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
   };
   const yourMain = ancestorsOf([localTips.find((t) => t.name === trunkName)?.tipHash]);
   const githubMain = ancestorsOf([remoteTips.find((t) => t.name === trunkName)?.tipHash]);
+  const pickedName = mergeTarget && mergeTarget !== trunkName ? mergeTarget : undefined;
   let graph: CommitGraph = canUseRemote
-    ? buildCommitGraph(commits, unionTips(localTips, remoteTips), trunkName)
-    : buildCommitGraph(commits, localTips, trunkName);
+    ? buildCommitGraph(commits, unionTips(localTips, remoteTips), trunkName, pickedName)
+    : buildCommitGraph(commits, localTips, trunkName, pickedName);
   if (canUseRemote && localReach && remoteReach) {
     graph = {
       ...graph,
