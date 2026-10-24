@@ -106,6 +106,9 @@ describe("classifyFetchFailure", () => {
       "remote: Invalid username or token. Password authentication is not supported for Git operations.\nfatal: Authentication failed for 'https://github.com/o/r.git/'",
       "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
       "fatal: could not read Password for 'https://me@gitlab.com': terminal prompts disabled",
+      // GitLab group with SAML SSO, session expired: captured from the CS 351 repo.
+      "remote: Cannot find valid SSO session. Please login via your group's SSO at https://gitlab.com/groups/pcci/-/saml/sso?token=abc\nfatal: unable to access 'https://gitlab.com/pcci/x.git/': The requested URL returned error: 403",
+      "fatal: unable to access 'https://gitlab.com/o/r.git/': The requested URL returned error: 401",
     ]) {
       expect(classifyFetchFailure(text), text).toBe("auth");
     }
