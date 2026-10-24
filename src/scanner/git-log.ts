@@ -246,7 +246,7 @@ export type FetchResult = { ok: true } | { ok: false; reason: FetchFailureReason
 
 /** Why a fetch failed, from what git printed: the sign-in was refused or could not be asked for, the remote was out of reach, or something else. */
 export function classifyFetchFailure(stderr: string): FetchFailureReason {
-  if (/terminal prompts disabled|Cannot prompt because user interactivity|Authentication failed|Invalid username or (?:token|password)|Permission denied \(publickey|could not read (?:Username|Password)/i.test(stderr)) return "auth";
+  if (/terminal prompts disabled|Cannot prompt because user interactivity|Authentication failed|Invalid username or (?:token|password)|Permission denied \(publickey|could not read (?:Username|Password)|Cannot find valid SSO session|returned error: 40[13]\b/i.test(stderr)) return "auth";
   if (/Could not resolve host|Network is unreachable|Failed to connect|Couldn't connect|timed out|No route to host|Connection refused/i.test(stderr)) return "offline";
   return "other";
 }
