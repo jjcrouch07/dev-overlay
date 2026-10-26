@@ -96,6 +96,7 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     el(g, "line", { x1: line.x0, x2: line.x1, y1: line.y, y2: line.y }, `cd-ledger-strand cd-ledger-strand-${line.side} cd-lane-${line.colorSlot}`);
   }
   for (const link of scene.links) {
+    if (link.kind === "fork") continue; // drawn only while the row is pointed at, see apply()
     const g = timelineRows.get(link.rowId);
     const geom = rowById.get(link.rowId);
     if (!g || !geom) continue;
@@ -298,6 +299,13 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     if (h.ring) {
       const x = scene.xOfHash(h.ring);
       if (x !== undefined) el(layer, "circle", { cx: x, cy: y, r: 9 }, `cd-ledger-ring cd-lane-${slot}`);
+    }
+    const fork = scene.links.find((l) => l.rowId === rowId && l.kind === "fork");
+    const forkFromY = fork?.fromRowId ? rowYOf(fork.fromRowId) : undefined;
+    const ownY = rowById.get(rowId)?.y;
+    if (fork && forkFromY !== undefined && ownY !== undefined) {
+      el(layer, "path", { d: `M${fork.x} ${forkFromY} L${fork.toX ?? fork.x} ${ownY}`, fill: "none" }, `cd-ledger-forklink cd-lane-${slot}`);
+      el(layer, "circle", { cx: fork.x, cy: forkFromY, r: 9 }, `cd-ledger-forkring cd-lane-${slot}`);
     }
     env.onRoute?.(rowId);
   }

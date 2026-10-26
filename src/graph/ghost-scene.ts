@@ -126,7 +126,9 @@ export function buildGhostStrand(marker: GhostMarker, w: GhostWindow): GhostStra
   const y = marker.y - GHOST_LIFT_PX;
   const xOf = (iso: string): number => w.xOfMs(Date.parse(iso));
   const forkRaw = xOf(ghost.fork?.authorDate ?? ghost.commits[0]?.authorDate ?? ghost.mergedAt);
-  const x0 = Math.max(forkRaw, w.left);
+  // The line starts at the branch's first commit; the leg stays at the commit it forked from.
+  const firstRaw = ghost.commits.length > 0 ? Math.min(...ghost.commits.map((c) => xOf(c.authorDate))) : forkRaw;
+  const x0 = Math.max(Math.min(Math.max(firstRaw, forkRaw), marker.x), w.left);
   const nested: GhostMarker[] = [];
   for (const inner of ghost.nested) {
     const x = xOf(inner.mergedAt);
