@@ -3,6 +3,9 @@ import { confirmDialog } from "./views/confirm-modal";
 import { promptText } from "./views/text-prompt-modal";
 import { GROUP_COLORS, addGroup, assignRepo, deleteGroup, readGrouping, recolorGroup, renameGroup, type Grouping } from "./repo-groups";
 import { addHidden, removeHidden } from "./hidden-repos";
+import { checkDeleteSafety, gatherRisks, runDeleteRepo } from "./delete-repo";
+import { DeleteRepoModal } from "./views/delete-repo-modal";
+import { existsSync, statSync } from "node:fs";
 import { DashboardView, DASHBOARD_VIEW_TYPE } from "./views/dashboard-view";
 import { RepoDetailView, REPO_DETAIL_VIEW_TYPE } from "./views/repo-detail-view";
 import { DEFAULT_SETTINGS, type CodingDashboardSettings } from "./settings";
@@ -63,7 +66,8 @@ export default class CodingDashboardPlugin extends Plugin {
               void this.saveSettings();
             },
           },
-          () => this.settings.glabPath
+          () => this.settings.glabPath,
+          (repoPath) => this.deleteRepo(repoPath.split("/").pop() ?? repoPath, repoPath)
         )
     );
 
@@ -156,6 +160,70 @@ export default class CodingDashboardPlugin extends Plugin {
     }
   }
 
+  private deleting = false;
+
+  /** Moves the folder to the macOS Trash. Swapped out in tests so they never touch the real Trash. */
+  trashItem: (path: string) => Promise<void> = (path) =>
+    (require("electron") as { shell: { trashItem: (p: string) => Promise<void> } }).shell.trashItem(path);
+
+  private checkDeleteSafety(path: string): string | null {
+    return checkDeleteSafety(path, {
+      roots: this.vaultRoot ? [this.vaultRoot] : [],
+      home: homedir(),
+      vaultRoot: this.vaultRoot,
+      isDirectory: (p) => {
+        try {
+          return statSync(p).isDirectory();
+        } catch {
+          return false;
+        }
+      },
+      hasGit: (p) => existsSync(join(p, ".git")),
+    });
+  }
+
+  /** Asks (listing what would be lost, typed-name gate), then moves the repo folder to the Trash. */
+  deleteRepo(name: string, path: string): void {
+    if (this.deleting) return;
+    const refusal = this.checkDeleteSafety(path);
+    if (refusal) {
+      new Notice(`Won't delete ${name}: ${refusal}`);
+      return;
+    }
+    this.deleting = true;
+    new DeleteRepoModal(
+      this.app,
+      {
+        name,
+        path,
+        risks: gatherRisks(path),
+        onDelete: async () => {
+          const result = await runDeleteRepo({
+            path,
+            checkSafety: () => this.checkDeleteSafety(path),
+            trash: (p) => this.trashItem(p),
+            afterDelete: async () => {
+              if (this.settings.hiddenRepos.includes(path)) {
+                this.settings.hiddenRepos = removeHidden(this.settings.hiddenRepos, path);
+                await this.saveSettings();
+              }
+              for (const leaf of this.app.workspace.getLeavesOfType(REPO_DETAIL_VIEW_TYPE)) {
+                if ((leaf.view as RepoDetailView).getRepoPath() === path) leaf.detach();
+              }
+              this.refreshDashboards();
+            },
+          });
+          if (result.ok) new Notice(`Moved ${name} to the Trash`);
+          else new Notice(`Couldn't delete ${name}: ${result.error}`);
+          return result;
+        },
+      },
+      () => {
+        this.deleting = false;
+      }
+    ).open();
+  }
+
   async unhideRepo(path: string): Promise<void> {
     this.settings.hiddenRepos = removeHidden(this.settings.hiddenRepos, path);
     await this.saveSettings();
@@ -210,6 +278,7 @@ export default class CodingDashboardPlugin extends Plugin {
     );
     menu.addSeparator();
     menu.addItem((item) => item.setTitle("Hide repo").onClick(() => void this.hideRepo(repo.name, repo.path)));
+    menu.addItem((item) => item.setTitle("Delete repo…").onClick(() => this.deleteRepo(repo.name, repo.path)));
     menu.showAtMouseEvent(event);
   }
 

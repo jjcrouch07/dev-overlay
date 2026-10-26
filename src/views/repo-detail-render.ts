@@ -122,6 +122,8 @@ export interface RepoDetailCallbacks {
   highlight: (code: string, fileName: string) => string;
   onSelectWorktree?: (path: string) => void;
   onHideRepo?: (repoPath: string) => void;
+  /** Delete repo button (moves the folder to the Trash after a confirm). Hidden when this is missing. */
+  onDeleteRepo?: (repoPath: string) => void;
   /** Refresh button: fetch origin and re-read the repo. The button is hidden when this is missing. */
   onRefresh?: () => Promise<void>;
   /** Trunk picker: a branch name, or null to go back to picking automatically. The picker is hidden when this is missing. */
@@ -254,6 +256,21 @@ export function renderRepoDetail(
       }, 1000);
     });
     header.appendChild(hideButton);
+  }
+  if (callbacks.onDeleteRepo) {
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "cd-delete-repo-detail";
+    deleteButton.textContent = "Delete repo";
+    deleteButton.title = "Move this repo's folder to the Trash";
+    deleteButton.addEventListener("click", () => {
+      if (deleteButton.disabled) return;
+      deleteButton.disabled = true; // the modal is async; one click opens one modal
+      callbacks.onDeleteRepo?.(data.repoPath);
+      setTimeout(() => {
+        deleteButton.disabled = false;
+      }, 1000);
+    });
+    header.appendChild(deleteButton);
   }
   if (data.trunk && callbacks.onChangeTrunk) {
     const { current, options } = data.trunk;

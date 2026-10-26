@@ -405,6 +405,29 @@ describe("renderRepoDetail", () => {
     expect(onHideRepo).toHaveBeenCalledWith("/repo");
   });
 
+  it("shows a Delete repo button next to Hide repo only when onDeleteRepo is given, one call per click burst", () => {
+    const base = {
+      onStartClaudeCode: () => {},
+      loadFileContent: async () => ({ isBinary: false, content: "" }),
+      highlight: (c: string) => c,
+      onHideRepo: () => {},
+    };
+    const without = document.createElement("div");
+    renderRepoDetail(without, data, base);
+    expect(without.querySelector(".cd-delete-repo-detail")).toBeNull();
+
+    const withDelete = document.createElement("div");
+    const onDeleteRepo = vi.fn();
+    renderRepoDetail(withDelete, data, { ...base, onDeleteRepo });
+    const button = withDelete.querySelector(".cd-delete-repo-detail") as HTMLButtonElement;
+    expect(button.textContent).toBe("Delete repo");
+    expect(button.previousElementSibling?.classList.contains("cd-hide-repo-detail")).toBe(true);
+    button.click();
+    button.click();
+    expect(onDeleteRepo).toHaveBeenCalledTimes(1);
+    expect(onDeleteRepo).toHaveBeenCalledWith("/repo");
+  });
+
   it("has no Apps Script bar when the repo has no .clasp.json", () => {
     const container = document.createElement("div");
     renderRepoDetail(container, data, { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c) => c });
