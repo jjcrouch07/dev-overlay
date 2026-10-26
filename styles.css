@@ -804,6 +804,12 @@
 .cd-graph-svg rect.cd-ledger-focusring { fill: none; stroke: transparent; stroke-width: 2; pointer-events: none; }
 .cd-graph-svg g.cd-ledger-name:focus-visible rect.cd-ledger-focusring { stroke: var(--interactive-accent); }
 .cd-graph-svg path.cd-ledger-worktree { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
+.cd-graph-svg g.cd-ledger-side-tag rect { stroke-width: 1; }
+.cd-graph-svg g.cd-ledger-side-tag text.cd-ledger-side-tag-text { font-size: 9px; font-family: var(--font-interface); }
+.cd-graph-svg g.cd-ledger-side-tag-local rect { fill: var(--background-primary); stroke: var(--text-error); }
+.cd-graph-svg g.cd-ledger-side-tag-local text.cd-ledger-side-tag-text { fill: var(--text-error); }
+.cd-graph-svg g.cd-ledger-side-tag-remote rect { fill: var(--background-secondary); stroke: var(--background-modifier-border); }
+.cd-graph-svg g.cd-ledger-side-tag-remote text.cd-ledger-side-tag-text { fill: var(--text-muted); }
 .cd-graph-svg line.cd-ledger-baseline { stroke: var(--background-modifier-border); stroke-width: 1; pointer-events: none; }
 .cd-graph-svg line.cd-ledger-strand { stroke: var(--cd-lane-color, var(--text-normal)); stroke-opacity: 0.7; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
 .cd-graph-svg line.cd-ledger-strand-machine { stroke-dasharray: 5 4; }

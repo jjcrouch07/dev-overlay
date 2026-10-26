@@ -11,6 +11,9 @@ const NAME_CHAR_PX = 6.6; // width of one character of the 11px monospace branch
 const STARTED_MAX = 24;
 const INDENT_PX = 14;
 const TICK_HALF_PX = 8;
+const TAG_CHAR_PX = 5.4; // width of one character of the 9px tag text
+const TAG_PAD_PX = 10;
+const TAG_HEIGHT_PX = 12;
 
 export interface ColumnLayout {
   left: number;
@@ -52,6 +55,8 @@ export interface LedgerDrawOptions {
   timelineRight: number;
   /** Magnification: the pinned columns are drawn with their rows stretched down the page by this much. */
   yScale: number;
+  /** What to call the remote in the side tags ("GitHub" when not given), as the sign-in chip does. */
+  remoteName?: string;
 }
 
 function el<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attrs: Record<string, string | number> = {}, className?: string): SVGElementTagNameMap[K] {
@@ -196,6 +201,26 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     // Where it started; for a name with no commits of its own, which kind of commit it sits on.
     const started = branch ? branch.startedFrom : name ? `${name.onMain ? "main" : "branch"} commit · ${name.dateText}` : "—";
     if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, fitWithDate(started, STARTED_MAX), "cd-ledger-muted");
+    // Only the exceptions are tagged: a branch on one side alone, in a repo that has a remote at all.
+    if (branch && ledger.hasGithub) {
+      const github = branch.sides.some((s) => s.side === "github");
+      const machine = branch.sides.some((s) => s.side === "machine");
+      if (github !== machine) {
+        const remote = opts.remoteName ?? "GitHub";
+        // On a second line, under Started from; under the branch name when that column is hidden.
+        const tx = columns.showStarted ? BRANCH_COL_PX : 24 + indent;
+        const lastLine = y + 4 + ((lines.length - 1) / 2) * 14;
+        const ty = Math.max(y + 9, lastLine + 5);
+        const label = truncate(machine ? "local only" : `${remote} only`, Math.max(4, Math.floor((columns.left - 4 - tx - TAG_PAD_PX) / TAG_CHAR_PX)));
+        const words = machine
+          ? `This branch is not on ${remote}: it only exists on this machine`
+          : `This branch is only on ${remote}: it is not checked out on this machine`;
+        const tag = el(lg, "g", { role: "img", "aria-label": words }, `cd-ledger-side-tag cd-ledger-side-tag-${machine ? "local" : "remote"}`);
+        el(tag, "title").textContent = words;
+        el(tag, "rect", { x: tx, y: ty, width: label.length * TAG_CHAR_PX + TAG_PAD_PX, height: TAG_HEIGHT_PX, rx: TAG_HEIGHT_PX / 2 });
+        text(tag, tx + TAG_PAD_PX / 2, ty + 9, label, "cd-ledger-side-tag-text");
+      }
+    }
 
     remember(geom.id, lg);
 
