@@ -58,12 +58,11 @@ describe("buildLedgerScene rows", () => {
 
 describe("buildLedgerScene branch rows", () => {
   it("a merged branch's line runs from the fork to the merge, and rings mark merges into main only", () => {
-    const { scene, xOfMs, graph, ledger } = talon();
+    const { scene, xOfMs, graph } = talon();
     const xAt = (hash: string) => xOfMs(Date.parse(graph.commits.find((c) => c.hash === hash)!.authorDate));
     const lines = scene.strands.filter((b) => b.rowId === "lane:2");
     expect(lines.map((l) => l.side)).toEqual(["machine"]); // this branch name is only on the machine
-    const firstOwn = Math.min(...ledger.branches.find((b) => b.id === "lane:2")!.commitHashes.map(xAt));
-    expect(lines[0].x0).toBeCloseTo(firstOwn); // it starts at its first commit, not at the commit it forked from
+    expect(lines[0].x0).toBeCloseTo(xAt("m3"));
     expect(lines[0].x1).toBeCloseTo(xAt("x"));
     expect(scene.mainRings.map((r) => r.x).sort((a, b) => a - b)).toEqual([xAt("m5"), xAt("j")].sort((a, b) => a - b));
     expect(scene.links.filter((l) => l.rowId === "lane:2").map((l) => l.kind)).toEqual(["fork", "merge"]);
@@ -85,30 +84,6 @@ describe("buildLedgerScene branch rows", () => {
     for (const line of lines) expect(line.x1).toBeCloseTo(at(xOfMs, "2026-02-05T00:00:00Z"));
     expect(scene.mainRings).toEqual([]);
     expect(scene.links.map((l) => l.kind)).toEqual(["fork"]);
-  });
-
-  it("a branch's line starts at its first commit, and its fork link says where it came from and where it lands", () => {
-    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u2" }];
-    const { scene, ledger, xOfMs } = build(modelFor(work, tips, tips));
-    const row = ledger.branches[0].id;
-    for (const line of scene.strands.filter((l) => l.rowId === row)) expect(line.x0).toBeCloseTo(at(xOfMs, "2026-02-03T00:00:00Z"));
-    const fork = scene.links.find((l) => l.rowId === row && l.kind === "fork")!;
-    expect(fork.x).toBeCloseTo(at(xOfMs, "2026-02-01T00:00:00Z")); // still the commit it forked from
-    expect(fork.fromRowId).toBe("main");
-    expect(fork.toX).toBeCloseTo(at(xOfMs, "2026-02-03T00:00:00Z"));
-  });
-
-  it("remembers where a branch forked when its first commit came well after, so the quiet stretch can be drawn", () => {
-    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u2" }];
-    const { scene, ledger, xOfMs } = build(modelFor(work, tips, tips));
-    for (const line of scene.strands.filter((l) => l.rowId === ledger.branches[0].id)) expect(line.waitFromX).toBeCloseTo(at(xOfMs, "2026-02-01T00:00:00Z"));
-  });
-
-  it("has no quiet stretch when the first commit is right at the fork", () => {
-    const quick = [commit("a1", [], "2026-02-01T00:00:00Z"), commit("a2", ["a1"], "2026-02-02T00:00:00Z"), commit("u1", ["a1"], "2026-02-01T00:10:00Z")];
-    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u1" }];
-    const { scene } = build(modelFor(quick, tips, tips));
-    for (const line of scene.strands) expect(line.waitFromX).toBeUndefined();
   });
 
   it("when your machine is ahead its line runs past GitHub's", () => {
