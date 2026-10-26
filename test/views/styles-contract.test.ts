@@ -26,6 +26,13 @@ describe("styles.css", () => {
     }
   });
 
+  it("styles the Delete repo button and modal with danger theme colors", () => {
+    for (const live of ["cd-delete-repo-detail", "cd-del-confirm", "cd-del-busy", "cd-del-risks", "cd-del-error"]) {
+      expect(css, live).toContain(live);
+    }
+    expect(css).toMatch(/\.cd-delete-repo-detail[^{]*\{[^}]*var\(--text-error\)/);
+  });
+
   it("styles the sign-in warning chip", () => {
     expect(css).toContain("cd-signin-warning");
   });

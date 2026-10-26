@@ -66,6 +66,78 @@
   opacity: 0.6;
   cursor: default;
 }
+.cd-detail-header .cd-delete-repo-detail {
+  flex-shrink: 0;
+  color: var(--text-error);
+}
+.cd-delete-repo-detail:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- Delete repo modal ---------- */
+.cd-del-path {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  word-break: break-all;
+}
+.cd-del-risks {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+}
+.cd-del-risks ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.cd-del-risks-found {
+  border-left: 3px solid var(--text-error);
+}
+.cd-del-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cd-del-error {
+  color: var(--text-error);
+}
+.cd-del-error:empty {
+  display: none;
+}
+.cd-del-confirm:not(:disabled) {
+  background: var(--background-modifier-error);
+  color: var(--text-on-accent);
+}
+.cd-del-confirm:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.cd-del-busy::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+.cd-del-busy {
+  cursor: progress;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cd-del-busy::before {
+    animation: cd-del-spin 0.8s linear infinite;
+  }
+}
+@keyframes cd-del-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 /* ---------- dashboard: one card per group, one line per repo ---------- */
 .cd-groups {

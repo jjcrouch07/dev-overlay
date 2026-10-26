@@ -119,7 +119,8 @@ export class RepoDetailView extends ItemView {
     private onHideRepo?: (repoPath: string) => void,
     private gasHooks?: GasHooks,
     private trunkHooks?: TrunkHooks,
-    private getGlabPath: () => string = () => ""
+    private getGlabPath: () => string = () => "",
+    private onDeleteRepo?: (repoPath: string) => void
   ) {
     super(leaf);
     this.githubToken = githubToken;
@@ -440,6 +441,7 @@ export class RepoDetailView extends ItemView {
   private callbacks() {
     return {
       onHideRepo: this.onHideRepo,
+      onDeleteRepo: this.onDeleteRepo,
       onStartClaudeCode: (repoPath: string) => {
         startClaudeCode(repoPath, execFileAsync).catch((err: Error) => {
           new Notice(`Couldn't start Claude Code in ${repoPath}: ${err.message}`);
