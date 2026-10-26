@@ -98,6 +98,19 @@ describe("buildLedgerScene branch rows", () => {
     expect(fork.toX).toBeCloseTo(at(xOfMs, "2026-02-03T00:00:00Z"));
   });
 
+  it("remembers where a branch forked when its first commit came well after, so the quiet stretch can be drawn", () => {
+    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u2" }];
+    const { scene, ledger, xOfMs } = build(modelFor(work, tips, tips));
+    for (const line of scene.strands.filter((l) => l.rowId === ledger.branches[0].id)) expect(line.waitFromX).toBeCloseTo(at(xOfMs, "2026-02-01T00:00:00Z"));
+  });
+
+  it("has no quiet stretch when the first commit is right at the fork", () => {
+    const quick = [commit("a1", [], "2026-02-01T00:00:00Z"), commit("a2", ["a1"], "2026-02-02T00:00:00Z"), commit("u1", ["a1"], "2026-02-01T00:10:00Z")];
+    const tips = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u1" }];
+    const { scene } = build(modelFor(quick, tips, tips));
+    for (const line of scene.strands) expect(line.waitFromX).toBeUndefined();
+  });
+
   it("when your machine is ahead its line runs past GitHub's", () => {
     const local = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u2" }];
     const remote = [{ name: "main", tipHash: "a2" }, { name: "work", tipHash: "u1" }];

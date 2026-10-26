@@ -45,12 +45,12 @@ describe("a branch that merged and then kept going", () => {
     expect(graph.lanes.find((l) => l.branchName === "pink")!.partialMerge!.aheadHashes).toEqual(["p3"]);
   });
 
-  function drawn() {
+  function drawn(pxPerDay = 40) {
     const { graph, model } = modelFor(commits, tips("p4"), tips("p4"));
     const ledger = buildLedger(graph, model);
     const start = Math.min(...graph.commits.map((c) => Date.parse(c.authorDate)));
-    const xOfMs = (ms: number) => 400 + ((ms - start) / DAY) * 40;
-    const scene = buildLedgerScene({ graph, model, ledger, xOfMs, pxPerDay: 40, top: 20, left: 400, right: 1000 });
+    const xOfMs = (ms: number) => 400 + ((ms - start) / DAY) * pxPerDay;
+    const scene = buildLedgerScene({ graph, model, ledger, xOfMs, pxPerDay, top: 20, left: 400, right: 1000 });
     const xAt = (hash: string) => scene.xOfHash(hash)!;
     return { graph, model, ledger, scene, xAt };
   }
@@ -70,6 +70,21 @@ describe("a branch that merged and then kept going", () => {
     expect(scene.ticks.filter((t) => t.rowId === row && t.ahead).map((t) => t.hash)).toEqual(["p3", "p4"]);
     expect(scene.ticks.filter((t) => t.rowId === row && !t.ahead).map((t) => t.hash)).toEqual(["p1", "p2"]);
     expect(scene.mainRings).toEqual([]); // it did not merge in full, so no ring on main
+  });
+
+  it("draws a dotted run along a branch's row from where it forked to its first commit", () => {
+    const { graph, model, ledger, scene, xAt } = drawn(200);
+    const env: LedgerDrawEnv = {
+      showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: (id) => id, tickText: (h) => h, isDimmed: () => false,
+      worktreeBranches: new Set(), highlightOf: (id) => highlightFor(graph, model, ledger, id, makeReach(graph)),
+    };
+    const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
+    drawTicks(svg, scene.trunk, { showTooltip: vi.fn(), hideTooltip: vi.fn(), tickText: () => "", rowText: () => "", connectorText: () => undefined, isDimmed: () => false, isWorktreeTip: () => false, status: () => undefined });
+    drawLedger(svg, scene, ledger, { width: 1400, columns: columnLayout(1400), timelineLeft: 400, timelineRight: 1000, yScale: 1 }, env);
+    const wait = svg.querySelector("line.cd-ledger-wait")!;
+    expect(Number(wait.getAttribute("x1"))).toBeCloseTo(xAt("t1"));
+    expect(Number(wait.getAttribute("x2"))).toBeCloseTo(xAt("p1"));
+    expect(svg.querySelector("text.cd-ledger-wait-label")!.textContent).toBe("no commits of its own yet");
   });
 
   it("draws the line after the merge as its own thinner line, and the later ticks in their own style", () => {
@@ -158,6 +173,25 @@ describe("a branch that merged and then kept going", () => {
       const dev = ledger.branches.find((b) => b.names[0].name === "dev")!;
       expect(pink.partial).toMatchObject({ targetName: "dev", targetRowId: dev.id });
       expect(graph.lanes.some((l) => l.isMergeTarget)).toBe(true);
+    });
+  });
+
+  describe("when the merge went into the trunk and the picked target was made from it afterwards", () => {
+    // pink's p1 p2 went into main at M2; dev was created from M2 later. The merge happened on main, not on dev.
+    const c = [
+      commit("t1", [], "2026-07-01T12:00:00Z"),
+      commit("p1", ["t1"], "2026-07-02T12:00:00Z"),
+      commit("p2", ["p1"], "2026-07-03T12:00:00Z"),
+      commit("M2", ["t1", "p2"], "2026-07-05T12:00:00Z"),
+      commit("d1", ["M2"], "2026-07-07T12:00:00Z"),
+      commit("p3", ["p2"], "2026-07-08T12:00:00Z"),
+    ];
+    const t = [{ name: "main", tipHash: "M2" }, { name: "dev", tipHash: "d1" }, { name: "pink", tipHash: "p3" }];
+
+    it("names dev as the target but lands the link on main, where the merge is", () => {
+      const graph = buildGraphForView({ commits: c, localTips: t, remoteTips: t, trunkName: "main", mergeTarget: "dev", localReach: ancestors(c, t), remoteReach: ancestors(c, t) });
+      const pink = buildLedger(graph, graph.tracks!).branches.find((b) => b.names[0].name === "pink")!;
+      expect(pink.partial).toMatchObject({ mergeHash: "M2", targetName: "dev", targetRowId: "main" });
     });
   });
 });
