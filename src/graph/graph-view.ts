@@ -168,6 +168,8 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
       ...(targetReach ? (lane.branchName === targetName ? { isMergeTarget: true } : { mergedIntoTarget: reachedTarget(lane.branchName) }) : {}),
       // With a target picked, what a branch gained since merging is measured against that target, not against the trunk.
       ...(targetReach && lane.branchName !== targetName && lane.index !== 0 ? { partialMerge: partialAgainstTarget(lane) } : {}),
+      // The branch picked as the trunk is where work is meant to land, so it is never shown as "merged, then kept going".
+      ...(targetReach && lane.branchName === targetName ? { partialMerge: undefined } : {}),
       colorSlot: lane.branchName === trunkName ? 0 : (slots.get(lane.branchName) ?? lane.index),
       onMachine: local !== undefined,
       onGithub: remote !== undefined,
