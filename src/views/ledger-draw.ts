@@ -98,7 +98,12 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   for (const line of scene.strands) {
     const g = timelineRows.get(line.rowId);
     if (!g) continue;
-    el(g, "line", { x1: line.x0, x2: line.x1, y1: line.y, y2: line.y }, `cd-ledger-strand cd-ledger-strand-${line.side} cd-lane-${line.colorSlot}`);
+    const cls = `cd-ledger-strand cd-ledger-strand-${line.side} cd-lane-${line.colorSlot}`;
+    if (line.aheadFromX === undefined) el(g, "line", { x1: line.x0, x2: line.x1, y1: line.y, y2: line.y }, cls);
+    else {
+      el(g, "line", { x1: line.x0, x2: line.aheadFromX, y1: line.y, y2: line.y }, cls);
+      el(g, "line", { x1: line.aheadFromX, x2: line.x1, y1: line.y, y2: line.y }, `${cls} cd-ledger-strand-ahead`);
+    }
   }
   for (const link of scene.links) {
     if (link.kind === "fork") continue; // drawn only while the row is pointed at, see apply()
@@ -111,7 +116,7 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     const g = timelineRows.get(tick.rowId);
     const geom = rowById.get(tick.rowId);
     if (!g || !geom) continue;
-    const t = el(g, "g", { "data-hash": tick.hash, "data-lane": tick.rowId.replace("lane:", "") }, `cd-tick cd-lane-${(branchById.get(tick.rowId) ?? { colorSlot: 0 }).colorSlot}${env.isDimmed(tick.hash) ? " cd-dimmed" : ""}`);
+    const t = el(g, "g", { "data-hash": tick.hash, "data-lane": tick.rowId.replace("lane:", "") }, `cd-tick cd-lane-${(branchById.get(tick.rowId) ?? { colorSlot: 0 }).colorSlot}${tick.ahead ? " cd-tick-ahead" : ""}${env.isDimmed(tick.hash) ? " cd-dimmed" : ""}`);
     el(t, "line", { x1: tick.x, x2: tick.x, y1: geom.y - TICK_HALF_PX, y2: geom.y + TICK_HALF_PX }, "cd-ledger-tick");
     const hit = el(t, "rect", { x: tick.x - 5, y: geom.y - TICK_HALF_PX - 2, width: 10, height: TICK_HALF_PX * 2 + 4 }, "cd-tick-hit");
     const show = (event: Event): void => env.showTooltip(event as MouseEvent, env.tickText(tick.hash));

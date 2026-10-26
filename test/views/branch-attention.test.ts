@@ -67,6 +67,12 @@ describe("attention banner above the graph", () => {
     expect(line.textContent).not.toContain("shipped");
   });
 
+  it("says how many commits a merged branch has gained since it merged", () => {
+    const g: CommitGraph = { ...graph, lanes: graph.lanes.map((l) => (l.branchName === "open-work" ? { ...l, partialMerge: { mergeCommitHash: "c2", aheadHashes: ["o1", "o2"] } } : l)) };
+    const line = banner(render(undefined, g))!.querySelector(".cd-attention-unmerged") as HTMLElement;
+    expect(line.textContent).toContain("open-work (2 commits)");
+  });
+
   it("lists the branches with work that is not on GitHub, with the commit counts", () => {
     const line = banner(render(unpublishedSync))!.querySelector(".cd-attention-unpublished") as HTMLElement;
     expect(line.textContent).toContain("Not on GitHub");

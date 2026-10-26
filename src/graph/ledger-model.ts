@@ -21,6 +21,8 @@ export interface LedgerBranchRow {
   tips: string[];
   /** One per side the branch name exists on; the scene draws one line for each. */
   sides: Array<{ side: "github" | "machine"; tipHash: string; runsOnTo?: string }>;
+  /** Merged earlier, then kept going: where it merged and the commits added since. */
+  partial?: { mergeHash: string; aheadHashes: string[] };
 }
 
 export interface LedgerNameRow {
@@ -140,6 +142,7 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
       where: whereOf(t, model.hasGithub),
       tips: [...new Set(t.strands.map((s) => s.tipHash))],
       sides: t.strands.map((s) => ({ side: s.side, tipHash: s.tipHash, ...(s.runsOnTo ? { runsOnTo: s.runsOnTo } : {}) })),
+      ...(t.partialMerge ? { partial: { mergeHash: t.partialMerge.hash, aheadHashes: [...t.partialMerge.aheadHashes] } } : {}),
     };
   });
 
