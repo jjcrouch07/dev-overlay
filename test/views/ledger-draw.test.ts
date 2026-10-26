@@ -365,3 +365,25 @@ describe("drawLedger route (option D)", () => {
     expect(onRoute).toHaveBeenLastCalledWith(null);
   });
 });
+
+describe("the fork link", () => {
+  it("is not drawn at rest", () => {
+    const { svg } = setup();
+    expect(svg.querySelectorAll("line.cd-ledger-link-fork")).toHaveLength(0);
+    expect(svg.querySelectorAll("line.cd-ledger-link-merge").length).toBeGreaterThan(0);
+  });
+
+  it("is drawn from the fork commit to the branch's first commit, with a ring on the fork, while its row is pointed at", () => {
+    const { svg, scene } = setup();
+    const fork = scene.links.find((l) => l.rowId === "lane:2" && l.kind === "fork")!;
+    fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
+    const link = svg.querySelector("g.cd-ledger-highlight path.cd-ledger-forklink")!;
+    const row = scene.rows.find((r) => r.id === "lane:2")!;
+    const from = scene.rows.find((r) => r.id === fork.fromRowId)!;
+    expect(link.getAttribute("d")).toBe(`M${fork.x} ${from.y} L${fork.toX} ${row.y}`);
+    const ring = svg.querySelector("g.cd-ledger-highlight circle.cd-ledger-forkring")!;
+    expect([ring.getAttribute("cx"), ring.getAttribute("cy")]).toEqual([String(fork.x), String(from.y)]);
+    fire(svg.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseleave");
+    expect(svg.querySelectorAll("g.cd-ledger-highlight path.cd-ledger-forklink")).toHaveLength(0);
+  });
+});

@@ -121,6 +121,8 @@ export function drawGhosts(svg: SVGSVGElement, markers: GhostMarker[], ui: Ghost
     // Invisible, so the pointer can travel from the marker up to the strand without the preview closing.
     el(g, "rect", { x: s.x0 - 6, y: s.y - 10, width: Math.max(s.x1 - s.x0, 0) + 12, height: marker.y - s.y - 2, fill: "none", "pointer-events": "all" }, "cd-ghost-hit");
     if (s.forkX !== null) el(g, "line", { x1: s.forkX, x2: s.forkX, y1: marker.rowY, y2: s.y, "data-leg": "fork" }, "cd-ghost-leg");
+    // Nothing is known about the branch between the commit it forked from and its first commit, so that stretch is only dotted in.
+    if (s.forkX !== null && s.forkX < s.x0) el(g, "line", { x1: s.forkX, x2: s.x0, y1: s.y, y2: s.y }, "cd-ghost-wait");
     el(g, "line", { x1: s.x0, x2: s.x1, y1: s.y, y2: s.y }, "cd-ghost-line");
     if (s.mergeX !== null) el(g, "line", { x1: s.mergeX, x2: s.mergeX, y1: s.y, y2: marker.y - HALF * 2, "data-leg": "merge" }, "cd-ghost-leg");
     for (const tick of s.ticks) {

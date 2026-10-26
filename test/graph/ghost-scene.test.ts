@@ -114,10 +114,10 @@ describe("buildGhostStrand", () => {
   const marker = () => buildGhostMarkers({ ghosts: [ghost()], scene: scene(), ledger, graph: graph() })[0];
   const win = { left: 100, right: 700, xOfMs };
 
-  it("runs from the fork to the merge, one lift above the marker, with a tick per commit", () => {
+  it("runs from its first commit to the merge, one lift above the marker, with a tick per commit", () => {
     const s = buildGhostStrand(marker(), win);
     expect(s.y).toBe(60 - GHOST_LIFT_PX);
-    expect(s).toMatchObject({ forkX: 100, x0: 100, x1: 300, mergeX: 300, label: "feature/x · deleted" });
+    expect(s).toMatchObject({ forkX: 100, x0: 150, x1: 300, mergeX: 300, label: "feature/x · deleted" }); // the line starts at its first commit; the leg is at the fork
     expect(s.ticks.map((t) => t.x)).toEqual([150, 200]);
     expect(s.nested).toEqual([]);
   });

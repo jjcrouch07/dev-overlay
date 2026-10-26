@@ -76,8 +76,10 @@ describe("hover preview", () => {
     expect(strands(svg)).toHaveLength(1);
     const line = svg.querySelector("line.cd-ghost-line")!;
     expect(Number(line.getAttribute("y1"))).toBe(60 - GHOST_LIFT_PX);
-    expect(Number(line.getAttribute("x1"))).toBe(100);
+    expect(Number(line.getAttribute("x1"))).toBe(150); // its first commit
     expect(Number(line.getAttribute("x2"))).toBe(300);
+    const wait = svg.querySelector("line.cd-ghost-wait")!; // the stretch between the fork commit and that first commit
+    expect([wait.getAttribute("x1"), wait.getAttribute("x2")]).toEqual(["100", "150"]);
     expect(svg.querySelectorAll("line.cd-ghost-tick")).toHaveLength(2);
     expect(svg.querySelector("text.cd-ghost-label")!.textContent).toBe("feature/x · deleted");
     fire(wrap(svg, "M"), "mouseleave");
