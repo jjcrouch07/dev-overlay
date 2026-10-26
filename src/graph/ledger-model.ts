@@ -76,12 +76,12 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
   // Where a branch that merged and kept going merged: the merge target picked for the repo when it is another branch with a
   // row of its own, else the trunk. (The target itself, and a branch whose merge went into main, point at main.)
   const partialTarget = (own: number, mergeHash: string): { targetName: string; targetRowId: string } => {
-    const targetLane = graph.lanes.find((l) => l.isMergeTarget)?.index;
-    if (targetLane !== undefined && targetLane !== own && targetLane !== 0 && trackByLane.has(targetLane) && !trackByLane.get(targetLane)!.stub) {
-      return { targetName: laneName(targetLane), targetRowId: `lane:${targetLane}` };
-    }
+    // The link lands on the row that holds the merge commit, which is where the merge happened. The name is the picked target
+    // (the branch the work is meant to reach), or the trunk when there is none or the branch is the target itself.
     const lane = laneOf(mergeHash) ?? 0;
-    return { targetName: laneName(lane), targetRowId: lane === 0 || !trackByLane.has(lane) ? "main" : `lane:${lane}` };
+    const targetLane = graph.lanes.find((l) => l.isMergeTarget)?.index;
+    const named = targetLane !== undefined && targetLane !== own && targetLane !== 0 ? targetLane : lane;
+    return { targetName: laneName(named), targetRowId: lane === 0 || !trackByLane.has(lane) ? "main" : `lane:${lane}` };
   };
   // A lane that is not a track (an alias pair gave up its lane) counts as main.
   const knownLane = (lane: number | undefined, own: number): number => (lane !== undefined && lane !== own && trackByLane.has(lane) ? lane : 0);

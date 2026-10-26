@@ -23,9 +23,12 @@ export interface LedgerSceneInput {
   reducedMotion?: boolean;
 }
 
+/** A quiet stretch shorter than this is not worth drawing. */
+export const WAIT_MIN_PX = 8;
+
 export interface LedgerRowGeom { id: string; kind: "main" | "branch" | "name"; top: number; height: number; y: number }
-/** `aheadFromX`: only on a branch that merged and kept going; the line from there on is the work added since. */
-export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number; aheadFromX?: number }
+/** `aheadFromX`: only on a branch that merged and kept going; the line from there on is the work added since. `waitFromX`: where the branch forked, when its first commit came well after: nothing of its own happened in between. */
+export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number; aheadFromX?: number; waitFromX?: number }
 export interface LedgerTick { rowId: string; hash: string; x: number; ahead?: true }
 /** A fork link also says which row holds the commit it forked from and where the branch's own line starts, so a hover can draw it. */
 export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number; fromRowId?: string; toX?: number; toRowId?: string }
@@ -116,6 +119,7 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
           x1: end,
           y: cursorY + (side.side === "github" ? -STRAND_OFFSET_PX : STRAND_OFFSET_PX),
           ...(partialX !== undefined && partialX > startX && partialX < end ? { aheadFromX: partialX } : {}),
+          ...(forkX !== undefined && startX - forkX > WAIT_MIN_PX ? { waitFromX: forkX } : {}),
         });
       }
     }
