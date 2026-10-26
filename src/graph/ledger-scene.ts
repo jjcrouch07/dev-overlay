@@ -23,15 +23,12 @@ export interface LedgerSceneInput {
   reducedMotion?: boolean;
 }
 
-/** A quiet stretch shorter than this is not worth drawing. */
-export const WAIT_MIN_PX = 8;
-
 export interface LedgerRowGeom { id: string; kind: "main" | "branch" | "name"; top: number; height: number; y: number }
-/** `aheadFromX`: only on a branch that merged and kept going; the line from there on is the work added since. `waitFromX`: where the branch forked, when its first commit came well after: nothing of its own happened in between. */
-export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number; aheadFromX?: number; waitFromX?: number }
+/** `aheadFromX`: only on a branch that merged and kept going; the line from there on is the work added since. */
+export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number; aheadFromX?: number }
 export interface LedgerTick { rowId: string; hash: string; x: number; ahead?: true }
-/** A fork link also says which row holds the commit it forked from and where the branch's own line starts, so a hover can draw it. */
-export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number; fromRowId?: string; toX?: number; toRowId?: string }
+/** A merge link of a branch that merged and kept going also says which row it lands on. */
+export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number; toRowId?: string }
 export interface LedgerRing { rowId: string; x: number; colorSlot: number }
 export interface LedgerNameMark { rowId: string; hash: string; x: number; colorSlot: number; onMain: boolean }
 
@@ -100,8 +97,7 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
     const partialX = row.partial ? xOfHash(row.partial.mergeHash) : undefined;
     const aheadSet = new Set(row.partial?.aheadHashes ?? []);
     if (xs.length > 0 || forkX !== undefined) {
-      // The line starts where the branch's own work does; the fork link is how it ties back to the commit it came from.
-      const startX = xs.length > 0 ? Math.min(...xs) : (forkX as number);
+      const startX = forkX ?? Math.min(...xs);
       const lastX = xs.length > 0 ? Math.max(...xs) : startX;
       const lastHash = row.commitHashes[row.commitHashes.length - 1];
       for (const side of row.sides) {
@@ -119,7 +115,6 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
           x1: end,
           y: cursorY + (side.side === "github" ? -STRAND_OFFSET_PX : STRAND_OFFSET_PX),
           ...(partialX !== undefined && partialX > startX && partialX < end ? { aheadFromX: partialX } : {}),
-          ...(forkX !== undefined && startX - forkX > WAIT_MIN_PX ? { waitFromX: forkX } : {}),
         });
       }
     }
@@ -127,11 +122,7 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
       const x = xOfHash(hash);
       if (x !== undefined && x >= left - CULL_MARGIN_PX && x <= right + CULL_MARGIN_PX) ticks.push({ rowId: row.id, hash, x, ...(aheadSet.has(hash) ? { ahead: true as const } : {}) });
     }
-    if (forkX !== undefined) {
-      const forkCommit = row.forkHash ? graph.commits.find((c) => c.hash === row.forkHash) : undefined;
-      const fromRowId = forkCommit?.lane === 0 ? "main" : ledger.branches.find((r) => r.commitHashes.includes(row.forkHash ?? ""))?.id;
-      links.push({ rowId: row.id, kind: "fork", x: forkX, colorSlot: row.colorSlot, ...(fromRowId ? { fromRowId } : {}), ...(xs.length > 0 ? { toX: Math.min(...xs) } : {}) });
-    }
+    if (forkX !== undefined) links.push({ rowId: row.id, kind: "fork", x: forkX, colorSlot: row.colorSlot });
     if (mergeX !== undefined) links.push({ rowId: row.id, kind: "merge", x: mergeX, colorSlot: row.colorSlot });
     else if (partialX !== undefined && row.partial) {
       const toRowId = row.partial.targetRowId;

@@ -72,21 +72,6 @@ describe("a branch that merged and then kept going", () => {
     expect(scene.mainRings).toEqual([]); // it did not merge in full, so no ring on main
   });
 
-  it("draws a dotted run along a branch's row from where it forked to its first commit", () => {
-    const { graph, model, ledger, scene, xAt } = drawn(200);
-    const env: LedgerDrawEnv = {
-      showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: (id) => id, tickText: (h) => h, isDimmed: () => false,
-      worktreeBranches: new Set(), highlightOf: (id) => highlightFor(graph, model, ledger, id, makeReach(graph)),
-    };
-    const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
-    drawTicks(svg, scene.trunk, { showTooltip: vi.fn(), hideTooltip: vi.fn(), tickText: () => "", rowText: () => "", connectorText: () => undefined, isDimmed: () => false, isWorktreeTip: () => false, status: () => undefined });
-    drawLedger(svg, scene, ledger, { width: 1400, columns: columnLayout(1400), timelineLeft: 400, timelineRight: 1000, yScale: 1 }, env);
-    const wait = svg.querySelector("line.cd-ledger-wait")!;
-    expect(Number(wait.getAttribute("x1"))).toBeCloseTo(xAt("t1"));
-    expect(Number(wait.getAttribute("x2"))).toBeCloseTo(xAt("p1"));
-    expect(svg.querySelector("text.cd-ledger-wait-label")!.textContent).toBe("no commits of its own yet");
-  });
-
   it("draws the line after the merge as its own thinner line, and the later ticks in their own style", () => {
     const { graph, model, ledger, scene, xAt } = drawn();
     const env: LedgerDrawEnv = {

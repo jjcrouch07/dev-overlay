@@ -14,7 +14,6 @@ const TICK_HALF_PX = 8;
 const TAG_CHAR_PX = 5.4; // width of one character of the 9px tag text
 const TAG_PAD_PX = 10;
 const TAG_HEIGHT_PX = 12;
-const WAIT_LABEL_MIN_PX = 130; // room for "no commits of its own yet" along a quiet stretch
 
 export interface ColumnLayout {
   left: number;
@@ -99,10 +98,6 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   for (const line of scene.strands) {
     const g = timelineRows.get(line.rowId);
     if (!g) continue;
-    if (line.waitFromX !== undefined) {
-      el(g, "line", { x1: line.waitFromX, x2: line.x0, y1: line.y, y2: line.y }, `cd-ledger-wait cd-lane-${line.colorSlot}`);
-      if (line.x0 - line.waitFromX >= WAIT_LABEL_MIN_PX && line.side === "github") text(g, line.waitFromX + 4, line.y - 8, "no commits of its own yet", "cd-ledger-wait-label");
-    }
     const cls = `cd-ledger-strand cd-ledger-strand-${line.side} cd-lane-${line.colorSlot}`;
     if (line.aheadFromX === undefined) el(g, "line", { x1: line.x0, x2: line.x1, y1: line.y, y2: line.y }, cls);
     else {
@@ -111,7 +106,6 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     }
   }
   for (const link of scene.links) {
-    if (link.kind === "fork") continue; // drawn only while the row is pointed at, see apply()
     const g = timelineRows.get(link.rowId);
     const geom = rowById.get(link.rowId);
     if (!g || !geom) continue;
@@ -352,13 +346,6 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     if (h.ring) {
       const x = scene.xOfHash(h.ring);
       if (x !== undefined) el(layer, "circle", { cx: x, cy: y, r: 9 }, `cd-ledger-ring cd-lane-${slot}`);
-    }
-    const fork = scene.links.find((l) => l.rowId === rowId && l.kind === "fork");
-    const forkFromY = fork?.fromRowId ? rowYOf(fork.fromRowId) : undefined;
-    const ownY = rowById.get(rowId)?.y;
-    if (fork && forkFromY !== undefined && ownY !== undefined) {
-      el(layer, "path", { d: `M${fork.x} ${forkFromY} L${fork.toX ?? fork.x} ${ownY}`, fill: "none" }, `cd-ledger-forklink cd-lane-${slot}`);
-      el(layer, "circle", { cx: fork.x, cy: forkFromY, r: 9 }, `cd-ledger-forkring cd-lane-${slot}`);
     }
     env.onRoute?.(rowId);
   }
