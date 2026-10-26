@@ -179,5 +179,32 @@ describe("a branch that merged and then kept going", () => {
       expect(pink.partial).toMatchObject({ mergeHash: "M2", targetName: "dev", targetRowId: "main" });
     });
   });
+
+  describe("the branch picked as the trunk", () => {
+    // dev was merged into main at M3 and then kept going with d2. dev is the picked trunk, so it gets no merged-then-continued marks.
+    const c = [
+      commit("t1", [], "2026-07-01T12:00:00Z"),
+      commit("t2", ["t1"], "2026-07-02T12:00:00Z"),
+      commit("d1", ["t1"], "2026-07-03T12:00:00Z"),
+      commit("M3", ["t2", "d1"], "2026-07-05T12:00:00Z"),
+      commit("d2", ["d1"], "2026-07-08T12:00:00Z"),
+    ];
+    const t = [{ name: "main", tipHash: "M3" }, { name: "dev", tipHash: "d2" }];
+    const build = (mergeTarget?: string) => {
+      const graph = buildGraphForView({ commits: c, localTips: t, remoteTips: t, trunkName: "main", ...(mergeTarget ? { mergeTarget } : {}), localReach: ancestors(c, t), remoteReach: ancestors(c, t) });
+      return { graph, ledger: buildLedger(graph, graph.tracks!) };
+    };
+
+    it("has no merged-then-continued marks when it is the picked trunk", () => {
+      const { graph, ledger } = build("dev");
+      expect(graph.lanes.find((l) => l.branchName === "dev")!.partialMerge).toBeUndefined();
+      expect(ledger.branches.find((b) => b.names[0].name === "dev")!.partial).toBeUndefined();
+    });
+
+    it("still has them when nothing is picked and it is just another branch", () => {
+      const { graph } = build();
+      expect(graph.lanes.find((l) => l.branchName === "dev")!.partialMerge).toEqual({ mergeCommitHash: "M3", aheadHashes: ["d2"] });
+    });
+  });
 });
 
