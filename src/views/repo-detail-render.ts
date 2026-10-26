@@ -378,7 +378,7 @@ export function renderRepoDetail(
       );
     }
     if (unmergedLanes.length > 0) {
-      addLine("cd-attention-unmerged", `Not merged into ${targetLabel}`, unmergedLanes.map((l) => l.branchName));
+      addLine("cd-attention-unmerged", `Not merged into ${targetLabel}`, unmergedLanes.map((l) => (l.partialMerge ? `${l.branchName} (${l.partialMerge.aheadHashes.length} commit${l.partialMerge.aheadHashes.length === 1 ? "" : "s"})` : l.branchName)));
     }
     graphContainer.appendChild(bar);
   }

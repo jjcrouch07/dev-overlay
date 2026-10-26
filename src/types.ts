@@ -91,6 +91,11 @@ export interface GraphLane {
   mergedIntoTarget?: boolean;
   /** Only then too: this lane is that branch. */
   isMergeTarget?: boolean;
+  /**
+   * Only for a branch that is not merged now but was before: part of its work is in the trunk, and these commits came after.
+   * `mergeCommitHash` is the trunk commit that took the work in; `aheadHashes` are the commits not in the trunk, oldest first.
+   */
+  partialMerge?: { mergeCommitHash: string; aheadHashes: string[] };
 }
 
 export interface GraphCommit {
@@ -155,6 +160,8 @@ export interface Track {
   forkHash: string | null;
   /** Where the merge connector lands, when the branch merged and has commits of its own. */
   mergeHash: string | null;
+  /** A branch that merged and then kept going: where it last merged, and the commits added since. Never set with `mergeHash`. */
+  partialMerge?: { hash: string; aheadHashes: string[] };
   /** Your copy of this track's GitHub name, when it points somewhere else (alias pairs only). */
   staleLocal?: { name: string; tipHash: string };
   /** A stub whose tip is a trunk commit: the name sits on a main commit. It has no row; the model's `namesOnTrunk` carry it. */

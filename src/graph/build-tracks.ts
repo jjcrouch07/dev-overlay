@@ -91,6 +91,7 @@ export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTr
             : undefined;
       if (carrier) carrier.runsOnTo = mergeHash;
     }
+    const partialHash = !stub && lane.index !== 0 && !lane.merged && lane.partialMerge && commitByHash.has(lane.partialMerge.mergeCommitHash) ? lane.partialMerge.mergeCommitHash : null;
     const staleCopy = pair ? localByName.get(pair.github) : undefined;
     tracks.push({
       laneIndex: lane.index,
@@ -99,6 +100,7 @@ export function buildTracks({ graph, localTips, remoteTips, trunkName }: BuildTr
       stub,
       forkHash: lane.index === 0 ? null : stub ? strands[0].tipHash : lane.branchPointHash,
       mergeHash,
+      ...(partialHash && lane.partialMerge ? { partialMerge: { hash: partialHash, aheadHashes: lane.partialMerge.aheadHashes } } : {}),
       ...(pair && staleCopy && githubTip && staleCopy.tipHash !== githubTip.tipHash
         ? { staleLocal: { name: staleCopy.name, tipHash: staleCopy.tipHash } }
         : {}),

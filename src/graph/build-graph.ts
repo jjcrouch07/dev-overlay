@@ -256,6 +256,15 @@ export function buildCommitGraph(
     const route = mergeCommit
       ? routeIntoTrunk(branchTipHashes[entries.indexOf(mergeCommit)], mergeCommit)
       : undefined;
+    // Not merged, but some of its own commits may already be in the trunk (merged earlier, then it kept going).
+    let partialMerge: GraphLane["partialMerge"];
+    if (!mergeCommit) {
+      const newestMerged = [...spine].reverse().findIndex((hash) => trunkContaining.has(hash));
+      if (newestMerged > 0) {
+        const at = spine.length - 1 - newestMerged;
+        partialMerge = { mergeCommitHash: trunkContaining.get(spine[at])!, aheadHashes: spine.slice(at + 1) };
+      }
+    }
     landedAt.set(laneIndex, mergeCommit ?? null);
     tippedAt.set(
       laneIndex,
@@ -271,6 +280,7 @@ export function buildCommitGraph(
       branchPointHash,
       mergeCommitHash: mergeCommit ?? null,
       ...(route ? { route } : {}),
+      ...(partialMerge ? { partialMerge } : {}),
     });
   });
 

@@ -24,8 +24,9 @@ export interface LedgerSceneInput {
 }
 
 export interface LedgerRowGeom { id: string; kind: "main" | "branch" | "name"; top: number; height: number; y: number }
-export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number }
-export interface LedgerTick { rowId: string; hash: string; x: number }
+/** `aheadFromX`: only on a branch that merged and kept going; the line from there on is the work added since. */
+export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number; aheadFromX?: number }
+export interface LedgerTick { rowId: string; hash: string; x: number; ahead?: true }
 /** A fork link also says which row holds the commit it forked from and where the branch's own line starts, so a hover can draw it. */
 export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number; fromRowId?: string; toX?: number }
 export interface LedgerRing { rowId: string; x: number; colorSlot: number }
@@ -93,6 +94,8 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
     const xs = row.commitHashes.map(xOfHash).filter((x): x is number => x !== undefined);
     const forkX = xOfHash(row.forkHash);
     const mergeX = row.targetLane === null ? undefined : xOfHash(row.mergeHash);
+    const partialX = row.partial ? xOfHash(row.partial.mergeHash) : undefined;
+    const aheadSet = new Set(row.partial?.aheadHashes ?? []);
     if (xs.length > 0 || forkX !== undefined) {
       // The line starts where the branch's own work does; the fork link is how it ties back to the commit it came from.
       const startX = xs.length > 0 ? Math.min(...xs) : (forkX as number);
@@ -112,12 +115,13 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
           x0: startX,
           x1: end,
           y: cursorY + (side.side === "github" ? -STRAND_OFFSET_PX : STRAND_OFFSET_PX),
+          ...(partialX !== undefined && partialX > startX && partialX < end ? { aheadFromX: partialX } : {}),
         });
       }
     }
     for (const hash of row.commitHashes) {
       const x = xOfHash(hash);
-      if (x !== undefined && x >= left - CULL_MARGIN_PX && x <= right + CULL_MARGIN_PX) ticks.push({ rowId: row.id, hash, x });
+      if (x !== undefined && x >= left - CULL_MARGIN_PX && x <= right + CULL_MARGIN_PX) ticks.push({ rowId: row.id, hash, x, ...(aheadSet.has(hash) ? { ahead: true as const } : {}) });
     }
     if (forkX !== undefined) {
       const forkCommit = row.forkHash ? graph.commits.find((c) => c.hash === row.forkHash) : undefined;
@@ -125,6 +129,7 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
       links.push({ rowId: row.id, kind: "fork", x: forkX, colorSlot: row.colorSlot, ...(fromRowId ? { fromRowId } : {}), ...(xs.length > 0 ? { toX: Math.min(...xs) } : {}) });
     }
     if (mergeX !== undefined) links.push({ rowId: row.id, kind: "merge", x: mergeX, colorSlot: row.colorSlot });
+    else if (partialX !== undefined) links.push({ rowId: row.id, kind: "merge", x: partialX, colorSlot: row.colorSlot });
     if (row.targetLane === 0 && mergeX !== undefined) mainRings.push({ rowId: row.id, x: mergeX, colorSlot: row.colorSlot });
   }
 
