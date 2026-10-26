@@ -1,6 +1,6 @@
 import { buildCommitGraph } from "./build-graph";
 import { buildTracks } from "./build-tracks";
-import type { BranchTag, BranchTip, CommitGraph, CommitInfo, CommitSide } from "../types";
+import type { BranchTag, BranchTip, CommitGraph, CommitInfo, CommitSide, GraphCommit } from "../types";
 
 /** Comparing with GitHub only makes sense when GitHub has a copy of the trunk. */
 export function hasRemoteTrunk(remoteTips: BranchTip[], trunkName: string): boolean {
@@ -132,12 +132,42 @@ export function buildGraphForView(input: GraphViewInput): CommitGraph {
     : undefined;
   const reachedTarget = (name: string): boolean =>
     [...localTips, ...remoteTips].filter((t) => t.name === name).every((t) => [t.tipHash, ...(t.extraTipHashes ?? [])].every((h) => targetReach!.has(h)));
+  // A branch that is not merged into the picked target but has work in it: where that work went in, and what came after.
+  const targetLaneIndex = targetName ? graph.lanes.find((l) => l.branchName === targetName)?.index : undefined;
+  const childrenOf = new Map<string, string[]>();
+  if (targetReach) for (const c of commits) for (const parent of c.parents) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), c.hash]);
+  const graphByHash = new Map(graph.commits.map((c) => [c.hash, c]));
+  const partialAgainstTarget = (lane: (typeof graph.lanes)[number]): CommitGraph["lanes"][number]["partialMerge"] => {
+    const own = graph.commits.filter((c) => c.lane === lane.index).sort((a, b) => a.authorDate.localeCompare(b.authorDate) || a.x - b.x);
+    let last = -1;
+    own.forEach((c, i) => {
+      if (targetReach!.has(c.hash)) last = i;
+    });
+    if (last < 0 || last === own.length - 1) return undefined;
+    const ahead = own.slice(last + 1).filter((c) => !targetReach!.has(c.hash)).map((c) => c.hash);
+    if (ahead.length === 0) return undefined;
+    // The first commit on the target's line (or the trunk's, which it may have merged into) that took the work in.
+    const seen = new Set<string>();
+    const queue = [own[last].hash];
+    let landed: GraphCommit | undefined;
+    while (queue.length > 0) {
+      const hash = queue.shift()!;
+      if (seen.has(hash)) continue;
+      seen.add(hash);
+      const c = graphByHash.get(hash);
+      if (c && hash !== own[last].hash && targetReach!.has(hash) && (c.lane === targetLaneIndex || c.lane === 0) && (!landed || c.authorDate < landed.authorDate)) landed = c;
+      queue.push(...(childrenOf.get(hash) ?? []).filter((child) => targetReach!.has(child)));
+    }
+    return landed ? { mergeCommitHash: landed.hash, aheadHashes: ahead } : undefined;
+  };
   const lanes = graph.lanes.map((lane) => {
     const local = localByName.get(lane.branchName);
     const remote = remoteByName.get(lane.branchName);
     return {
       ...lane,
       ...(targetReach ? (lane.branchName === targetName ? { isMergeTarget: true } : { mergedIntoTarget: reachedTarget(lane.branchName) }) : {}),
+      // With a target picked, what a branch gained since merging is measured against that target, not against the trunk.
+      ...(targetReach && lane.branchName !== targetName && lane.index !== 0 ? { partialMerge: partialAgainstTarget(lane) } : {}),
       colorSlot: lane.branchName === trunkName ? 0 : (slots.get(lane.branchName) ?? lane.index),
       onMachine: local !== undefined,
       onGithub: remote !== undefined,

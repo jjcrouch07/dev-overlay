@@ -22,7 +22,7 @@ export interface LedgerBranchRow {
   /** One per side the branch name exists on; the scene draws one line for each. */
   sides: Array<{ side: "github" | "machine"; tipHash: string; runsOnTo?: string }>;
   /** Merged earlier, then kept going: where it merged and the commits added since. */
-  partial?: { mergeHash: string; aheadHashes: string[] };
+  partial?: { mergeHash: string; aheadHashes: string[]; targetName: string; targetRowId: string; dateText: string };
 }
 
 export interface LedgerNameRow {
@@ -73,6 +73,16 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
     return track ? (trackNames(track, model.hasGithub)[0]?.name ?? "") : "";
   };
   const trunk = trackByLane.get(0);
+  // Where a branch that merged and kept going merged: the merge target picked for the repo when it is another branch with a
+  // row of its own, else the trunk. (The target itself, and a branch whose merge went into main, point at main.)
+  const partialTarget = (own: number, mergeHash: string): { targetName: string; targetRowId: string } => {
+    const targetLane = graph.lanes.find((l) => l.isMergeTarget)?.index;
+    if (targetLane !== undefined && targetLane !== own && targetLane !== 0 && trackByLane.has(targetLane) && !trackByLane.get(targetLane)!.stub) {
+      return { targetName: laneName(targetLane), targetRowId: `lane:${targetLane}` };
+    }
+    const lane = laneOf(mergeHash) ?? 0;
+    return { targetName: laneName(lane), targetRowId: lane === 0 || !trackByLane.has(lane) ? "main" : `lane:${lane}` };
+  };
   // A lane that is not a track (an alias pair gave up its lane) counts as main.
   const knownLane = (lane: number | undefined, own: number): number => (lane !== undefined && lane !== own && trackByLane.has(lane) ? lane : 0);
 
@@ -142,7 +152,16 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
       where: whereOf(t, model.hasGithub),
       tips: [...new Set(t.strands.map((s) => s.tipHash))],
       sides: t.strands.map((s) => ({ side: s.side, tipHash: s.tipHash, ...(s.runsOnTo ? { runsOnTo: s.runsOnTo } : {}) })),
-      ...(t.partialMerge ? { partial: { mergeHash: t.partialMerge.hash, aheadHashes: [...t.partialMerge.aheadHashes] } } : {}),
+      ...(t.partialMerge
+        ? {
+            partial: {
+              mergeHash: t.partialMerge.hash,
+              aheadHashes: [...t.partialMerge.aheadHashes],
+              ...partialTarget(t.laneIndex, t.partialMerge.hash),
+              dateText: formatShortDate(dateOf(t.partialMerge.hash)),
+            },
+          }
+        : {}),
     };
   });
 

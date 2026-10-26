@@ -110,7 +110,9 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     const g = timelineRows.get(link.rowId);
     const geom = rowById.get(link.rowId);
     if (!g || !geom) continue;
-    el(g, "line", { x1: link.x, x2: link.x, y1: geom.top, y2: geom.y }, `cd-ledger-link cd-ledger-link-${link.kind} cd-lane-${link.colorSlot}`);
+    const toY = link.toRowId ? rowById.get(link.toRowId)?.y : undefined;
+    el(g, "line", { x1: link.x, x2: link.x, y1: toY ?? geom.top, y2: geom.y }, `cd-ledger-link cd-ledger-link-${link.kind} cd-lane-${link.colorSlot}`);
+    if (toY !== undefined) el(g, "circle", { cx: link.x, cy: toY, r: 5 }, `cd-ledger-merge-landing cd-lane-${link.colorSlot}`);
   }
   for (const tick of scene.ticks) {
     const g = timelineRows.get(tick.rowId);
@@ -123,6 +125,18 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     hit.addEventListener("mouseenter", show);
     hit.addEventListener("mousemove", show);
     hit.addEventListener("mouseleave", () => env.hideTooltip());
+  }
+  // A branch that merged and kept going: its newest commit is capped with a hollow dot, and a count says how far it is ahead.
+  for (const row of ledger.branches) {
+    if (!row.partial) continue;
+    const g = timelineRows.get(row.id);
+    const geom = rowById.get(row.id);
+    const aheadXs = scene.ticks.filter((t) => t.rowId === row.id && t.ahead).map((t) => t.x);
+    if (!g || !geom || aheadXs.length === 0) continue;
+    const x = Math.max(...aheadXs);
+    el(g, "circle", { cx: x, cy: geom.y, r: 4 }, `cd-ledger-ahead-dot cd-lane-${row.colorSlot}`);
+    const n = row.partial.aheadHashes.length;
+    text(g, x - 8, geom.y - 10, `${n} commit${n === 1 ? "" : "s"} not in ${row.partial.targetName}`, "cd-ledger-ahead-label").setAttribute("text-anchor", "end");
   }
   for (const mark of scene.nameMarks) {
     const g = timelineRows.get(mark.rowId);
@@ -203,6 +217,10 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
         el(cell, "path", { d: `M${fx} ${ly - 9} h4 l1.5 1.5 h5.5 v6.5 h-11 z` }, "cd-ledger-worktree");
       }
     });
+    if (branch?.partial) {
+      const lastLineY = y + 4 + ((lines.length - 1) / 2) * 14;
+      text(cell, 24 + indent, lastLineY + 13, `merged ${branch.partial.dateText}, +${branch.partial.aheadHashes.length} since`, "cd-ledger-partial-text");
+    }
     // Where it started; for a name with no commits of its own, which kind of commit it sits on.
     const started = branch ? branch.startedFrom : name ? `${name.onMain ? "main" : "branch"} commit · ${name.dateText}` : "—";
     if (columns.showStarted) text(lg, BRANCH_COL_PX, y + 4, fitWithDate(started, STARTED_MAX), "cd-ledger-muted");
