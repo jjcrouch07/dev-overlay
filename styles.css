@@ -1116,3 +1116,7 @@
 .cd-graph-svg g.cd-ghost-marks .cd-ghost-wait { stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.5; stroke-dasharray: 2 4; stroke-linecap: round; opacity: 0.6; pointer-events: none; }
 .cd-graph-svg line.cd-ledger-strand-ahead { stroke-width: 1.5; stroke-dasharray: 2 4; stroke-opacity: 0.8; }
 .cd-graph-svg g.cd-tick-ahead .cd-ledger-tick { stroke-opacity: 0.7; stroke-dasharray: 3 2; }
+.cd-graph-svg circle.cd-ledger-ahead-dot { fill: var(--background-primary); stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 2; pointer-events: none; }
+.cd-graph-svg circle.cd-ledger-merge-landing { fill: none; stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.8; pointer-events: none; }
+.cd-graph-svg text.cd-ledger-ahead-label { fill: var(--text-muted); font-size: 10px; pointer-events: none; }
+.cd-graph-svg text.cd-ledger-partial-text { fill: var(--text-muted); font-size: 10px; pointer-events: none; }

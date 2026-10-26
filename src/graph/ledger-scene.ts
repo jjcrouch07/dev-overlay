@@ -28,7 +28,7 @@ export interface LedgerRowGeom { id: string; kind: "main" | "branch" | "name"; t
 export interface LedgerStrand { rowId: string; side: "github" | "machine"; colorSlot: number; x0: number; x1: number; y: number; aheadFromX?: number }
 export interface LedgerTick { rowId: string; hash: string; x: number; ahead?: true }
 /** A fork link also says which row holds the commit it forked from and where the branch's own line starts, so a hover can draw it. */
-export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number; fromRowId?: string; toX?: number }
+export interface LedgerLink { rowId: string; kind: "fork" | "merge"; x: number; colorSlot: number; fromRowId?: string; toX?: number; toRowId?: string }
 export interface LedgerRing { rowId: string; x: number; colorSlot: number }
 export interface LedgerNameMark { rowId: string; hash: string; x: number; colorSlot: number; onMain: boolean }
 
@@ -129,7 +129,10 @@ export function buildLedgerScene(input: LedgerSceneInput): LedgerScene {
       links.push({ rowId: row.id, kind: "fork", x: forkX, colorSlot: row.colorSlot, ...(fromRowId ? { fromRowId } : {}), ...(xs.length > 0 ? { toX: Math.min(...xs) } : {}) });
     }
     if (mergeX !== undefined) links.push({ rowId: row.id, kind: "merge", x: mergeX, colorSlot: row.colorSlot });
-    else if (partialX !== undefined) links.push({ rowId: row.id, kind: "merge", x: partialX, colorSlot: row.colorSlot });
+    else if (partialX !== undefined && row.partial) {
+      const toRowId = row.partial.targetRowId;
+      links.push({ rowId: row.id, kind: "merge", x: partialX, colorSlot: row.colorSlot, ...(toRowId ? { toRowId } : {}) });
+    }
     if (row.targetLane === 0 && mergeX !== undefined) mainRings.push({ rowId: row.id, x: mergeX, colorSlot: row.colorSlot });
   }
 
