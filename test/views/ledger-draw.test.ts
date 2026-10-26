@@ -366,6 +366,95 @@ describe("drawLedger route (option D)", () => {
   });
 });
 
+describe("the side tag (local only / <remote> only)", () => {
+  type Tip = { name: string; tipHash: string };
+  function draw(localTips: Tip[], remoteTips: Tip[], opts: { width?: number; remoteName?: string } = {}) {
+    const c = [
+      commit("m1", [], "2026-02-01T00:00:00Z"),
+      commit("m2", ["m1"], "2026-02-02T00:00:00Z"),
+      commit("m3", ["m2"], "2026-02-04T00:00:00Z"),
+      commit("a1", ["m1"], "2026-02-03T00:00:00Z"),
+      commit("b1", ["m2"], "2026-02-03T06:00:00Z"),
+      commit("c1", ["m2"], "2026-02-03T12:00:00Z"),
+    ];
+    const { graph, model } = modelFor(c, localTips, remoteTips);
+    const ledger = buildLedger(graph, model);
+    const start = Date.parse("2026-02-01T00:00:00Z");
+    const scene = buildLedgerScene({ graph, model, ledger, xOfMs: (ms) => 400 + ((ms - start) / DAY) * 50, pxPerDay: 50, top: 20, left: 400, right: 1000 });
+    const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
+    const env: LedgerDrawEnv = { showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: () => "", tickText: () => "", isDimmed: () => false, worktreeBranches: new Set(), highlightOf: () => ({ neutral: new Set(), added: new Set(), bandEndHash: null, ring: null, route: { feeders: [], exit: [] }, carried: [] }) };
+    const width = opts.width ?? 1400;
+    const columns = columnLayout(width);
+    drawLedger(svg, scene, ledger, { width, columns, timelineLeft: 400, timelineRight: 1000, yScale: 1, remoteName: opts.remoteName }, env);
+    const rowOf = (name: string) => svg.querySelector(`g.cd-ledger-leftrow[data-row-id="lane:${trackNamed(model, name)!.laneIndex}"]`)!;
+    return { svg, ledger, scene, columns, rowOf };
+  }
+  // local: main, mine (a1, only here), both (c1); remote: main, theirs (b1, only there), both
+  const local = [{ name: "main", tipHash: "m3" }, { name: "mine", tipHash: "a1" }, { name: "both", tipHash: "c1" }];
+  const remote = [{ name: "main", tipHash: "m3" }, { name: "theirs", tipHash: "b1" }, { name: "both", tipHash: "c1" }];
+  const tagOf = (row: Element) => row.querySelector("g.cd-ledger-side-tag");
+
+  it("a branch only on this machine gets a local only tag that says why", () => {
+    const { rowOf } = draw(local, remote);
+    const tag = tagOf(rowOf("mine"))!;
+    expect(tag).not.toBeNull();
+    expect(tag.classList.contains("cd-ledger-side-tag-local")).toBe(true);
+    expect(tag.querySelector("text")!.textContent).toBe("local only");
+    expect(tag.getAttribute("aria-label")).toBe("This branch is not on GitHub: it only exists on this machine");
+    expect(tag.querySelector("title")!.textContent).toBe("This branch is not on GitHub: it only exists on this machine");
+  });
+
+  it("a branch only on the remote gets a tag with the remote's name", () => {
+    const { rowOf } = draw(local, remote, { remoteName: "origin" });
+    const tag = tagOf(rowOf("theirs"))!;
+    expect(tag).not.toBeNull();
+    expect(tag.classList.contains("cd-ledger-side-tag-remote")).toBe(true);
+    expect(tag.querySelector("text")!.textContent).toBe("origin only");
+    expect(tag.getAttribute("aria-label")).toBe("This branch is only on origin: it is not checked out on this machine");
+    expect(tagOf(rowOf("mine"))!.getAttribute("aria-label")).toContain("not on origin");
+  });
+
+  it("the remote is called GitHub when no name is given", () => {
+    const { rowOf } = draw(local, remote);
+    expect(tagOf(rowOf("theirs"))!.querySelector("text")!.textContent).toBe("GitHub only");
+  });
+
+  it("a branch on both sides gets no tag", () => {
+    const { rowOf, svg } = draw(local, remote);
+    expect(tagOf(rowOf("both"))).toBeNull();
+    expect(svg.querySelectorAll("g.cd-ledger-side-tag")).toHaveLength(2);
+  });
+
+  it("a repo with no remote gets no tags", () => {
+    const { svg, ledger } = draw(local, []);
+    expect(ledger.hasGithub).toBe(false);
+    expect(ledger.branches.length).toBeGreaterThan(0);
+    expect(svg.querySelectorAll("g.cd-ledger-side-tag")).toHaveLength(0);
+  });
+
+  for (const width of [1400, 800]) {
+    it(`sits on a second line inside its row and the left column (${width}px wide)`, () => {
+      const { svg, scene, columns } = draw(local, remote, { width });
+      const tags = [...svg.querySelectorAll("g.cd-ledger-side-tag")];
+      expect(tags).toHaveLength(2);
+      for (const tag of tags) {
+        const rowId = tag.closest("g.cd-ledger-leftrow")!.getAttribute("data-row-id")!;
+        const geom = scene.rows.find((r) => r.id === rowId)!;
+        const rect = tag.querySelector("rect")!;
+        const x = Number(rect.getAttribute("x"));
+        const y = Number(rect.getAttribute("y"));
+        const w = Number(rect.getAttribute("width"));
+        const h = Number(rect.getAttribute("height"));
+        expect(x).toBe(columns.showStarted ? 220 : 24);
+        expect(x + w).toBeLessThanOrEqual(columns.left - 4);
+        // under the first line's text (baseline at the row's middle + 4), inside the row
+        expect(y).toBeGreaterThan(geom.y + 4);
+        expect(y + h).toBeLessThanOrEqual(geom.top + geom.height);
+      }
+    });
+  }
+});
+
 describe("the fork link", () => {
   it("is not drawn at rest", () => {
     const { svg } = setup();

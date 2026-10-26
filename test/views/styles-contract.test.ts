@@ -30,6 +30,12 @@ describe("styles.css", () => {
     expect(css).toContain("cd-signin-warning");
   });
 
+  it("styles the ledger's local only / remote only tags", () => {
+    for (const live of ["cd-ledger-side-tag", "cd-ledger-side-tag-local", "cd-ledger-side-tag-remote"]) {
+      expect(css, live).toContain(`.${live}`);
+    }
+  });
+
   it("styles every class the PR marks emit", () => {
     for (const live of ["cd-pr-badge", "cd-pr-pill", "cd-pr-num", "cd-pr-target", "cd-pr-ci", "cd-pr-ci-passing", "cd-pr-ci-failing", "cd-pr-ci-running", "cd-pr-link", "cd-pr-ring"]) {
       expect(css, live).toContain(live);

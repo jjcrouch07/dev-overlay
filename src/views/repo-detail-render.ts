@@ -1173,7 +1173,7 @@ export function renderRepoDetail(
       svg,
       ledgerScene,
       ledger,
-      { width: containerWidth, columns, timelineLeft: graphLeftPx, timelineRight: containerWidth - graphRightPx, yScale: magnify },
+      { width: containerWidth, columns, timelineLeft: graphLeftPx, timelineRight: containerWidth - graphRightPx, yScale: magnify, remoteName: data.remoteName },
       { showTooltip, hideTooltip, rowTooltip, tickText, isDimmed: drawEnv.isDimmed, worktreeBranches, highlightOf, onRoute: showRoute }
     );
     drawGasMarks(svg, gasMarkers, gasBounds, { showLegacy, hover: { show: showTooltip, hide: hideTooltip } });
