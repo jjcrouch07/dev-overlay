@@ -231,7 +231,14 @@ export async function getRemoteHost(repoPath: string): Promise<string | null> {
 const FETCH_TIMEOUT_MS = 30_000;
 
 /**
- * Refreshes the local copy of origin's refs (`git fetch --prune origin`). Never touches local branches
+ * Given on the command line so a repo cloned with `--single-branch` (whose own fetch setting names only main) still
+ * brings in every branch on GitHub. Without it, branches made elsewhere never reach origin/* and never reach the graph.
+ * The repo's config is left alone.
+ */
+const ALL_BRANCHES_REFSPEC = "+refs/heads/*:refs/remotes/origin/*";
+
+/**
+ * Refreshes the local copy of origin's refs (`git fetch --prune origin` for every branch). Never touches local branches
  * or the working tree. `--prune` drops the origin/* refs of branches deleted on the server: left behind they
  * look like live branches, so a merged-then-deleted branch would never show as a ghost. Runs unattended, so it must not hang on a prompt: terminal credential
  * prompts are disabled, Git Credential Manager is told not to open a browser, and ssh is told to fail instead of asking. Returns false on any
@@ -254,7 +261,7 @@ export function classifyFetchFailure(stderr: string): FetchFailureReason {
 /** Same fetch as fetchOrigin, but says why it failed so the view can tell a lost sign-in from being offline. */
 export async function fetchOriginDetailed(repoPath: string): Promise<FetchResult> {
   try {
-    await execFileAsync("git", ["fetch", "--quiet", "--prune", "origin"], {
+    await execFileAsync("git", ["fetch", "--quiet", "--prune", "origin", ALL_BRANCHES_REFSPEC], {
       cwd: repoPath,
       timeout: FETCH_TIMEOUT_MS,
       env: {

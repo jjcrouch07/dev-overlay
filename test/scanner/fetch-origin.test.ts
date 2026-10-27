@@ -89,6 +89,20 @@ describe("fetchOrigin", () => {
     expect(await sha(repoPath, "gone")).toBe(tip);
   });
 
+  it("brings in a branch pushed from elsewhere even when the repo's fetch setting names only main", async () => {
+    const sha = (cwd: string, ref: string) => git(cwd, "rev-parse", "--verify", ref).then((r) => r.stdout.trim());
+    await git(repoPath, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main");
+    await git(otherPath, "checkout", "-q", "-b", "only-on-github");
+    await git(otherPath, "commit", "--allow-empty", "-q", "-m", "new branch");
+    await git(otherPath, "push", "-q", "origin", "only-on-github");
+
+    expect(await fetchOrigin(repoPath)).toBe(true);
+
+    expect(await sha(repoPath, "origin/only-on-github")).toBe(await sha(otherPath, "HEAD"));
+    expect((await git(repoPath, "config", "--get-all", "remote.origin.fetch")).stdout.trim()).toBe("+refs/heads/main:refs/remotes/origin/main"); // config untouched
+    await git(repoPath, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+  });
+
   it("reports failure instead of throwing when there is no origin", async () => {
     const lonely = join(root, "lonely");
     await mkdir(lonely);
