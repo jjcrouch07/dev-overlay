@@ -66,6 +66,22 @@ describe("fitting the graph into the space that is there", () => {
     expect(Number((c.querySelector(".cd-graph-svg") as Element).getAttribute("height"))).toBeCloseTo(naturalHeight + 200, 5);
   });
 
+  it("grows the graph's area to hold every branch row when the pane is too short, instead of clipping the rows below", () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const c = document.createElement("div");
+    renderIn(c);
+    const canvas = c.querySelector(".cd-graph-canvas") as HTMLElement;
+    const svgHeight = Number((c.querySelector(".cd-graph-svg") as Element).getAttribute("height"));
+    expect(svgHeight).toBeGreaterThan(100);
+    expect(canvas.style.minHeight).toBe(`${svgHeight}px`); // pane height reads 0 here: shorter than the rows
+    expect((c.querySelector(".cd-graph") as HTMLElement).style.minHeight).toBe("min-content");
+
+    setCanvasHeight(c, svgHeight + 300); // a roomy pane: nothing to force
+    observers[0].callback();
+    expect(canvas.style.minHeight).toBe("");
+    expect((c.querySelector(".cd-graph") as HTMLElement).style.minHeight).toBe("");
+  });
+
   it("stops watching the old graph area when the view is drawn again", () => {
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
     const c = document.createElement("div");
