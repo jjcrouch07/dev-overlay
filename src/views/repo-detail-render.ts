@@ -1042,6 +1042,9 @@ export function renderRepoDetail(
     // Room above the first row for the top labels ("now", "Start", gridline dates, the newest-commit label).
     const TOP_MARGIN_PX = 44;
     const BOTTOM_PAD_PX = 12;
+    // Last draw's growth is undone first, so the pane's own height is what gets measured, not the height this drawing asked for.
+    graphCanvas.style.minHeight = "";
+    graphContainer.style.minHeight = "";
     const availableHeight = currentContainerHeight();
     const ledgerScene = buildLedgerScene({
       graph: data.graph,
@@ -1054,7 +1057,14 @@ export function renderRepoDetail(
       right: containerWidth - graphRightPx,
       reducedMotion: reducedMotion(),
     });
-    const totalHeight = Math.max(ledgerScene.bottom + BOTTOM_PAD_PX + RULER_HEIGHT, availableHeight);
+    const contentHeight = ledgerScene.bottom + BOTTOM_PAD_PX + RULER_HEIGHT;
+    const totalHeight = Math.max(contentHeight, availableHeight);
+    // More rows than the pane holds: the pane grows to fit them (the page scrolls) rather than hiding the rows below, which
+    // nothing could scroll to (the canvas has no scrollbar and plain scroll pans time).
+    if (contentHeight * magnify > availableHeight) {
+      graphCanvas.style.minHeight = `${contentHeight * magnify}px`;
+      graphContainer.style.minHeight = "min-content";
+    }
     const minX = 0;
     const minY = 0;
     const maxX = containerWidth;
