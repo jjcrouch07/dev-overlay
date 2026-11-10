@@ -18,6 +18,8 @@ export interface RepoSummary {
   error?: string;
   /** False when this repo has never had a Claude Code session — the badge is omitted rather than shown as idle. Defaults to true when unset. */
   hasSessionHistory?: boolean;
+  /** The subfolder of the coding folder this repo sits in. Unset for a repo directly under it. */
+  group?: string;
 }
 
 export interface CommitInfo {

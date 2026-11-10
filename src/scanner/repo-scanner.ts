@@ -10,17 +10,45 @@ export interface RawWorktree {
   branch: string | null;
 }
 
-export async function listRepos(vaultRoot: string): Promise<{ name: string; path: string }[]> {
-  const entries = await readdir(vaultRoot, { withFileTypes: true });
-  const repos: { name: string; path: string }[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const repoPath = join(vaultRoot, entry.name);
+export interface ScannedRepo {
+  name: string;
+  path: string;
+  /** The subfolder the repo sits in (its group). Unset for a repo directly under the root. */
+  group?: string;
+}
+
+async function isRepo(dir: string): Promise<boolean> {
+  try {
+    await stat(join(dir, ".git"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Repos under the root: a folder with .git is a repo; a plain folder is a group whose direct children
+ * with .git are its repos. Dot folders are skipped and nothing deeper than one group level is read.
+ */
+export async function listRepos(vaultRoot: string): Promise<ScannedRepo[]> {
+  const repos: ScannedRepo[] = [];
+  for (const entry of await readdir(vaultRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const dir = join(vaultRoot, entry.name);
+    if (await isRepo(dir)) {
+      repos.push({ name: entry.name, path: dir });
+      continue;
+    }
+    let children;
     try {
-      await stat(join(repoPath, ".git"));
-      repos.push({ name: entry.name, path: repoPath });
+      children = await readdir(dir, { withFileTypes: true });
     } catch {
-      // not a git repo, skip
+      continue; // unreadable folder, skip
+    }
+    for (const child of children) {
+      if (!child.isDirectory() || child.name.startsWith(".")) continue;
+      const childPath = join(dir, child.name);
+      if (await isRepo(childPath)) repos.push({ name: child.name, path: childPath, group: entry.name });
     }
   }
   return repos;

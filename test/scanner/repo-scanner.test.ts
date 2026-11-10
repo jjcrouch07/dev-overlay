@@ -33,6 +33,27 @@ describe("repo-scanner", () => {
     expect(repos).toEqual([{ name: "sample-repo", path: repoPath }]);
   });
 
+  it("reads a plain subfolder as a group and the repos directly inside it as its repos", async () => {
+    const group = join(vaultRoot, "HCS");
+    const nested = join(group, "forms");
+    await mkdir(nested, { recursive: true });
+    await mkdir(join(nested, ".git"));
+    await mkdir(join(group, "notes")); // a plain folder inside a group: not a repo, not a group
+    await mkdir(join(group, "deep", "too-deep", ".git"), { recursive: true }); // two levels down: ignored
+    await mkdir(join(vaultRoot, ".hidden", "secret", ".git"), { recursive: true }); // dot folders are not groups
+    try {
+      const repos = await listRepos(vaultRoot);
+      const sorted = [...repos].sort((a, b) => a.path.localeCompare(b.path));
+      expect(sorted).toEqual([
+        { name: "forms", path: nested, group: "HCS" },
+        { name: "sample-repo", path: repoPath },
+      ]);
+    } finally {
+      await rm(group, { recursive: true, force: true });
+      await rm(join(vaultRoot, ".hidden"), { recursive: true, force: true });
+    }
+  });
+
   it("lists the main worktree with its branch", async () => {
     const worktrees = await listWorktrees(repoPath);
     expect(worktrees).toHaveLength(1);

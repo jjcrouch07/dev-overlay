@@ -1,5 +1,4 @@
 import type { GasCache } from "./gas/types";
-import type { RepoGroup } from "./repo-groups";
 
 export interface CodingDashboardSettings {
   pollIntervalMs: number;
@@ -14,10 +13,6 @@ export interface CodingDashboardSettings {
   glabPath: string;
   /** Hash maps of live Apps Script versions, by scriptId then version. Versions never change, so this is safe to keep. */
   gasCache: GasCache;
-  /** The groups repos are sorted into on the dashboard, in display order. */
-  repoGroups: RepoGroup[];
-  /** Repo path -> group id. */
-  repoGroupOf: Record<string, string>;
   /** Repo path -> the branch its graph is measured against, when it isn't main (e.g. a class repo that merges into Development). */
   trunkOf: Record<string, string>;
 }
@@ -30,7 +25,5 @@ export const DEFAULT_SETTINGS: CodingDashboardSettings = {
   ghPath: "",
   glabPath: "",
   gasCache: {},
-  repoGroups: [],
-  repoGroupOf: {},
   trunkOf: {},
 };
