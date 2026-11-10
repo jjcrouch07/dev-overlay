@@ -1,12 +1,11 @@
 import { ItemView, WorkspaceLeaf, Notice } from "obsidian";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { listRepos, listWorktrees } from "../scanner/repo-scanner";
+import { listRepos, listWorktrees, type ScannedRepo } from "../scanner/repo-scanner";
 import { getHeadCommit } from "../scanner/git-log";
 import { getActivityLevel, combineActivity, hasSessionHistory } from "../scanner/session-status";
 import { renderDashboard, renderToolbar } from "./dashboard-render";
 import { filterHidden } from "../hidden-repos";
-import type { Grouping } from "../repo-groups";
 import { createLoadingBar } from "./loading-bar";
 import { startClaudeCode } from "../actions/claude-launcher";
 import type { RepoSummary, WorktreeInfo, ActivityLevel } from "../types";
@@ -35,7 +34,6 @@ export class DashboardView extends ItemView {
     pollIntervalMs: number,
     onOpenRepo: (repo: RepoSummary) => void,
     private getHiddenRepos: () => string[] = () => [],
-    private getGrouping: () => Grouping = () => ({ groups: [], assignment: {} }),
     private onRepoMenu?: (repo: RepoSummary, event: MouseEvent) => void,
     private onNewProject?: () => void
   ) {
@@ -54,14 +52,9 @@ export class DashboardView extends ItemView {
     void this.refresh();
   }
 
-  /** After the groups changed: redraw from the last scan. Nothing on disk changed, so no rescan. */
-  redrawNow(): void {
-    if (this.lastRepos) this.render(filterHidden(this.lastRepos, this.getHiddenRepos()));
-  }
-
-  /** What the dashboard shows: the repos and how they are grouped. A poll that finds the same skips the redraw. */
+  /** What the dashboard shows: the repos, each with its subfolder group. A poll that finds the same skips the redraw. */
   private snapshot(repos: RepoSummary[]): string {
-    return JSON.stringify({ repos, grouping: this.getGrouping() });
+    return JSON.stringify(repos);
   }
 
   private render(repos: RepoSummary[]): void {
@@ -78,8 +71,7 @@ export class DashboardView extends ItemView {
           });
         },
       },
-      Date.now(),
-      this.getGrouping()
+      Date.now()
     );
   }
 
@@ -113,7 +105,7 @@ export class DashboardView extends ItemView {
     }
   }
 
-  private async scanRepo(name: string, path: string): Promise<RepoSummary> {
+  private async scanRepo(name: string, path: string, group?: string): Promise<RepoSummary> {
     const rawWorktrees = await listWorktrees(path);
     const worktrees: WorktreeInfo[] = [];
     const activityLevels: ActivityLevel[] = [];
@@ -132,7 +124,7 @@ export class DashboardView extends ItemView {
       if (await hasSessionHistory(wt.path, CLAUDE_PROJECTS_ROOT)) anySessionHistory = true;
     }
     const activity = combineActivity(activityLevels);
-    return { name, path, worktrees, activity, hasSessionHistory: anySessionHistory };
+    return { name, path, group, worktrees, activity, hasSessionHistory: anySessionHistory };
   }
 
   private async refresh(): Promise<void> {
@@ -140,7 +132,7 @@ export class DashboardView extends ItemView {
     this.isRefreshing = true;
     this.setLoading(true);
     try {
-      let repoEntries: { name: string; path: string }[];
+      let repoEntries: ScannedRepo[];
       try {
         repoEntries = await listRepos(this.vaultRoot);
       } catch (err) {
@@ -155,7 +147,7 @@ export class DashboardView extends ItemView {
       repoEntries = filterHidden(repoEntries, this.getHiddenRepos());
 
       const results = await Promise.allSettled(
-        repoEntries.map((entry) => this.scanRepo(entry.name, entry.path))
+        repoEntries.map((entry) => this.scanRepo(entry.name, entry.path, entry.group))
       );
       const scanned: RepoSummary[] = results.map((result, i) =>
         result.status === "fulfilled"
@@ -163,6 +155,7 @@ export class DashboardView extends ItemView {
           : {
               name: repoEntries[i].name,
               path: repoEntries[i].path,
+              group: repoEntries[i].group,
               worktrees: [],
               activity: "idle",
               error: (result.reason as Error)?.message ?? String(result.reason),

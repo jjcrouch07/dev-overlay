@@ -1,7 +1,5 @@
 import { Plugin, PluginSettingTab, Setting, App, FileSystemAdapter, WorkspaceLeaf, Notice, Menu } from "obsidian";
 import { confirmDialog } from "./views/confirm-modal";
-import { promptText } from "./views/text-prompt-modal";
-import { GROUP_COLORS, addGroup, assignRepo, deleteGroup, readGrouping, recolorGroup, renameGroup, type Grouping } from "./repo-groups";
 import { addHidden, removeHidden } from "./hidden-repos";
 import { checkDeleteSafety, gatherRisks, runDeleteRepo } from "./delete-repo";
 import { DeleteRepoModal } from "./views/delete-repo-modal";
@@ -38,7 +36,6 @@ export default class CodingDashboardPlugin extends Plugin {
           this.settings.pollIntervalMs,
           (repo) => this.openRepoDetail(repo),
           () => this.settings.hiddenRepos,
-          () => this.getGrouping(),
           (repo, event) => this.showRepoMenu(repo, event),
           () => this.openNewProject()
         )
@@ -230,53 +227,8 @@ export default class CodingDashboardPlugin extends Plugin {
     this.refreshDashboards();
   }
 
-  getGrouping(): Grouping {
-    return { groups: this.settings.repoGroups, assignment: this.settings.repoGroupOf };
-  }
-
-  /** Saves the groups and redraws every open dashboard. Nothing on disk changed, so there is no rescan. */
-  async setGrouping(grouping: Grouping): Promise<void> {
-    this.settings.repoGroups = grouping.groups;
-    this.settings.repoGroupOf = grouping.assignment;
-    await this.saveSettings();
-    for (const leaf of this.app.workspace.getLeavesOfType(DASHBOARD_VIEW_TYPE)) {
-      (leaf.view as DashboardView).redrawNow();
-    }
-  }
-
-  /** Asks for a name, creates the group and returns its id (null when cancelled). */
-  async createGroup(): Promise<string | null> {
-    const name = await promptText(this.app, { title: "New group", placeholder: "e.g. HCS", confirmText: "Create" });
-    if (name === null) return null;
-    const { grouping, id } = addGroup(this.getGrouping(), name);
-    await this.setGrouping(grouping);
-    return id;
-  }
-
   private showRepoMenu(repo: RepoSummary, event: MouseEvent): void {
-    const grouping = this.getGrouping();
-    const current = grouping.assignment[repo.path];
     const menu = new Menu();
-    for (const group of grouping.groups) {
-      menu.addItem((item) =>
-        item
-          .setTitle(`Move to ${group.name}`)
-          .setChecked(current === group.id)
-          .onClick(() => void this.setGrouping(assignRepo(this.getGrouping(), repo.path, group.id)))
-      );
-    }
-    if (grouping.groups.some((g) => g.id === current)) {
-      menu.addItem((item) =>
-        item.setTitle("Remove from group").onClick(() => void this.setGrouping(assignRepo(this.getGrouping(), repo.path, null)))
-      );
-    }
-    menu.addItem((item) =>
-      item.setTitle("New group…").onClick(async () => {
-        const id = await this.createGroup();
-        if (id !== null) await this.setGrouping(assignRepo(this.getGrouping(), repo.path, id));
-      })
-    );
-    menu.addSeparator();
     menu.addItem((item) => item.setTitle("Hide repo").onClick(() => void this.hideRepo(repo.name, repo.path)));
     menu.addItem((item) => item.setTitle("Delete repo…").onClick(() => this.deleteRepo(repo.name, repo.path)));
     menu.showAtMouseEvent(event);
@@ -290,16 +242,15 @@ export default class CodingDashboardPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const saved = (await this.loadData()) ?? {};
-    // Fresh array/object per load so the shared defaults are never mutated.
-    const grouping = readGrouping(saved);
+    // Groups used to be saved here; they are now the subfolders on disk, so the old keys are dropped.
+    delete saved.repoGroups;
+    delete saved.repoGroupOf;
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...saved,
       hiddenRepos: saved.hiddenRepos ?? [],
       gasCache: saved.gasCache ?? {},
       trunkOf: saved.trunkOf ?? {},
-      repoGroups: grouping.groups,
-      repoGroupOf: grouping.assignment,
     };
   }
 
@@ -387,8 +338,6 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           })
       );
 
-    this.displayGroups();
-
     new Setting(this.containerEl).setName("Hidden repos").setHeading();
     const hidden = this.plugin.settings.hiddenRepos;
     if (hidden.length === 0) {
@@ -402,53 +351,6 @@ class CodingDashboardSettingTab extends PluginSettingTab {
           this.display();
         })
       );
-    }
-  }
-  private displayGroups(): void {
-    new Setting(this.containerEl)
-      .setName("Dashboard groups")
-      .setHeading()
-      .addButton((button) =>
-        button.setButtonText("Add group").onClick(async () => {
-          button.setDisabled(true);
-          await this.plugin.createGroup();
-          this.display();
-        })
-      );
-    const { groups } = this.plugin.getGrouping();
-    if (groups.length === 0) {
-      this.containerEl.createEl("p", {
-        text: "None yet. Use the ⋯ on a repo in the dashboard, or add one here.",
-        cls: "setting-item-description",
-      });
-    }
-    for (const group of groups) {
-      const palette = GROUP_COLORS.some((c) => c.value === group.color) ? GROUP_COLORS : [...GROUP_COLORS, { name: "Custom", value: group.color }];
-      new Setting(this.containerEl)
-        .addText((text) =>
-          text.setValue(group.name).onChange((value) => void this.plugin.setGrouping(renameGroup(this.plugin.getGrouping(), group.id, value)))
-        )
-        .addDropdown((dropdown) => {
-          for (const c of palette) dropdown.addOption(c.value, c.name);
-          dropdown.setValue(group.color).onChange((value) => void this.plugin.setGrouping(recolorGroup(this.plugin.getGrouping(), group.id, value)));
-        })
-        .addButton((button) =>
-          button.setButtonText("Delete").onClick(async () => {
-            const ok = await confirmDialog(
-              this.app,
-              {
-                title: `Delete ${group.name}?`,
-                message: "Its repos move to Other. No repo or folder is touched.",
-                confirmText: "Delete",
-                busyText: "Deleting…",
-              },
-              async () => {
-                await this.plugin.setGrouping(deleteGroup(this.plugin.getGrouping(), group.id));
-              }
-            );
-            if (ok) this.display();
-          })
-        );
     }
   }
 }

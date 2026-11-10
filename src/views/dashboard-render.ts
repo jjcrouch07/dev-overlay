@@ -1,16 +1,15 @@
 import type { RepoSummary } from "../types";
 import { formatRelativeTime } from "../format";
-import { sectionsFor, type Grouping } from "../repo-groups";
+import { sectionsFor } from "../repo-sections";
 
 export interface DashboardCallbacks {
   onOpenRepo: (repo: RepoSummary) => void;
   onStartClaudeCode: (repoPath: string) => void;
-  /** Opens the repo's actions (move to group, hide). Without it the rows have no ⋯ button. */
+  /** Opens the repo's actions (hide, delete). Without it the rows have no ⋯ button. */
   onRepoMenu?: (repo: RepoSummary, event: MouseEvent) => void;
 }
 
 const START_COOLDOWN_MS = 3000;
-const NO_GROUPS: Grouping = { groups: [], assignment: {} };
 
 function newestCommit(repo: RepoSummary): string {
   let best = "";
@@ -134,8 +133,7 @@ export function renderDashboard(
   container: HTMLElement,
   repos: RepoSummary[],
   callbacks: DashboardCallbacks,
-  now: number = Date.now(),
-  grouping: Grouping = NO_GROUPS
+  now: number = Date.now()
 ): void {
   container.innerHTML = "";
 
@@ -149,7 +147,7 @@ export function renderDashboard(
 
   const groups = document.createElement("div");
   groups.className = "cd-groups";
-  for (const section of sectionsFor(repos, grouping)) {
+  for (const section of sectionsFor(repos)) {
     const card = document.createElement("section");
     card.className = "cd-group";
     if (section.id !== null) card.dataset.groupId = section.id;
@@ -168,12 +166,6 @@ export function renderDashboard(
     head.append(swatch, name, count);
     card.appendChild(head);
 
-    if (section.repos.length === 0) {
-      const hint = document.createElement("div");
-      hint.className = "cd-group-empty";
-      hint.textContent = "No repos yet. Use ⋯ on a repo to move it here.";
-      card.appendChild(hint);
-    }
     for (const repo of section.repos) card.appendChild(renderRow(repo, callbacks, now));
     groups.appendChild(card);
   }

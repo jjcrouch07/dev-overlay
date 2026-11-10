@@ -1,7 +1,7 @@
 // test/views/dashboard-render.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderDashboard, renderToolbar } from "../../src/views/dashboard-render";
-import { addGroup, assignRepo, type Grouping } from "../../src/repo-groups";
+import { groupColor } from "../../src/repo-sections";
 import type { RepoSummary } from "../../src/types";
 
 const wt = (over = {}) => ({
@@ -22,7 +22,6 @@ const repo = (name: string, over: Partial<RepoSummary> = {}): RepoSummary => ({
 });
 const repos: RepoSummary[] = [repo("sample-repo", { activity: "active" })];
 const noop = { onOpenRepo: () => {}, onStartClaudeCode: () => {} };
-const empty: Grouping = { groups: [], assignment: {} };
 
 describe("renderDashboard: rows", () => {
   it("renders one row per repo with its name inside a single plain section when there are no groups", () => {
@@ -144,40 +143,25 @@ describe("renderDashboard: row details", () => {
 });
 
 describe("renderDashboard: groups", () => {
-  const names = ["a", "b", "c", "d"];
-  const list = names.map((n) => repo(n));
-  let g: Grouping = empty;
-  g = addGroup(addGroup(g, "HCS").grouping, "Personal").grouping;
-  g = assignRepo(assignRepo(assignRepo(g, "/vault/d", "hcs"), "/vault/b", "hcs"), "/vault/a", "personal");
+  const list = [repo("a", { group: "Personal" }), repo("b", { group: "HCS" }), repo("c"), repo("d", { group: "HCS" })];
 
-  it("draws one card per group in order, then Other, each with a coloured square and a repo count", () => {
+  it("draws one card per subfolder by name, then Other, each with a coloured square and a repo count", () => {
     const container = document.createElement("div");
-    renderDashboard(container, list, noop, Date.now(), g);
+    renderDashboard(container, list, noop);
     const cards = [...container.querySelectorAll<HTMLElement>(".cd-group")];
     expect(cards.map((c) => c.querySelector(".cd-group-name")!.textContent)).toEqual(["HCS", "Personal", "Other"]);
     expect(cards.map((c) => c.querySelector(".cd-group-count")!.textContent)).toEqual(["2 repos", "1 repo", "1 repo"]);
-    expect(cards[0].style.getPropertyValue("--cd-group-color")).toBe(g.groups[0].color);
-    expect(cards[0].dataset.groupId).toBe("hcs");
+    expect(cards[0].style.getPropertyValue("--cd-group-color")).toBe(groupColor("HCS"));
+    expect(cards[0].dataset.groupId).toBe("HCS");
     expect([...cards[0].querySelectorAll(".cd-row-name")].map((n) => n.textContent)).toEqual(["b", "d"]);
   });
 
   it("lists every repo of a group, however many: nothing is folded away", () => {
-    const many = Array.from({ length: 30 }, (_, i) => repo(`r${i}`));
-    let big = addGroup(empty, "HCS").grouping;
-    for (const r of many) big = assignRepo(big, r.path, "hcs");
+    const many = Array.from({ length: 30 }, (_, i) => repo(`r${i}`, { group: "HCS" }));
     const container = document.createElement("div");
-    renderDashboard(container, many, noop, Date.now(), big);
+    renderDashboard(container, many, noop);
     expect(container.querySelectorAll(".cd-group-row")).toHaveLength(30);
     expect(container.querySelector(".cd-group-more")).toBeNull();
-  });
-
-  it("tells you how to fill an empty group", () => {
-    const container = document.createElement("div");
-    const only = addGroup(empty, "Empty").grouping;
-    renderDashboard(container, [repo("x")], noop, Date.now(), only);
-    const card = container.querySelector('.cd-group[data-group-id="empty"]')!;
-    expect(card.querySelector(".cd-group-empty")!.textContent).toContain("⋯");
-    expect(card.querySelector(".cd-group-count")!.textContent).toBe("0 repos");
   });
 });
 
