@@ -33,7 +33,7 @@ for the checklist.
 
 The same dashboard, as a local web page you can keep in a cmux pane.
 
-**Open it:** type `dashboard` in a cmux terminal. It starts the server in the background if needed and opens a browser pane **in the workspace you typed it in** (a second run reuses that pane). `dashboard --stop` stops the server. Link the script onto your PATH once:
+**Open it:** type `dashboard` in a cmux terminal. It starts the server in the background if needed and opens a browser pane **in the workspace you typed it in** (a second run reuses that pane). If you typed it inside a repo (or one of its worktrees, or a subfolder), it opens **that repo's page** with the worktree preselected; anywhere else it opens the list. `dashboard --stop` stops the server. Link the script onto your PATH once:
 
 ```
 ln -s ~/dev/Coding/obsidian-coding-dashboard/scripts/cmux-dashboard.sh ~/.local/bin/dashboard
@@ -47,6 +47,8 @@ Other ways: `npm run serve` (http://127.0.0.1:47321, any browser), `npm run cmux
 - The repo list, grouped by folder, with ▶ to start Claude Code in cmux.
 - Click a repo for its page: the branch timeline and ledger, worktrees (click to switch), and the file viewer. The address is `#repo=<path>`, so Back returns to the list.
 - Not in the web view yet: GitHub and GitLab status, open PR badges, Apps Script live markers, the trunk picker, Refresh (fetch origin), hide and delete, and New project. Those stay in Obsidian. It reads the repos you hid and the trunk you picked in Obsidian from the plugin's `data.json`, so both views agree.
+
+**Battery.** The server does nothing until a page asks. Each refresh runs git over every repo (about 0.6 CPU-seconds for 21 repos), so the page refreshes every 15 seconds while things are changing, backs off to 30 and then 60 seconds when nothing is, pauses while the pane is hidden, and goes back to fast when you return to it or anything changes.
 
 **Safety**
 - Local only: it listens on `127.0.0.1`, answers only to its own host name, and the one action (start Claude Code) needs a custom header plus a matching origin.

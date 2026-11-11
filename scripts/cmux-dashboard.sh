@@ -8,6 +8,9 @@
 # PORT and CMUX_BIN can be overridden.
 set -euo pipefail
 
+# Where the command was typed, before we move into the project folder below.
+CALLER_DIR="$PWD"
+
 # Follow symlinks (so a `dashboard` link on the PATH works) to find the project folder.
 SOURCE="${BASH_SOURCE[0]}"
 while [ -L "$SOURCE" ]; do
@@ -36,6 +39,26 @@ if [ "${1:-}" = "--stop" ]; then
   exit 0
 fi
 
+# The page to open: the repo you typed the command in, when the dashboard lists it (its linked worktree is
+# preselected when you're in one); otherwise the list of all repos.
+page_url() {
+  local common repo top query
+  common=$(git -C "$CALLER_DIR" rev-parse --git-common-dir 2>/dev/null) || { echo "$URL"; return; }
+  [[ "$common" = /* ]] || common="$(cd "$CALLER_DIR" && cd "$common" && pwd)"
+  repo=$(dirname "$common")
+  top=$(git -C "$CALLER_DIR" rev-parse --show-toplevel 2>/dev/null) || top="$repo"
+  # Only link to a repo the dashboard actually lists (it hides some, and skips repos outside its folder).
+  if ! curl -fsS -m 5 "$URL/api/repos" 2>/dev/null | grep -qF "\"path\":\"$repo\""; then
+    echo "$URL"
+    return
+  fi
+  query="repo=$(node -p 'encodeURIComponent(process.argv[1])' "$repo")"
+  if [ "$top" != "$repo" ]; then
+    query="$query&worktree=$(node -p 'encodeURIComponent(process.argv[1])' "$top")"
+  fi
+  echo "$URL/#$query"
+}
+
 # Typed in a cmux terminal (cmux sets CMUX_WORKSPACE_ID there): put the browser in this workspace.
 if [ -n "${CMUX_WORKSPACE_ID:-}" ] && [ "${1:-}" != "--new-workspace" ]; then
   if ! server_up; then
@@ -53,13 +76,14 @@ if [ -n "${CMUX_WORKSPACE_ID:-}" ] && [ "${1:-}" != "--new-workspace" ]; then
       exit 1
     fi
   fi
+  PAGE=$(page_url)
   # Reuse a dashboard pane already open in this workspace instead of stacking another.
   EXISTING=$("$CMUX" tree --workspace "$CMUX_WORKSPACE_ID" 2>/dev/null | grep '\[browser\]' | grep "127.0.0.1:${PORT}" | grep -o 'surface:[0-9]*' | head -1 || true)
   if [ -n "$EXISTING" ]; then
-    "$CMUX" browser --surface "$EXISTING" goto "$URL" >/dev/null
-    echo "Dashboard pane already open in this workspace ($EXISTING); reloaded it."
+    "$CMUX" browser --surface "$EXISTING" goto "$PAGE" >/dev/null
+    echo "Dashboard pane already open in this workspace ($EXISTING); showing ${PAGE#"$URL"}."
   else
-    "$CMUX" browser open "$URL"
+    "$CMUX" browser open "$PAGE"
   fi
   exit 0
 fi
