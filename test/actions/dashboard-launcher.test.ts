@@ -5,9 +5,9 @@ import type { ExecFileAsync } from "../../src/actions/claude-launcher";
 const SCRIPT = "/Users/me/dev/Coding/obsidian-coding-dashboard/scripts/cmux-dashboard.sh";
 
 describe("dashboard-launcher", () => {
-  it("runs the launcher script with bash, quoting the path", () => {
-    expect(buildDashboardCommand(SCRIPT)).toBe(`bash '${SCRIPT}'`);
-    expect(buildDashboardCommand("/tmp/it's here/s.sh")).toBe("bash '/tmp/it'\\''s here/s.sh'");
+  it("runs the launcher script with bash, quoting the path, always asking for a new workspace", () => {
+    expect(buildDashboardCommand(SCRIPT)).toBe(`bash '${SCRIPT}' --new-workspace`);
+    expect(buildDashboardCommand("/tmp/it's here/s.sh")).toBe("bash '/tmp/it'\\''s here/s.sh' --new-workspace");
   });
 
   it("runs it in a login shell so node and npm are on the PATH, which Obsidian does not have", async () => {

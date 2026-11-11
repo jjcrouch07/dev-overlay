@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Opens the Coding Dashboard in cmux: a workspace with the server in a terminal next to a browser pane on it.
-# If the server is already running, it only opens a browser pane on it. PORT and CMUX_BIN can be overridden.
+# Opens the Coding Dashboard in cmux.
+#   dashboard                typed in a cmux terminal: starts the server in the background if it isn't running and
+#                            opens (or reuses) a browser pane in THIS workspace.
+#   dashboard --new-workspace  makes a new workspace: the server in a terminal beside a browser pane. This is what
+#                            Obsidian uses, since it isn't inside a cmux workspace.
+#   dashboard --stop         stops the background server.
+# PORT and CMUX_BIN can be overridden.
 set -euo pipefail
 
 # Follow symlinks (so a `dashboard` link on the PATH works) to find the project folder.
@@ -21,8 +26,46 @@ if [ -z "$CMUX" ]; then
 fi
 export CMUX_QUIET=1
 
-# Already up? (Check it is our page, not some other program on that port.)
-if curl -fsS -m 2 "$URL/" 2>/dev/null | grep -q "Coding Dashboard"; then
+# Is our server answering? (Check it is our page, not some other program on that port.)
+server_up() {
+  curl -fsS -m 2 "$URL/" 2>/dev/null | grep -q "Coding Dashboard"
+}
+
+if [ "${1:-}" = "--stop" ]; then
+  pkill -f "dist/server.cjs --port ${PORT}" && echo "Stopped the dashboard server on port ${PORT}." || echo "No dashboard server running on port ${PORT}."
+  exit 0
+fi
+
+# Typed in a cmux terminal (cmux sets CMUX_WORKSPACE_ID there): put the browser in this workspace.
+if [ -n "${CMUX_WORKSPACE_ID:-}" ] && [ "${1:-}" != "--new-workspace" ]; then
+  if ! server_up; then
+    npm run --silent build:web
+    LOG="${TMPDIR:-/tmp}/coding-dashboard-${PORT}.log"
+    # Detached, so it outlives this terminal; `dashboard --stop` ends it.
+    nohup node dist/server.cjs --port "$PORT" >"$LOG" 2>&1 &
+    disown
+    for _ in $(seq 1 40); do
+      server_up && break
+      sleep 0.25
+    done
+    if ! server_up; then
+      echo "The server did not start within 10 seconds. Log: $LOG" >&2
+      exit 1
+    fi
+  fi
+  # Reuse a dashboard pane already open in this workspace instead of stacking another.
+  EXISTING=$("$CMUX" tree --workspace "$CMUX_WORKSPACE_ID" 2>/dev/null | grep '\[browser\]' | grep "127.0.0.1:${PORT}" | grep -o 'surface:[0-9]*' | head -1 || true)
+  if [ -n "$EXISTING" ]; then
+    "$CMUX" browser --surface "$EXISTING" goto "$URL" >/dev/null
+    echo "Dashboard pane already open in this workspace ($EXISTING); reloaded it."
+  else
+    "$CMUX" browser open "$URL"
+  fi
+  exit 0
+fi
+
+# Not in a cmux workspace (Obsidian, Finder): make a new workspace with the server and the page side by side.
+if server_up; then
   echo "Dashboard already running at $URL; opening a browser pane."
   "$CMUX" browser open "$URL"
   exit 0

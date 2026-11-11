@@ -33,25 +33,24 @@ for the checklist.
 
 The same dashboard, as a local web page you can keep in a cmux pane.
 
-```
-npm run serve            # builds dist/ and starts the server on http://127.0.0.1:47321
-npm run serve -- --port 47400 --root ~/dev/Coding
-npm run cmux             # opens a cmux workspace: the server in a terminal, the dashboard in a browser pane beside it
-```
-
-In Obsidian, the **monitor** icon in the left ribbon (or the command **Open the dashboard in cmux**) runs the same launcher. It goes through a login shell, so it needs `node` and `npm` set up there (for example nvm in `~/.zprofile`) and cmux installed.
-
-To type it from any terminal, link the script onto your PATH:
+**Open it:** type `dashboard` in a cmux terminal. It starts the server in the background if needed and opens a browser pane **in the workspace you typed it in** (a second run reuses that pane). `dashboard --stop` stops the server. Link the script onto your PATH once:
 
 ```
 ln -s ~/dev/Coding/obsidian-coding-dashboard/scripts/cmux-dashboard.sh ~/.local/bin/dashboard
 ```
 
-`npm run cmux` reuses a server that is already running (it just opens another browser pane). Set `PORT=…` to use a different port.
+The **monitor** icon in Obsidian's left ribbon (command **Open the dashboard in cmux**) does the same but makes a new cmux workspace with the server in a terminal beside the page, since Obsidian isn't inside a workspace. It goes through a login shell, so it needs `node` and `npm` set up there (for example nvm in `~/.zprofile`).
 
-- **Local only.** It listens on `127.0.0.1`, answers only to its own host name, and the one action (start Claude Code) needs a custom header plus a matching origin. It acts only on folders it scanned itself, never on a path the page sends.
-- **Read-only apart from that.** It shows the repo list and a ▶ button that opens a cmux workspace running `claude`. The per-repo graph, file viewer, New project and delete stay in Obsidian for now.
-- It reads the repos you hid in Obsidian from the plugin's `data.json`, so both views agree.
+Other ways: `npm run serve` (http://127.0.0.1:47321, any browser), `npm run cmux` (new workspace), `npm run serve -- --port 47400 --root ~/dev/Coding`.
+
+**What it shows**
+- The repo list, grouped by folder, with ▶ to start Claude Code in cmux.
+- Click a repo for its page: the branch timeline and ledger, worktrees (click to switch), and the file viewer. The address is `#repo=<path>`, so Back returns to the list.
+- Not in the web view yet: GitHub and GitLab status, open PR badges, Apps Script live markers, the trunk picker, Refresh (fetch origin), hide and delete, and New project. Those stay in Obsidian. It reads the repos you hid and the trunk you picked in Obsidian from the plugin's `data.json`, so both views agree.
+
+**Safety**
+- Local only: it listens on `127.0.0.1`, answers only to its own host name, and the one action (start Claude Code) needs a custom header plus a matching origin.
+- It acts only on folders it scanned itself, never on a path the page sends. The file viewer reads only inside scanned repos and worktrees, follows symlinks before checking, and refuses git's own `.git` folder (it can hold saved credentials).
 
 ## New project
 
