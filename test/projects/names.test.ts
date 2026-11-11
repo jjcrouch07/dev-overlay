@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateProjectName } from "../../src/projects/names";
+import { validateProjectName, validateFolderName } from "../../src/projects/names";
 
 describe("validateProjectName", () => {
   it.each(["my-project", "a", "Talon2", "my.app_v2", "7days"])("accepts %s", (name) => {
@@ -29,5 +29,36 @@ describe("validateProjectName", () => {
   it("rejects names over 100 characters", () => {
     expect(validateProjectName("a".repeat(100))).toEqual({ ok: true });
     expect(validateProjectName("a".repeat(101))).toEqual({ ok: false, reason: "Use 100 characters or fewer." });
+  });
+});
+
+describe("validateFolderName", () => {
+  it.each(["HCS", "Personal", "School Work", "my.group_2", "7days"])("accepts %s", (name) => {
+    expect(validateFolderName(name)).toEqual({ ok: true });
+  });
+
+  it("asks for a folder when empty or blank", () => {
+    expect(validateFolderName("")).toEqual({ ok: false, reason: "Choose a folder." });
+    expect(validateFolderName("   ")).toEqual({ ok: false, reason: "Choose a folder." });
+  });
+
+  it.each([".hidden", "..", "../x", "-dash", "_under"])("rejects %j: must start with a letter or number", (name) => {
+    expect(validateFolderName(name)).toEqual({ ok: false, reason: "Start with a letter or a number." });
+  });
+
+  it.each(["a/b", "a\\b", "a/../x", "a;b", "quote'd"])("rejects %j: no path characters", (name) => {
+    expect(validateFolderName(name)).toEqual({
+      ok: false,
+      reason: "Use only letters, numbers, spaces, dots, dashes and underscores.",
+    });
+  });
+
+  it("rejects a name that ends in a space or a dot", () => {
+    expect(validateFolderName("name ").ok).toBe(false);
+    expect(validateFolderName("name.").ok).toBe(false);
+  });
+
+  it("rejects names over 100 characters", () => {
+    expect(validateFolderName("a".repeat(101)).ok).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import type { GhRepo } from "./gh";
-import { validateProjectName } from "./names";
+import { validateFolderName, validateProjectName } from "./names";
 import { runSteps, type ProjectRequest, type Step, type StepView } from "./create-pipeline";
 
 export interface FormDeps {
@@ -9,8 +9,10 @@ export interface FormDeps {
   /** A reason the name can't be used (folder or repo already there), or null. */
   checkAvailable(req: ProjectRequest): Promise<string | null>;
   buildSteps(req: ProjectRequest): Step[];
-  /** The folder as shown to the user, e.g. "~/dev/Coding/name". */
-  describePath(name: string): string;
+  /** The folders a project can go in (the coding folder's subfolders). Rejects with a message; the form then only offers a new folder. */
+  loadFolders(): Promise<string[]>;
+  /** The folder as shown to the user, e.g. "~/dev/Coding/HCS/name". */
+  describePath(folder: string, name: string): string;
   /** The user is finished (Done or Close): close the dialog. */
   onDone(): void;
 }
@@ -22,6 +24,9 @@ export interface MountedForm {
 
 type Screen = "loading" | "form" | "checking" | "confirm" | "progress";
 type Tab = "create" | "clone";
+
+/** The folder select's value for "make a new folder"; a real folder name can't start with an underscore. */
+const NEW_FOLDER = "__new__";
 
 const STEP_MARK = { pending: "○", running: "◔", done: "✓", failed: "✗" } as const;
 
@@ -55,6 +60,9 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
   let screen: Screen = "loading";
   let tab: Tab = "create";
   let owners: string[] = [];
+  let folders: string[] = [];
+  let folderChoice = ""; // "" = nothing chosen yet, NEW_FOLDER = a new one typed in newFolder, else an existing folder
+  let newFolder = "";
   let owner = "";
   let name = "";
   let description = "";
@@ -73,7 +81,24 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
   let busy = false; // guards every handler against double clicks, and tells the dialog not to close
   let repoLoad = 0; // counts repo-list requests so a slow answer for a previous owner is ignored
 
+  /** The folder the project goes in: the chosen one, or the new one's trimmed name. Empty when nothing is chosen. */
+  function chosenFolder(): string {
+    return folderChoice === NEW_FOLDER ? newFolder.trim() : folderChoice;
+  }
+
+  /** Why the folder can't be used, or "" (also "" while nothing is chosen or typed yet: nothing to complain about). */
+  function folderError(): string {
+    if (folderChoice !== NEW_FOLDER || newFolder === "") return "";
+    const check = validateFolderName(newFolder.trim());
+    return check.ok ? "" : check.reason;
+  }
+
+  function folderOk(): boolean {
+    return folderChoice === NEW_FOLDER ? validateFolderName(newFolder.trim()).ok : folderChoice !== "";
+  }
+
   function canReview(): boolean {
+    if (!folderOk()) return false;
     if (tab === "create") {
       if (github && owner === "") return false;
       return validateProjectName(name).ok && description.trim() !== "";
@@ -83,13 +108,19 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
 
   function buildRequest(): ProjectRequest {
     return tab === "create"
-      ? { kind: "create", name, description: description.trim(), owner: github ? owner : "", visibility, gas, github }
-      : { kind: "clone", name: pickedRepo, owner };
+      ? { kind: "create", folder: chosenFolder(), name, description: description.trim(), owner: github ? owner : "", visibility, gas, github }
+      : { kind: "clone", folder: chosenFolder(), name: pickedRepo, owner };
   }
 
   async function load(): Promise<void> {
     screen = "loading";
     render();
+    try {
+      folders = await deps.loadFolders();
+    } catch {
+      folders = []; // a new folder can still be typed in
+    }
+    if (folderChoice !== "" && folderChoice !== NEW_FOLDER && !folders.includes(folderChoice)) folderChoice = "";
     try {
       owners = await deps.loadOwners();
       owner = owner && owners.includes(owner) ? owner : (owners[0] ?? "");
@@ -234,6 +265,40 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
       next.disabled = busy || !canReview();
     };
 
+    const folderSelect = el("select", "cd-np-folder");
+    for (const [value, label] of [["", "Choose a folder…"], ...folders.map((f) => [f, f] as const), [NEW_FOLDER, "New folder…"]] as const) {
+      const opt = el("option", "", label);
+      opt.value = value;
+      folderSelect.appendChild(opt);
+    }
+    folderSelect.value = folderChoice;
+    const newFolderInput = el("input", "cd-np-new-folder-name");
+    newFolderInput.type = "text";
+    newFolderInput.placeholder = "New folder name";
+    newFolderInput.value = newFolder;
+    newFolderInput.autocomplete = "off";
+    newFolderInput.spellcheck = false;
+    const newFolderRow = field("New folder", newFolderInput);
+    newFolderRow.classList.add("cd-np-new-folder");
+    newFolderRow.hidden = folderChoice !== NEW_FOLDER;
+    const folderErrorLine = el("div", "cd-np-folder-error");
+    const showFolderError = (): void => {
+      folderErrorLine.textContent = folderError();
+    };
+    folderSelect.addEventListener("change", () => {
+      folderChoice = folderSelect.value;
+      newFolderRow.hidden = folderChoice !== NEW_FOLDER;
+      showFolderError();
+      refresh();
+    });
+    newFolderInput.addEventListener("input", () => {
+      newFolder = newFolderInput.value;
+      showFolderError();
+      refresh();
+    });
+    showFolderError();
+    root.append(field("Folder", folderSelect), newFolderRow, folderErrorLine);
+
     const ghNote = (): HTMLElement => {
       const note = el("div", "cd-np-gh-note");
       note.setAttribute("role", "status");
@@ -355,7 +420,7 @@ export function mountNewProjectForm(root: HTMLElement, deps: FormDeps): MountedF
   }
 
   function summaryLines(req: ProjectRequest): string[] {
-    const where = deps.describePath(req.name);
+    const where = deps.describePath(req.folder, req.name);
     if (req.kind === "clone") return [`Clone ${req.owner}/${req.name} into ${where}`, "Open Claude Code in the folder"];
     return [
       ...(req.github ? [`Create a ${req.visibility} GitHub repo ${req.owner}/${req.name}`] : []),

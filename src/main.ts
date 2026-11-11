@@ -15,6 +15,7 @@ import { createClasp, defaultExec } from "./gas/clasp";
 import { createGh } from "./projects/gh";
 import { buildSteps, checkAvailable, nodeFs, type PipelineDeps } from "./projects/create-pipeline";
 import { NewProjectModal } from "./projects/new-project-modal";
+import { listFolders } from "./projects/folders";
 
 export default class CodingDashboardPlugin extends Plugin {
   settings: CodingDashboardSettings = DEFAULT_SETTINGS;
@@ -112,7 +113,8 @@ export default class CodingDashboardPlugin extends Plugin {
       listRepos: (owner) => gh.listRepos(owner),
       checkAvailable: (req) => checkAvailable(req, deps),
       buildSteps: (req) => buildSteps(req, deps),
-      describePath: (name) => join(this.vaultRoot, name).replace(homedir(), "~"),
+      loadFolders: () => listFolders(this.vaultRoot),
+      describePath: (folder, name) => join(this.vaultRoot, folder, name).replace(homedir(), "~"),
     }).open();
   }
 

@@ -33,9 +33,10 @@ for the checklist.
 
 The **New project** button on the dashboard (or the command of the same name) makes or clones a project in the vault folder.
 
-- **Create:** name, description, owner (you or one of your GitHub organizations), visibility (private by default) and an optional Apps Script project. After you confirm a summary it makes the folder with `.gitignore`, `README.md` and `CLAUDE.md`, a first commit, the GitHub repo (pushed), and, if ticked, `apps/<name>/` with a standalone Apps Script project. Then it opens Claude Code in the folder.
+- **Folder (required):** every new project goes in a subfolder of the vault folder, which is its group on the dashboard. Pick an existing one or choose **New folder…** and type a name (letters, numbers, spaces, dots, dashes, underscores). There is no default; **Review** stays off until one is chosen. The project lands at `<vault>/<folder>/<name>`.
+- **Create:** name, description, owner (you or one of your GitHub organizations), visibility (private by default) and an optional Apps Script project. After you confirm a summary it makes the project folder with `.gitignore`, `README.md` and `CLAUDE.md`, a first commit, the GitHub repo (pushed), and, if ticked, `apps/<name>/` with a standalone Apps Script project. Then it opens Claude Code in the folder.
 - **Local only:** untick **Put it on GitHub** to keep the project on this machine (no repo, no owner or visibility, nothing pushed). This also works when `gh` is missing or logged out. Nothing backs a local-only project up, so add a remote yourself when you want one.
-- **Clone:** pick one of an owner's repos and it is cloned into the vault, then Claude Code opens.
+- **Clone:** pick one of an owner's repos and it is cloned into the chosen folder, then Claude Code opens.
 - If a step fails the earlier work stays and **Retry from this step** picks up where it stopped. Nothing is deleted.
 
 ## Deleted branches
