@@ -3,7 +3,14 @@
 # If the server is already running, it only opens a browser pane on it. PORT and CMUX_BIN can be overridden.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+# Follow symlinks (so a `dashboard` link on the PATH works) to find the project folder.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+cd "$(dirname "$SOURCE")/.."
 PORT="${PORT:-47321}"
 URL="http://127.0.0.1:${PORT}"
 CMUX="${CMUX_BIN:-/Applications/cmux.app/Contents/Resources/bin/cmux}"
