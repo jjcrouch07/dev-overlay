@@ -29,7 +29,8 @@ function setup(over: Partial<FormDeps> = {}, steps?: Step[]) {
     ),
     checkAvailable: vi.fn(async () => null),
     buildSteps: vi.fn(() => steps ?? defaultSteps),
-    describePath: (name) => `~/dev/Coding/${name}`,
+    loadFolders: vi.fn(async () => ["HCS", "Personal"]),
+    describePath: (folder, name) => `~/dev/Coding/${folder}/${name}`,
     onDone: vi.fn(),
     ...over,
   };
@@ -39,7 +40,14 @@ function setup(over: Partial<FormDeps> = {}, steps?: Step[]) {
   return { root, deps, ran, form };
 }
 
-async function fillCreate(root: HTMLElement, name = "proj", description = "A thing") {
+const chooseFolder = (root: Element, value: string): void => {
+  const select = q<HTMLSelectElement>(root, ".cd-np-folder");
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+};
+
+async function fillCreate(root: HTMLElement, name = "proj", description = "A thing", folder = "Personal") {
+  chooseFolder(root, folder);
   type(q(root, ".cd-np-name"), name);
   type(q(root, ".cd-np-desc"), description);
 }
@@ -72,7 +80,7 @@ describe("opening", () => {
     click(root, ".cd-np-confirm");
     await flush();
     expect(deps.buildSteps).toHaveBeenCalledWith({
-      kind: "create", name: "proj", description: "A thing", owner: "", visibility: "private", gas: false, github: false,
+      kind: "create", folder: "Personal", name: "proj", description: "A thing", owner: "", visibility: "private", gas: false, github: false,
     });
   });
 
@@ -113,6 +121,8 @@ describe("create tab", () => {
     expect(q(root, ".cd-np-name-error").textContent).toBe("");
     expect(next.disabled).toBe(true); // no description yet
     type(q(root, ".cd-np-desc"), "A thing");
+    expect(next.disabled).toBe(true); // no folder yet
+    chooseFolder(root, "Personal");
     expect(next.disabled).toBe(false);
   });
 
@@ -138,7 +148,7 @@ describe("create tab", () => {
     const lines = qa(root, ".cd-np-summary li").map((li) => li.textContent);
     expect(lines).toContain("Create a private GitHub repo me/proj");
     expect(lines).toContain("Description: A thing");
-    expect(lines).toContain("Folder: ~/dev/Coding/proj, with .gitignore, README.md and CLAUDE.md");
+    expect(lines).toContain("Folder: ~/dev/Coding/Personal/proj, with .gitignore, README.md and CLAUDE.md");
     expect(lines).toContain("Apps Script project in apps/proj/");
     expect(deps.buildSteps).not.toHaveBeenCalled();
     expect(ran).toEqual([]);
@@ -149,6 +159,7 @@ describe("create tab", () => {
   it("sends the trimmed description to the pipeline as typed, quotes and all", async () => {
     const { root, deps } = setup();
     await flush();
+    chooseFolder(root, "Personal");
     type(q(root, ".cd-np-name"), "proj");
     type(q(root, ".cd-np-desc"), '  He said "hi" && ls  ');
     q<HTMLSelectElement>(root, ".cd-np-owner").value = "acme";
@@ -160,7 +171,7 @@ describe("create tab", () => {
     click(root, ".cd-np-confirm");
     await flush();
     expect(deps.buildSteps).toHaveBeenCalledWith({
-      kind: "create", name: "proj", description: 'He said "hi" && ls', owner: "acme", visibility: "public", gas: false, github: true,
+      kind: "create", folder: "Personal", name: "proj", description: 'He said "hi" && ls', owner: "acme", visibility: "public", gas: false, github: true,
     });
   });
 });
@@ -179,12 +190,12 @@ describe("keeping it off GitHub", () => {
     await flush();
     const lines = qa(root, ".cd-np-summary li").map((li) => li.textContent);
     expect(lines).toContain("Not on GitHub: this project will exist only on this machine.");
-    expect(lines).toContain("Folder: ~/dev/Coding/proj, with .gitignore, README.md and CLAUDE.md");
+    expect(lines).toContain("Folder: ~/dev/Coding/Personal/proj, with .gitignore, README.md and CLAUDE.md");
     expect(lines.some((l) => l?.includes("GitHub repo"))).toBe(false);
     click(root, ".cd-np-confirm");
     await flush();
     expect(deps.buildSteps).toHaveBeenCalledWith({
-      kind: "create", name: "proj", description: "A thing", owner: "", visibility: "private", gas: false, github: false,
+      kind: "create", folder: "Personal", name: "proj", description: "A thing", owner: "", visibility: "private", gas: false, github: false,
     });
   });
 
@@ -282,11 +293,92 @@ describe("clone tab", () => {
     expect(qa(root, ".cd-np-repo").map((li) => li.getAttribute("data-name"))).toEqual(["site"]);
     expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
     q<HTMLElement>(root, ".cd-np-repo").click();
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true); // no folder yet
+    chooseFolder(root, "Personal");
     expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(false);
     click(root, ".cd-np-next");
     await flush();
     click(root, ".cd-np-confirm");
     await flush();
-    expect(deps.buildSteps).toHaveBeenCalledWith({ kind: "clone", name: "site", owner: "acme" });
+    expect(deps.buildSteps).toHaveBeenCalledWith({ kind: "clone", folder: "Personal", name: "site", owner: "acme" });
+  });
+});
+
+
+describe("the folder", () => {
+  it("offers a choice with nothing picked, then the existing folders, then a way to make a new one", async () => {
+    const { root } = setup();
+    await flush();
+    const select = q<HTMLSelectElement>(root, ".cd-np-folder");
+    expect(select.value).toBe("");
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Choose a folder…", "HCS", "Personal", "New folder…"]);
+  });
+
+  it("Review stays off until a folder is chosen, on both tabs", async () => {
+    const { root } = setup();
+    await flush();
+    type(q(root, ".cd-np-name"), "proj");
+    type(q(root, ".cd-np-desc"), "A thing");
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
+    chooseFolder(root, "HCS");
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(false);
+  });
+
+  it("clone needs a folder too, and keeps the choice made on the Create tab", async () => {
+    const { root } = setup();
+    await flush();
+    chooseFolder(root, "HCS");
+    click(root, '.cd-np-tab[data-tab="clone"]');
+    await flush();
+    expect(q<HTMLSelectElement>(root, ".cd-np-folder").value).toBe("HCS");
+    const owner = q<HTMLSelectElement>(root, ".cd-np-owner");
+    owner.value = "acme";
+    owner.dispatchEvent(new Event("change"));
+    await flush();
+    click(root, ".cd-np-repo");
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(false);
+    chooseFolder(root, "");
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
+  });
+
+  it("sends the chosen folder with the request and shows it in the summary", async () => {
+    const { root, deps } = setup();
+    await flush();
+    await fillCreate(root, "proj", "A thing", "HCS");
+    click(root, ".cd-np-next");
+    await flush();
+    expect(deps.checkAvailable).toHaveBeenCalledWith(expect.objectContaining({ kind: "create", folder: "HCS", name: "proj" }));
+    expect(q(root, ".cd-np-summary").textContent).toContain("~/dev/Coding/HCS/proj");
+  });
+
+  it("New folder reveals a text box; a valid name is trimmed into the request", async () => {
+    const { root, deps } = setup();
+    await flush();
+    expect(q<HTMLElement>(root, ".cd-np-new-folder").hidden).toBe(true);
+    await fillCreate(root, "proj", "A thing", "__new__");
+    expect(q<HTMLElement>(root, ".cd-np-new-folder").hidden).toBe(false);
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
+    type(q(root, ".cd-np-new-folder-name"), "  School  ");
+    expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(false);
+    click(root, ".cd-np-next");
+    await flush();
+    expect(deps.checkAvailable).toHaveBeenCalledWith(expect.objectContaining({ folder: "School" }));
+  });
+
+  it("rejects a new folder name that could leave the coding folder, and says why", async () => {
+    const { root } = setup();
+    await flush();
+    await fillCreate(root, "proj", "A thing", "__new__");
+    for (const bad of ["../x", "a/b", ".hidden"]) {
+      type(q(root, ".cd-np-new-folder-name"), bad);
+      expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
+      expect(q(root, ".cd-np-folder-error").textContent).not.toBe("");
+    }
+  });
+
+  it("still lets you make a new folder when the folder list can't be read", async () => {
+    const { root } = setup({ loadFolders: vi.fn(async () => { throw new Error("no access"); }) });
+    await flush();
+    expect([...q<HTMLSelectElement>(root, ".cd-np-folder").options].map((o) => o.textContent)).toEqual(["Choose a folder…", "New folder…"]);
   });
 });

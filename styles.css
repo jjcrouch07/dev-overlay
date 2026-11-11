@@ -982,6 +982,9 @@
   gap: 4px;
   margin-bottom: 10px;
 }
+.cd-np-field[hidden] {
+  display: none;
+}
 .cd-np-label {
   font-size: 12px;
   color: var(--text-muted);
@@ -998,6 +1001,7 @@
   margin-bottom: 10px;
 }
 .cd-np-name-error,
+.cd-np-folder-error,
 .cd-np-error {
   color: var(--text-error);
   font-size: 12px;

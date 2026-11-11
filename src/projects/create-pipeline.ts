@@ -1,5 +1,5 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ClaspApi, Exec } from "../gas/types";
 import type { GhApi } from "./gh";
 import { claudeMdFile, gitignoreFile, readmeFile } from "./baseline-files";
@@ -8,6 +8,8 @@ const GIT_TIMEOUT_MS = 30_000;
 
 export interface CreateRequest {
   kind: "create";
+  /** The subfolder of the coding folder the project goes in (a group on the dashboard). Required. */
+  folder: string;
   name: string;
   description: string;
   owner: string;
@@ -18,6 +20,8 @@ export interface CreateRequest {
 }
 export interface CloneRequest {
   kind: "clone";
+  /** The subfolder of the coding folder the clone goes in. Required. */
+  folder: string;
   name: string;
   owner: string;
 }
@@ -75,13 +79,24 @@ export interface StepView {
   error?: string;
 }
 
-export function projectDir(vaultRoot: string, name: string): string {
-  return join(vaultRoot, name);
+export function projectDir(vaultRoot: string, folder: string, name: string): string {
+  return join(vaultRoot, folder, name);
+}
+
+/** A reason the folder can't hold a project (empty, or a way out of the coding folder), or null. */
+function folderProblem(folder: string): string | null {
+  if (folder.trim() === "") return "Choose a folder for the project.";
+  if (folder.startsWith(".") || /[\\/]/.test(folder)) return `${folder} is not a valid folder.`;
+  return null;
 }
 
 /** A reason the project can't be made (folder or repo already there), or null. */
 export async function checkAvailable(req: ProjectRequest, deps: PipelineDeps): Promise<string | null> {
-  if (await deps.fs.exists(projectDir(deps.vaultRoot, req.name))) return `A folder named ${req.name} already exists.`;
+  const bad = folderProblem(req.folder);
+  if (bad) return bad;
+  // A folder that is a repo is a project of its own; a new project inside it would be a nested repo.
+  if (await deps.fs.exists(join(deps.vaultRoot, req.folder, ".git"))) return `${req.folder} is a project, not a folder for projects.`;
+  if (await deps.fs.exists(projectDir(deps.vaultRoot, req.folder, req.name))) return `A folder named ${req.name} already exists.`;
   if (req.kind === "create" && req.github && (await deps.gh.repoExists(req.owner, req.name))) {
     return `${req.owner}/${req.name} already exists on GitHub.`;
   }
@@ -133,7 +148,7 @@ const preflightLabel = "Check GitHub and the folder";
 const finishLabel = "Open Claude Code";
 
 export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
-  const dir = projectDir(deps.vaultRoot, req.name);
+  const dir = projectDir(deps.vaultRoot, req.folder, req.name);
 
   const preflight: Step = {
     id: "preflight",
@@ -164,6 +179,7 @@ export function buildSteps(req: ProjectRequest, deps: PipelineDeps): Step[] {
           if (await deps.fs.exists(dir)) {
             throw new Error(`A folder named ${req.name} is already there, probably left by an unfinished clone. Remove or rename it, then retry.`);
           }
+          await deps.fs.mkdir(dirname(dir)); // the folder may be new
           await deps.gh.cloneRepo(req.owner, req.name, dir);
         },
       },
