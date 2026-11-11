@@ -2,35 +2,16 @@ import { ItemView, WorkspaceLeaf, Notice, type ViewStateResult } from "obsidian"
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import hljs from "highlight.js";
-import {
-  getCommitLog,
-  getBranchTips,
-  pickTrunkBranch,
-  pickMergeTarget,
-  getOriginTipHash,
-  getAheadCount,
-  getBranchSync,
-  getRemoteBranchTips,
-  getReachableHashes,
-  fetchOriginDetailed,
-  getGithubRemote,
-  getOriginUrl,
-  getRemoteHost,
-  getHeadCommit,
-} from "../scanner/git-log";
-import { remoteLabel } from "../remote-label";
-import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
-import { findGhostBranches } from "../graph/ghost-branches";
-import { buildFileTree } from "../scanner/file-tree";
+import { fetchOriginDetailed, getGithubRemote, getOriginUrl } from "../scanner/git-log";
+import { loadRepoDetail } from "../scanner/repo-detail-data";
 import { readFileForViewer, readFullTextForCopy } from "../scanner/file-content";
-import { listWorktrees } from "../scanner/repo-scanner";
 import { renderRepoDetail, repoDetailRenderKey } from "./repo-detail-render";
 import type { RepoDetailData, GithubSyncStatus } from "./repo-detail-render";
 import { startClaudeCode } from "../actions/claude-launcher";
 import { fetchGithubData } from "../github/github-client";
 import { fetchGitlabMrs, parseGitlabRemote } from "../gitlab/gitlab-mrs";
 import type { GithubStatusMap, OpenPr } from "../github/github-status";
-import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
+import type { CommitGraph, FileTreeNode } from "../types";
 import { findGasProjects } from "../gas/gas-projects";
 import { createClasp } from "../gas/clasp";
 import { checkGasLive, orderCandidates, keepLastGood } from "../gas/gas-live";
@@ -197,88 +178,14 @@ export class RepoDetailView extends ItemView {
     this.isRefreshing = true;
     try {
       const worktreePath = this.selectedWorktreePath || this.repoPath;
-      const [commits, branchTips, fileTree, rawWorktrees] = await Promise.all([
-        getCommitLog(this.repoPath),
-        getBranchTips(this.repoPath),
-        buildFileTree(worktreePath),
-        listWorktrees(this.repoPath),
-      ]);
-      const worktreeHeads = await Promise.all(rawWorktrees.map((wt) => getHeadCommit(wt.path)));
-      const worktrees: WorktreeInfo[] = rawWorktrees.map((wt, i) => {
-        const head = worktreeHeads[i];
-        return {
-          path: wt.path,
-          branch: wt.branch,
-          isMain: wt.path === this.repoPath,
-          lastCommitHash: head?.hash ?? "",
-          lastCommitMessage: head?.message ?? "",
-          lastCommitDate: head?.authorDate ?? "",
-        };
-      });
-
-      if (branchTips.length === 0 || commits.length === 0) {
-        this.lastLocalData = {
-          repoName: this.repoName,
-          repoPath: this.repoPath,
-          graph: { lanes: [], commits: [] },
-          originHash: null,
-          ahead: 0,
-          fileTree,
-          worktrees,
-          selectedWorktreePath: worktreePath,
-        };
-        this.renderIfChanged({
-          ...this.lastLocalData,
-          githubStatus: this.githubStatus,
-          githubSyncStatus: this.githubSyncStatus,
-          scrollToHash: this.pendingScrollToHash,
-        });
-        this.pendingScrollToHash = undefined;
-        return;
-      }
-
-      const trunkName = pickTrunkBranch(branchTips);
-      const chosenTarget = this.trunkHooks?.getTrunk(this.repoPath);
-      const mergeTarget = pickMergeTarget(branchTips, chosenTarget);
-      const remoteTips = await getRemoteBranchTips(this.repoPath);
-      // With a GitHub copy of the trunk both sides are drawn together, so each commit knows which
-      // sides it is on; without one there is nothing to compare with.
-      const [localReach, remoteReach] = hasRemoteTrunk(remoteTips, trunkName)
-        ? await Promise.all([
-            getReachableHashes(this.repoPath, branchTips.map((t) => t.tipHash)),
-            getReachableHashes(this.repoPath, remoteTips.map((t) => t.tipHash)),
-          ])
-        : [undefined, undefined];
-      const graph = buildGraphForView({ commits, localTips: branchTips, remoteTips, trunkName, mergeTarget, localReach, remoteReach });
-      const trunkTip = branchTips.find((b) => b.name === trunkName);
-      // Resolved unconditionally (not gated on the checked-out branch's
-      // upstream status): getOriginTipHash already returns null when there
-      // is no origin/<trunk> ref, and the checked-out worktree may be on a
-      // different branch than trunk entirely (final review Important #7).
-      const originHash = await getOriginTipHash(this.repoPath, trunkName);
-      const [ahead, branchSync, remoteHost] = await Promise.all([
-        originHash && trunkTip ? getAheadCount(this.repoPath, originHash, trunkTip.tipHash) : 0,
-        getBranchSync(this.repoPath, branchTips),
-        getRemoteHost(this.repoPath),
-      ]);
-
-      this.lastLocalData = {
+      this.lastLocalData = await loadRepoDetail({
         repoName: this.repoName,
         repoPath: this.repoPath,
-        graph,
-        originHash,
-        ahead,
-        branchSync,
-        remoteName: remoteLabel(remoteHost),
-        mergeTarget,
-        ...(this.trunkHooks
-          ? { trunk: { current: mergeTarget, options: branchTips.map((t) => t.name).sort(), chosen: Boolean(chosenTarget && chosenTarget === mergeTarget), auto: trunkName } }
-          : {}),
-        ghosts: findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName }),
-        fileTree,
-        worktrees,
-        selectedWorktreePath: worktreePath,
-      };
+        worktreePath,
+        chosenTrunk: this.trunkHooks?.getTrunk(this.repoPath),
+        withTrunkPicker: Boolean(this.trunkHooks),
+      });
+      const graph = this.lastLocalData.graph;
       // Rendered before the GitHub fetch, not after: GitHub status is
       // fetched separately below without blocking this render or holding
       // `isRefreshing`, so a slow/hung GitHub request can't delay the
@@ -291,6 +198,7 @@ export class RepoDetailView extends ItemView {
         scrollToHash: this.pendingScrollToHash,
       });
       this.pendingScrollToHash = undefined;
+      if (graph.commits.length === 0) return; // nothing to look up for a repo with no commits
 
       void this.refreshGithubStatus(graph);
       void this.refreshGitlabMrs();

@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
+import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { createHandler, type ServerDeps } from "../../src/server/app";
 import type { RepoSummary } from "../../src/types";
@@ -24,11 +27,30 @@ describe("server", () => {
   let port: number;
   let started: string[];
   let deps: ServerDeps;
+  let dir: string; // a real folder, for the file endpoint
+  let detailCalls: [string, string][];
 
   beforeEach(async () => {
     started = [];
+    detailCalls = [];
+    dir = await realpath(await mkdtemp(join(tmpdir(), "coding-dashboard-server-")));
+    await mkdir(join(dir, "src"), { recursive: true });
+    await mkdir(join(dir, ".git"), { recursive: true });
+    await writeFile(join(dir, "src", "a.txt"), "hello");
+    await writeFile(join(dir, ".git", "config"), "[remote] url = https://token@example.com/x.git");
+    await writeFile(join(tmpdir(), "coding-dashboard-outside.txt"), "secret");
+    await symlink(join(tmpdir(), "coding-dashboard-outside.txt"), join(dir, "link.txt"));
     deps = {
-      getRepos: async () => [repo("forms", "/v/HCS/forms", "/v/HCS/forms/.claude/worktrees/feat")],
+      getRepos: async () => [
+        repo("forms", "/v/HCS/forms", "/v/HCS/forms/.claude/worktrees/feat"),
+        repo("real", dir),
+      ],
+      getRepoDetail: async (r, worktreePath) => {
+        detailCalls.push([r.path, worktreePath]);
+        return { repoName: r.name, repoPath: r.path, graph: { lanes: [], commits: [] }, originHash: null, ahead: 0, fileTree: [], selectedWorktreePath: worktreePath };
+      },
+      readFile: async (path) => ({ isBinary: false, content: `read ${path}` }),
+      readFullText: async (path) => `full ${path}`,
       startClaude: async (path) => {
         started.push(path);
       },
@@ -45,6 +67,8 @@ describe("server", () => {
   });
   afterEach(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+    await rm(join(tmpdir(), "coding-dashboard-outside.txt"), { force: true });
   });
 
   const post = (body: unknown, headers: Record<string, string> = {}) =>
@@ -68,7 +92,7 @@ describe("server", () => {
     const res = await fetch(base + "/api/repos");
     expect(res.status).toBe(200);
     const body = (await res.json()) as { repos: RepoSummary[] };
-    expect(body.repos.map((r) => r.name)).toEqual(["forms"]);
+    expect(body.repos.map((r) => r.name)).toEqual(["forms", "real"]);
   });
 
   it("is read-only apart from starting Claude: other methods and unknown paths are refused", async () => {
@@ -147,5 +171,67 @@ describe("server", () => {
     const res = await fetch(base + "/api/repos");
     expect(res.status).toBe(500);
     expect(((await res.json()) as { error: string }).error).toBe("no access to the vault");
+  });
+
+  describe("repo detail", () => {
+    const get = (query: string) => fetch(`${base}/api/repo?${query}`);
+
+    it("returns the detail of a scanned repo, on its main folder by default", async () => {
+      const res = await get("path=" + encodeURIComponent("/v/HCS/forms"));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { detail: { repoName: string } };
+      expect(body.detail.repoName).toBe("forms");
+      expect(detailCalls).toEqual([["/v/HCS/forms", "/v/HCS/forms"]]);
+    });
+
+    it("can show one of the repo's worktrees", async () => {
+      const wt = "/v/HCS/forms/.claude/worktrees/feat";
+      expect((await get(`path=${encodeURIComponent("/v/HCS/forms")}&worktree=${encodeURIComponent(wt)}`)).status).toBe(200);
+      expect(detailCalls).toEqual([["/v/HCS/forms", wt]]);
+    });
+
+    it("refuses a repo or worktree it did not scan", async () => {
+      expect((await get("path=" + encodeURIComponent("/etc"))).status).toBe(400);
+      expect((await get("")).status).toBe(400);
+      expect((await get(`path=${encodeURIComponent("/v/HCS/forms")}&worktree=${encodeURIComponent("/etc")}`)).status).toBe(400);
+      expect(detailCalls).toEqual([]);
+    });
+
+    it("reports a failure to read the repo as a 500 with the message", async () => {
+      deps.getRepoDetail = async () => {
+        throw new Error("git is not installed");
+      };
+      const res = await get("path=" + encodeURIComponent("/v/HCS/forms"));
+      expect(res.status).toBe(500);
+      expect(((await res.json()) as { error: string }).error).toBe("git is not installed");
+    });
+  });
+
+  describe("files", () => {
+    const file = (path: string, extra = "") => fetch(`${base}/api/file?path=${encodeURIComponent(path)}${extra}`);
+
+    it("reads a file inside a scanned repo, the preview or the whole text", async () => {
+      const path = join(dir, "src", "a.txt");
+      expect(await (await file(path)).json()).toEqual({ isBinary: false, content: `read ${path}` });
+      expect(await (await file(path, "&full=1")).json()).toEqual({ text: `full ${path}` });
+    });
+
+    it("refuses anything outside the scanned folders", async () => {
+      for (const path of ["/etc/passwd", join(dir, "..", "x"), join(dir, "..", "coding-dashboard-outside.txt"), "relative/path", ""]) {
+        expect((await file(path)).status).toBe(400);
+      }
+    });
+
+    it("refuses git's own folder, which can hold saved credentials", async () => {
+      expect((await file(join(dir, ".git", "config"))).status).toBe(400);
+    });
+
+    it("refuses a symlink that points outside the repo", async () => {
+      expect((await file(join(dir, "link.txt"))).status).toBe(400);
+    });
+
+    it("says not found for a missing file inside the repo", async () => {
+      expect((await file(join(dir, "src", "gone.txt"))).status).toBe(400);
+    });
   });
 });

@@ -9,6 +9,8 @@ import { listRepos } from "../scanner/repo-scanner";
 import { scanRepos } from "../scanner/scan-repos";
 import { filterHidden } from "../hidden-repos";
 import { startClaudeCode } from "../actions/claude-launcher";
+import { loadRepoDetail } from "../scanner/repo-detail-data";
+import { readFileForViewer, readFullTextForCopy } from "../scanner/file-content";
 import type { RepoSummary } from "../types";
 
 const execFileAsync = promisify(execFile);
@@ -21,14 +23,24 @@ function argValue(name: string): string | undefined {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-/** The repos the Obsidian plugin hid, read from its saved settings so both views agree. Missing file means none hidden. */
-async function readHidden(root: string): Promise<string[]> {
+interface PluginSettings {
+  hiddenRepos: string[];
+  trunkOf: Record<string, string>;
+}
+
+/** The Obsidian plugin's saved settings that the web view shares: hidden repos and each repo's chosen trunk. Missing file means defaults. */
+async function readSettings(root: string): Promise<PluginSettings> {
   try {
     const raw = await readFile(join(root, ".obsidian", "plugins", "coding-dashboard", "data.json"), "utf8");
-    const hidden = (JSON.parse(raw) as { hiddenRepos?: unknown }).hiddenRepos;
-    return Array.isArray(hidden) ? hidden.filter((p): p is string => typeof p === "string") : [];
+    const data = JSON.parse(raw) as { hiddenRepos?: unknown; trunkOf?: unknown };
+    const hiddenRepos = Array.isArray(data.hiddenRepos) ? data.hiddenRepos.filter((p): p is string => typeof p === "string") : [];
+    const trunkOf: Record<string, string> = {};
+    if (data.trunkOf && typeof data.trunkOf === "object") {
+      for (const [path, branch] of Object.entries(data.trunkOf)) if (typeof branch === "string") trunkOf[path] = branch;
+    }
+    return { hiddenRepos, trunkOf };
   } catch {
-    return [];
+    return { hiddenRepos: [], trunkOf: {} };
   }
 }
 
@@ -55,8 +67,8 @@ async function main(): Promise<void> {
     // One scan serves every tab that asks within a few seconds.
     if (!cache || Date.now() - cache.at > SCAN_CACHE_MS) {
       const repos = (async () => {
-        const hidden = await readHidden(root);
-        return scanRepos(filterHidden(await listRepos(root), hidden));
+        const { hiddenRepos } = await readSettings(root);
+        return scanRepos(filterHidden(await listRepos(root), hiddenRepos));
       })();
       cache = { at: Date.now(), repos };
       repos.catch(() => {
@@ -70,6 +82,15 @@ async function main(): Promise<void> {
     createHandler({
       getRepos,
       startClaude: (path) => startClaudeCode(path, execFileAsync),
+      getRepoDetail: async (repo, worktreePath) =>
+        loadRepoDetail({
+          repoName: repo.name,
+          repoPath: repo.path,
+          worktreePath,
+          chosenTrunk: (await readSettings(root)).trunkOf[repo.path],
+        }),
+      readFile: readFileForViewer,
+      readFullText: readFullTextForCopy,
       assets,
       allowedHosts: () => [`127.0.0.1:${port}`, `localhost:${port}`],
     })
