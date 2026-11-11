@@ -29,6 +29,22 @@ Manual verification (view rendering, the actual plugin running inside
 Obsidian) has to be done by hand in a dev vault — see the plan's Task 11
 for the checklist.
 
+## Web view (cmux)
+
+The same dashboard, as a local web page you can keep in a cmux pane.
+
+```
+npm run serve            # builds dist/ and starts the server on http://127.0.0.1:47321
+npm run serve -- --port 47400 --root ~/dev/Coding
+npm run cmux             # opens a cmux workspace: the server in a terminal, the dashboard in a browser pane beside it
+```
+
+`npm run cmux` reuses a server that is already running (it just opens another browser pane). Set `PORT=…` to use a different port.
+
+- **Local only.** It listens on `127.0.0.1`, answers only to its own host name, and the one action (start Claude Code) needs a custom header plus a matching origin. It acts only on folders it scanned itself, never on a path the page sends.
+- **Read-only apart from that.** It shows the repo list and a ▶ button that opens a cmux workspace running `claude`. The per-repo graph, file viewer, New project and delete stay in Obsidian for now.
+- It reads the repos you hid in Obsidian from the plugin's `data.json`, so both views agree.
+
 ## New project
 
 The **New project** button on the dashboard (or the command of the same name) makes or clones a project in the vault folder.
