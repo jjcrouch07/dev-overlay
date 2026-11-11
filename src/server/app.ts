@@ -1,5 +1,8 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { RepoSummary } from "../types";
+import type { LocalRepoDetail } from "../scanner/repo-detail-data";
 
 export interface Asset {
   type: string;
@@ -10,6 +13,11 @@ export interface ServerDeps {
   getRepos(): Promise<RepoSummary[]>;
   /** Starts Claude Code in a folder. Only ever called with a path from getRepos(). */
   startClaude(path: string): Promise<void>;
+  /** One repo's detail page data, for a repo and worktree the server already knows. */
+  getRepoDetail(repo: RepoSummary, worktreePath: string): Promise<LocalRepoDetail>;
+  /** A file's preview, and its whole text for Copy all. Only called with real paths inside a scanned folder. */
+  readFile(path: string): Promise<{ isBinary: boolean; content: string; truncated?: boolean }>;
+  readFullText(path: string): Promise<string>;
   /** The page and its files, by URL path. */
   assets: Record<string, Asset>;
   /** The Host header values this server answers to (127.0.0.1 and localhost on its port). */
@@ -56,6 +64,34 @@ function readBody(req: IncomingMessage): Promise<{ text: string; tooBig: boolean
   });
 }
 
+/** True when `file` is `root` or sits somewhere under it. Compares resolved paths, so `..` can't climb out. */
+function isInside(root: string, file: string): boolean {
+  const rel = relative(root, file);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * The real path of a file the page may read, or null. It must be an absolute path inside a scanned repo or
+ * worktree, must stay inside after symlinks are followed, and must not be in git's own folder (that holds
+ * config with remote URLs and sometimes saved credentials).
+ */
+async function allowedFile(repos: RepoSummary[], path: string): Promise<string | null> {
+  if (!isAbsolute(path)) return null;
+  const abs = resolve(path);
+  const root = [...knownPaths(repos)].find((r) => isInside(r, abs));
+  if (!root) return null;
+  if (relative(root, abs).split(sep).includes(".git")) return null;
+  try {
+    const real = await realpath(abs);
+    const realRoot = await realpath(root);
+    if (!isInside(realRoot, real)) return null;
+    if (relative(realRoot, real).split(sep).includes(".git")) return null;
+    return real;
+  } catch {
+    return null; // missing or unreadable
+  }
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -82,12 +118,33 @@ export function createHandler(deps: ServerDeps): RequestListener {
       const host = req.headers.host ?? "";
       if (!deps.allowedHosts().includes(host)) return sendJson(res, 403, { error: "Unknown host." });
 
-      const path = (req.url ?? "/").split("?")[0];
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const path = url.pathname;
       const method = req.method ?? "GET";
 
       if (path === "/api/repos") {
         if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
         return sendJson(res, 200, { repos: await deps.getRepos() });
+      }
+
+      if (path === "/api/repo") {
+        if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+        const repos = await deps.getRepos();
+        const repo = repos.find((r) => r.path === url.searchParams.get("path"));
+        if (!repo) return sendJson(res, 400, { error: "Not a repo on the dashboard." });
+        const worktree = url.searchParams.get("worktree") ?? repo.path;
+        if (worktree !== repo.path && !repo.worktrees.some((w) => w.path === worktree)) {
+          return sendJson(res, 400, { error: "Not a worktree of that repo." });
+        }
+        return sendJson(res, 200, { detail: await deps.getRepoDetail(repo, worktree) });
+      }
+
+      if (path === "/api/file") {
+        if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+        const real = await allowedFile(await deps.getRepos(), url.searchParams.get("path") ?? "");
+        if (!real) return sendJson(res, 400, { error: "Not a file on the dashboard." });
+        if (url.searchParams.get("full") === "1") return sendJson(res, 200, { text: await deps.readFullText(real) });
+        return sendJson(res, 200, await deps.readFile(real));
       }
 
       if (path === "/api/start-claude") {

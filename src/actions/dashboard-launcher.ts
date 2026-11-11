@@ -1,8 +1,11 @@
 import { shellQuote, type ExecFileAsync } from "./claude-launcher";
 
-/** The shell command that runs the launcher script (builds the web view, opens the cmux workspace). */
+/**
+ * The shell command that runs the launcher script. `--new-workspace` because Obsidian isn't inside a cmux workspace;
+ * without it, an Obsidian started from a cmux terminal would put the page in that terminal's workspace.
+ */
 export function buildDashboardCommand(scriptPath: string): string {
-  return `bash ${shellQuote(scriptPath)}`;
+  return `bash ${shellQuote(scriptPath)} --new-workspace`;
 }
 
 /**

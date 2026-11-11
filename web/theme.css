@@ -80,3 +80,45 @@ body {
 .cd-web-notice[hidden] {
   display: none;
 }
+.cd-web.cd-web-wide {
+  max-width: none;
+}
+.cd-web-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 36px;
+}
+.cd-web-back {
+  color: var(--text-accent);
+  text-decoration: none;
+}
+.cd-web-back:hover {
+  text-decoration: underline;
+}
+/* The detail view fills the rest of the window; its graph takes whatever height is left. */
+.cd-web-detail {
+  height: calc(100vh - 72px);
+  position: relative;
+}
+/* Obsidian styles bare buttons and inputs for the detail view; a plain page needs it spelled out. */
+.cd-web-detail button,
+.cd-web-detail select,
+.cd-web-detail input {
+  font: inherit;
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  padding: 3px 10px;
+}
+.cd-web-detail button {
+  cursor: pointer;
+}
+.cd-web-detail button:hover {
+  background: var(--background-modifier-active-hover);
+}
+.cd-web-detail button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
