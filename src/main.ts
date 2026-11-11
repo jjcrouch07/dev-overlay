@@ -16,6 +16,7 @@ import { createGh } from "./projects/gh";
 import { buildSteps, checkAvailable, nodeFs, type PipelineDeps } from "./projects/create-pipeline";
 import { NewProjectModal } from "./projects/new-project-modal";
 import { listFolders } from "./projects/folders";
+import { openDashboardInCmux } from "./actions/dashboard-launcher";
 
 export default class CodingDashboardPlugin extends Plugin {
   settings: CodingDashboardSettings = DEFAULT_SETTINGS;
@@ -75,6 +76,12 @@ export default class CodingDashboardPlugin extends Plugin {
       name: "Open Coding Dashboard",
       callback: () => this.openDashboard(),
     });
+    this.addRibbonIcon("monitor", "Open the dashboard in cmux", () => void this.openWebDashboard());
+    this.addCommand({
+      id: "open-web-dashboard",
+      name: "Open the dashboard in cmux",
+      callback: () => void this.openWebDashboard(),
+    });
     this.addCommand({
       id: "new-project",
       name: "New project",
@@ -82,6 +89,28 @@ export default class CodingDashboardPlugin extends Plugin {
     });
 
     this.addSettingTab(new CodingDashboardSettingTab(this.app, this));
+  }
+
+  private openingWeb = false; // one launch at a time; the script takes a few seconds
+
+  /** Runs scripts/cmux-dashboard.sh, which builds the web view and opens it in a cmux workspace. */
+  private async openWebDashboard(): Promise<void> {
+    if (this.openingWeb) return;
+    const script = join(this.vaultRoot, this.manifest.dir ?? "", "scripts", "cmux-dashboard.sh");
+    if (!this.vaultRoot || !existsSync(script)) {
+      new Notice("Can't find scripts/cmux-dashboard.sh in the plugin folder.");
+      return;
+    }
+    this.openingWeb = true;
+    const working = new Notice("Opening the dashboard in cmux…", 0);
+    try {
+      await openDashboardInCmux(script, (cmd, args) => defaultExec(cmd, args, { timeout: 60_000 }), process.env.SHELL || "/bin/zsh");
+    } catch (err) {
+      new Notice(`Couldn't open the dashboard in cmux: ${(err as Error).message}`, 10_000);
+    } finally {
+      working.hide();
+      this.openingWeb = false;
+    }
   }
 
   private async openDashboard(): Promise<void> {

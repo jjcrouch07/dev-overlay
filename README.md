@@ -39,6 +39,14 @@ npm run serve -- --port 47400 --root ~/dev/Coding
 npm run cmux             # opens a cmux workspace: the server in a terminal, the dashboard in a browser pane beside it
 ```
 
+In Obsidian, the **monitor** icon in the left ribbon (or the command **Open the dashboard in cmux**) runs the same launcher. It goes through a login shell, so it needs `node` and `npm` set up there (for example nvm in `~/.zprofile`) and cmux installed.
+
+To type it from any terminal, link the script onto your PATH:
+
+```
+ln -s ~/dev/Coding/obsidian-coding-dashboard/scripts/cmux-dashboard.sh ~/.local/bin/dashboard
+```
+
 `npm run cmux` reuses a server that is already running (it just opens another browser pane). Set `PORT=…` to use a different port.
 
 - **Local only.** It listens on `127.0.0.1`, answers only to its own host name, and the one action (start Claude Code) needs a custom header plus a matching origin. It acts only on folders it scanned itself, never on a path the page sends.
