@@ -3,8 +3,8 @@ import { renderDashboard } from "../views/dashboard-render";
 import { renderRepoDetail, repoDetailRenderKey, type RepoDetailData } from "../views/repo-detail-render";
 import { createLoadingBar } from "../views/loading-bar";
 import type { FileTreeNode, RepoSummary } from "../types";
+import { nextPollDelay, parseRoute, repoHash } from "./route";
 
-const POLL_MS = 15_000;
 const NOTICE_MS = 8_000;
 
 const root = document.getElementById("cd-body") as HTMLElement;
@@ -56,20 +56,10 @@ async function startClaude(path: string): Promise<void> {
   }
 }
 
-// ---- routing: "#repo=<path>" is a repo's page, anything else is the list ----
-
-function routedRepo(): string | null {
-  const m = /^#repo=(.+)$/.exec(window.location.hash);
-  if (!m) return null;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
-}
+// ---- routing: "#repo=<path>[&worktree=<path>]" is a repo's page, anything else is the list ----
 
 function openRepo(path: string): void {
-  window.location.hash = `repo=${encodeURIComponent(path)}`;
+  window.location.hash = repoHash(path);
 }
 
 // ---- the list ----
@@ -87,8 +77,9 @@ function showList(): void {
   void refreshList();
 }
 
-async function refreshList(): Promise<void> {
-  if (refreshingList || !listEl) return;
+/** Refreshes the list. Resolves true when something new was drawn, false when nothing changed or it failed. */
+async function refreshList(): Promise<boolean> {
+  if (refreshingList || !listEl) return false;
   const target = listEl;
   refreshingList = true;
   busy(1);
@@ -96,16 +87,18 @@ async function refreshList(): Promise<void> {
     const res = await fetch("/api/repos");
     if (!res.ok) {
       showNotice(`Couldn't scan the repos: ${await errorOf(res)}`);
-      return;
+      return false;
     }
     const { repos } = (await res.json()) as { repos: RepoSummary[] };
-    if (target !== listEl) return; // the page changed while the scan ran
+    if (target !== listEl) return false; // the page changed while the scan ran
     const snapshot = JSON.stringify(repos);
-    if (snapshot === lastListSnapshot) return;
+    if (snapshot === lastListSnapshot) return false;
     lastListSnapshot = snapshot;
     renderDashboard(target, repos, { onOpenRepo: (repo) => openRepo(repo.path), onStartClaudeCode: (path) => void startClaude(path) }, Date.now());
+    return true;
   } catch (err) {
     showNotice(`Couldn't reach the dashboard server: ${(err as Error).message}`);
+    return false;
   } finally {
     refreshingList = false;
     busy(-1);
@@ -153,7 +146,7 @@ const detailCallbacks = {
   },
 };
 
-function showDetail(repoPath: string): void {
+function showDetail(repoPath: string, worktree: string | null): void {
   page.classList.add("cd-web-wide");
   root.replaceChildren();
   const nav = document.createElement("nav");
@@ -169,15 +162,16 @@ function showDetail(repoPath: string): void {
   detailEl.className = "cd-web-detail";
   root.append(nav, detailEl);
   detailRepo = repoPath;
-  detailWorktree = repoPath;
+  detailWorktree = worktree ?? repoPath;
   detailKey = null;
   lastDetail = null;
   pendingScrollToHash = undefined;
   void refreshDetail();
 }
 
-async function refreshDetail(): Promise<void> {
-  if (refreshingDetail || !detailEl) return;
+/** Refreshes a repo's page. Resolves true when something new was drawn, false when nothing changed or it failed. */
+async function refreshDetail(): Promise<boolean> {
+  if (refreshingDetail || !detailEl) return false;
   const target = detailEl;
   const repoPath = detailRepo;
   refreshingDetail = true;
@@ -189,19 +183,21 @@ async function refreshDetail(): Promise<void> {
       const message = `Couldn't load ${repoPath}: ${await errorOf(res)}`;
       showNotice(message);
       if (!lastDetail) target.textContent = message;
-      return;
+      return false;
     }
     const { detail } = (await res.json()) as { detail: RepoDetailData };
-    if (target !== detailEl) return; // the page changed while it loaded
+    if (target !== detailEl) return false; // the page changed while it loaded
     lastDetail = detail;
     const payload: RepoDetailData = { ...detail, now: Date.now(), scrollToHash: pendingScrollToHash };
     pendingScrollToHash = undefined;
     const key = repoDetailRenderKey(payload);
-    if (key === detailKey) return; // nothing changed: keep the open file, zoom and scroll
+    if (key === detailKey) return false; // nothing changed: keep the open file, zoom and scroll
     detailKey = key;
     renderRepoDetail(target, payload, detailCallbacks);
+    return true;
   } catch (err) {
     showNotice(`Couldn't reach the dashboard server: ${(err as Error).message}`);
+    return false;
   } finally {
     refreshingDetail = false;
     busy(-1);
@@ -210,21 +206,45 @@ async function refreshDetail(): Promise<void> {
 
 // ---- start ----
 
+function refreshCurrent(): Promise<boolean> {
+  return parseRoute(window.location.hash).repo ? refreshDetail() : refreshList();
+}
+
 function route(): void {
-  const repoPath = routedRepo();
-  if (repoPath) showDetail(repoPath);
+  const { repo, worktree } = parseRoute(window.location.hash);
+  if (repo) showDetail(repo, worktree);
   else showList();
 }
 
-window.addEventListener("hashchange", route);
-window.setInterval(() => {
-  if (document.hidden) return;
-  if (routedRepo()) void refreshDetail();
-  else void refreshList();
-}, POLL_MS);
+// Each refresh runs git over every repo, so it backs off while nothing changes (see nextPollDelay) and
+// snaps back to fast when the pane is shown again, focused, or the page changes.
+let unchanged = 0;
+let pollTimer: number | undefined;
+
+function schedule(): void {
+  window.clearTimeout(pollTimer);
+  pollTimer = window.setTimeout(() => void tick(), nextPollDelay(unchanged));
+}
+
+async function tick(): Promise<void> {
+  if (!document.hidden) unchanged = (await refreshCurrent()) ? 0 : unchanged + 1;
+  schedule();
+}
+
+function wake(): void {
+  unchanged = 0;
+  if (!document.hidden) void refreshCurrent();
+  schedule();
+}
+
+window.addEventListener("hashchange", () => {
+  route();
+  unchanged = 0;
+  schedule();
+});
+window.addEventListener("focus", wake);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
-  if (routedRepo()) void refreshDetail();
-  else void refreshList();
+  if (!document.hidden) wake();
 });
 route();
+schedule();
