@@ -43,15 +43,21 @@ fi
 # preselected when you're in one); otherwise the list of all repos.
 page_url() {
   local common repo top query
-  common=$(git -C "$CALLER_DIR" rev-parse --git-common-dir 2>/dev/null) || { echo "$URL"; return; }
+  common=$(git -C "$CALLER_DIR" rev-parse --git-common-dir 2>/dev/null) || {
+    echo "Not inside a git repo; showing all repos." >&2
+    echo "$URL"
+    return
+  }
   [[ "$common" = /* ]] || common="$(cd "$CALLER_DIR" && cd "$common" && pwd)"
   repo=$(dirname "$common")
   top=$(git -C "$CALLER_DIR" rev-parse --show-toplevel 2>/dev/null) || top="$repo"
   # Only link to a repo the dashboard actually lists (it hides some, and skips repos outside its folder).
   if ! curl -fsS -m 5 "$URL/api/repos" 2>/dev/null | grep -qF "\"path\":\"$repo\""; then
+    echo "$repo isn't on the dashboard (hidden in Obsidian, outside the scanned folder, or nested deeper than <folder>/<repo>); showing all repos." >&2
     echo "$URL"
     return
   fi
+  echo "Opening $(basename "$repo")${top:+$([ "$top" != "$repo" ] && echo " (worktree $(basename "$top"))")}." >&2
   query="repo=$(node -p 'encodeURIComponent(process.argv[1])' "$repo")"
   if [ "$top" != "$repo" ]; then
     query="$query&worktree=$(node -p 'encodeURIComponent(process.argv[1])' "$top")"
