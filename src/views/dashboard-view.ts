@@ -1,21 +1,17 @@
 import { ItemView, WorkspaceLeaf, Notice } from "obsidian";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { listRepos, listWorktrees, type ScannedRepo } from "../scanner/repo-scanner";
-import { getHeadCommit } from "../scanner/git-log";
-import { getActivityLevel, combineActivity, hasSessionHistory } from "../scanner/session-status";
+import { listRepos, type ScannedRepo } from "../scanner/repo-scanner";
+import { scanRepos } from "../scanner/scan-repos";
 import { renderDashboard, renderToolbar } from "./dashboard-render";
 import { filterHidden } from "../hidden-repos";
 import { createLoadingBar } from "./loading-bar";
 import { startClaudeCode } from "../actions/claude-launcher";
-import type { RepoSummary, WorktreeInfo, ActivityLevel } from "../types";
-import { join } from "node:path";
-import { homedir } from "node:os";
+import type { RepoSummary } from "../types";
 
 export const DASHBOARD_VIEW_TYPE = "coding-dashboard-view";
 
 const execFileAsync = promisify(execFile);
-const CLAUDE_PROJECTS_ROOT = join(homedir(), ".claude", "projects");
 
 export class DashboardView extends ItemView {
   private vaultRoot: string;
@@ -105,28 +101,6 @@ export class DashboardView extends ItemView {
     }
   }
 
-  private async scanRepo(name: string, path: string, group?: string): Promise<RepoSummary> {
-    const rawWorktrees = await listWorktrees(path);
-    const worktrees: WorktreeInfo[] = [];
-    const activityLevels: ActivityLevel[] = [];
-    let anySessionHistory = false;
-    for (const wt of rawWorktrees) {
-      const head = await getHeadCommit(wt.path);
-      worktrees.push({
-        path: wt.path,
-        branch: wt.branch,
-        isMain: wt.path === path,
-        lastCommitHash: head?.hash ?? "",
-        lastCommitMessage: head?.message ?? "(no commits)",
-        lastCommitDate: head?.authorDate ?? "",
-      });
-      activityLevels.push(await getActivityLevel(wt.path, CLAUDE_PROJECTS_ROOT));
-      if (await hasSessionHistory(wt.path, CLAUDE_PROJECTS_ROOT)) anySessionHistory = true;
-    }
-    const activity = combineActivity(activityLevels);
-    return { name, path, group, worktrees, activity, hasSessionHistory: anySessionHistory };
-  }
-
   private async refresh(): Promise<void> {
     if (this.isRefreshing) return; // a scan from the previous tick is still running
     this.isRefreshing = true;
@@ -146,21 +120,7 @@ export class DashboardView extends ItemView {
 
       repoEntries = filterHidden(repoEntries, this.getHiddenRepos());
 
-      const results = await Promise.allSettled(
-        repoEntries.map((entry) => this.scanRepo(entry.name, entry.path, entry.group))
-      );
-      const scanned: RepoSummary[] = results.map((result, i) =>
-        result.status === "fulfilled"
-          ? result.value
-          : {
-              name: repoEntries[i].name,
-              path: repoEntries[i].path,
-              group: repoEntries[i].group,
-              worktrees: [],
-              activity: "idle",
-              error: (result.reason as Error)?.message ?? String(result.reason),
-            }
-      );
+      const scanned = await scanRepos(repoEntries);
 
       this.lastRepos = scanned;
       // Re-filter: a repo may have been hidden while this scan was running.

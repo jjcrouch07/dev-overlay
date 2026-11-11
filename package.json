@@ -6,7 +6,10 @@
   "scripts": {
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:web": "node esbuild.web.mjs",
+    "serve": "npm run build:web && node dist/server.cjs",
+    "cmux": "bash scripts/cmux-dashboard.sh"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
