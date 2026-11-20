@@ -11,11 +11,13 @@ import { filterHidden } from "../hidden-repos";
 import { startClaudeCode } from "../actions/claude-launcher";
 import { loadRepoDetail } from "../scanner/repo-detail-data";
 import { readFileForViewer, readFullTextForCopy } from "../scanner/file-content";
+import { readFocusedCwd } from "./focus";
 import type { RepoSummary } from "../types";
 
 const execFileAsync = promisify(execFile);
 
 const DEFAULT_PORT = 47321;
+const CMUX_BIN = process.env.CMUX_BIN ?? "/Applications/cmux.app/Contents/Resources/bin/cmux";
 const SCAN_CACHE_MS = 5_000;
 
 function argValue(name: string): string | undefined {
@@ -89,6 +91,7 @@ async function main(): Promise<void> {
           worktreePath,
           chosenTrunk: (await readSettings(root)).trunkOf[repo.path],
         }),
+      getFocusedCwd: () => readFocusedCwd(execFileAsync, CMUX_BIN),
       readFile: readFileForViewer,
       readFullText: readFullTextForCopy,
       assets,
