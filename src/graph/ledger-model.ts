@@ -123,6 +123,14 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
       visit(d.t.laneIndex, depth + 1);
     }
   };
+  // The branch picked as the trunk (e.g. Development) is the first row under main, with the branches that went into it below it.
+  const pickedLane = graph.lanes.find((l) => l.isMergeTarget)?.index;
+  const pickedDraft = pickedLane === undefined ? undefined : draftByLane.get(pickedLane);
+  if (pickedDraft) {
+    placed.add(pickedDraft.t.laneIndex);
+    ordered.push({ d: pickedDraft, depth: 0 });
+    visit(pickedDraft.t.laneIndex, 1);
+  }
   visit(0, 0);
   for (const d of drafts) {
     if (placed.has(d.t.laneIndex)) continue; // two branches merged into each other: leave the loop at the top
