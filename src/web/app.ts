@@ -2,7 +2,17 @@ import hljs from "highlight.js/lib/common";
 import { renderDashboard } from "../views/dashboard-render";
 import { renderRepoDetail, repoDetailRenderKey, type RepoDetailData } from "../views/repo-detail-render";
 import { createLoadingBar } from "../views/loading-bar";
+import { createManualRefresh } from "../views/manual-refresh";
+import { mountDeleteRepoForm } from "../views/delete-repo-form";
+import type { RepoRisks } from "../delete-risks";
+import type { GithubStatusMap, OpenPr } from "../github/github-status";
+import type { GithubSyncStatus } from "../views/repo-detail-render";
+import type { GasView } from "../gas/types";
 import type { FileTreeNode, RepoSummary } from "../types";
+import { errorOf, getJson, postJson } from "./api";
+import { confirmDialog, openDialog } from "./dialog";
+import { renderHiddenRepos, type HiddenRepo } from "./hidden-list";
+import { openMenu } from "./menu";
 import { isFollowHash, nextPollDelay, parseRoute, repoHash } from "./route";
 
 const NOTICE_MS = 8_000;
@@ -32,14 +42,6 @@ function hideNotice(): void {
 }
 notice.addEventListener("click", hideNotice);
 
-async function errorOf(res: Response): Promise<string> {
-  try {
-    return ((await res.json()) as { error?: string }).error ?? `HTTP ${res.status}`;
-  } catch {
-    return `HTTP ${res.status}`;
-  }
-}
-
 async function startClaude(path: string): Promise<void> {
   busy(1);
   try {
@@ -65,6 +67,7 @@ function openRepo(path: string): void {
 // ---- the list ----
 
 let listEl: HTMLElement | null = null;
+let hiddenEl: HTMLElement | null = null;
 let lastListSnapshot: string | null = null;
 let refreshingList = false;
 
@@ -72,7 +75,8 @@ function showList(): void {
   page.classList.remove("cd-web-wide");
   root.replaceChildren();
   listEl = document.createElement("div");
-  root.appendChild(listEl);
+  hiddenEl = document.createElement("div");
+  root.append(listEl, hiddenEl);
   lastListSnapshot = null;
   void refreshList();
 }
@@ -84,17 +88,43 @@ async function refreshList(): Promise<boolean> {
   refreshingList = true;
   busy(1);
   try {
-    const res = await fetch("/api/repos");
-    if (!res.ok) {
-      showNotice(`Couldn't scan the repos: ${await errorOf(res)}`);
+    let repos: RepoSummary[];
+    let hidden: HiddenRepo[];
+    try {
+      [{ repos }, { hidden }] = await Promise.all([getJson<{ repos: RepoSummary[] }>("/api/repos"), getJson<{ hidden: HiddenRepo[] }>("/api/hidden")]);
+    } catch (err) {
+      showNotice(`Couldn't scan the repos: ${(err as Error).message}`);
       return false;
     }
-    const { repos } = (await res.json()) as { repos: RepoSummary[] };
     if (target !== listEl) return false; // the page changed while the scan ran
-    const snapshot = JSON.stringify(repos);
+    const snapshot = JSON.stringify([repos, hidden]);
     if (snapshot === lastListSnapshot) return false;
     lastListSnapshot = snapshot;
-    renderDashboard(target, repos, { onOpenRepo: (repo) => openRepo(repo.path), onStartClaudeCode: (path) => void startClaude(path) }, Date.now());
+    renderDashboard(
+      target,
+      repos,
+      {
+        onOpenRepo: (repo) => openRepo(repo.path),
+        onStartClaudeCode: (path) => void startClaude(path),
+        onRepoMenu: (repo, event) => {
+          const box = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+          // From the keyboard or the ⋯ button there is no pointer position worth using: sit under the button.
+          const at = event.type === "contextmenu" || !box ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom };
+          openMenu(
+            [
+              { label: "Hide repo", onSelect: () => void hideRepo(repo.name, repo.path) },
+              { label: "Delete repo…", danger: true, onSelect: () => void deleteRepo(repo.name, repo.path) },
+            ],
+            at
+          );
+        },
+      },
+      Date.now()
+    );
+    if (hiddenEl) renderHiddenRepos(hiddenEl, hidden, async (repo) => {
+      await postJson("/api/unhide", { path: repo.path });
+      await refreshList();
+    });
     return true;
   } catch (err) {
     showNotice(`Couldn't reach the dashboard server: ${(err as Error).message}`);
@@ -102,6 +132,87 @@ async function refreshList(): Promise<boolean> {
   } finally {
     refreshingList = false;
     busy(-1);
+  }
+}
+
+// ---- hide and delete (from the list's menu or a repo's page) ----
+
+/** Leaves a repo that was just hidden or deleted: back to the list, or to the idle message when following. */
+function afterRepoGone(): void {
+  lastListSnapshot = null;
+  if (isFollowHash(window.location.hash)) {
+    followKey = null;
+    void follow();
+  } else if (parseRoute(window.location.hash).repo) {
+    window.location.hash = "";
+  } else {
+    void refreshList();
+  }
+}
+
+let hiding = false;
+
+async function hideRepo(name: string, path: string): Promise<void> {
+  if (hiding) return;
+  hiding = true;
+  try {
+    const hidden = await confirmDialog({
+      title: `Hide ${name}?`,
+      message: "It will disappear from the dashboard. Files stay on disk. Unhide it any time from the list.",
+      confirmText: "Hide",
+      busyText: "Hiding…",
+      action: async () => {
+        await postJson("/api/hide", { path });
+      },
+    });
+    if (hidden) afterRepoGone();
+  } finally {
+    hiding = false;
+  }
+}
+
+let deleting = false;
+
+async function deleteRepo(name: string, path: string): Promise<void> {
+  if (deleting) return;
+  deleting = true;
+  let opened = false;
+  busy(1);
+  try {
+    const check = await getJson<{ refusal: string } | { risks: RepoRisks }>(`/api/delete-check?path=${encodeURIComponent(path)}`);
+    if ("refusal" in check) {
+      showNotice(`Won't delete ${name}: ${check.refusal}`);
+      return;
+    }
+    opened = true;
+    const form: { isBusy: () => boolean } = { isBusy: () => false };
+    const dialog = openDialog(`Delete ${name}?`, { canClose: () => !form.isBusy(), onClosed: () => (deleting = false) });
+    Object.assign(
+      form,
+      mountDeleteRepoForm(dialog.body, {
+        name,
+        path,
+        risks: Promise.resolve(check.risks),
+        onDelete: async () => {
+          try {
+            await postJson("/api/delete", { path, name });
+            return { ok: true };
+          } catch (err) {
+            return { ok: false, error: (err as Error).message };
+          }
+        },
+        onCancel: dialog.close,
+        onDone: () => {
+          dialog.close();
+          afterRepoGone();
+        },
+      })
+    );
+  } catch (err) {
+    showNotice(`Couldn't check ${name}: ${(err as Error).message}`);
+  } finally {
+    busy(-1);
+    if (!opened) deleting = false;
   }
 }
 
@@ -114,6 +225,35 @@ let detailKey: string | null = null;
 let lastDetail: RepoDetailData | null = null;
 let pendingScrollToHash: string | undefined;
 let refreshingDetail = false;
+let refreshAgain = false; // a forced refresh (Refresh button, new trunk) asked while one was running
+
+/** What comes from GitHub, GitLab, Apps Script and `git fetch`, filled in behind the local graph so a slow lookup never delays it. */
+interface Extras {
+  githubStatus?: GithubStatusMap;
+  githubSyncStatus?: GithubSyncStatus;
+  githubPrs: OpenPr[];
+  gitlabPrs: OpenPr[];
+  gas?: GasView;
+  signInFailed: boolean;
+}
+const EXTRAS_GAP_MS = 30_000; // the server caches too; this only avoids asking on every poll
+const ORIGIN_GAP_MS = 5 * 60_000; // a network round trip per repo
+let extras: Extras = { githubPrs: [], gitlabPrs: [], signInFailed: false };
+let extrasAt = { github: 0, gitlab: 0, gas: 0, origin: 0 };
+let extrasBusy = { github: false, gitlab: false, gas: false, origin: false };
+
+// When each repo was last fetched, kept across page changes so flipping between repos doesn't fetch every time.
+const originStamp = new Map<string, number>();
+function stampOrigin(): void {
+  extrasAt.origin = Date.now();
+  originStamp.set(detailRepo, extrasAt.origin);
+}
+
+function resetExtras(): void {
+  extras = { githubPrs: [], gitlabPrs: [], signInFailed: false };
+  extrasAt = { github: 0, gitlab: 0, gas: 0, origin: originStamp.get(detailRepo) ?? 0 };
+  extrasBusy = { github: false, gitlab: false, gas: false, origin: false };
+}
 
 function highlight(code: string, fileName: string): string {
   try {
@@ -139,6 +279,28 @@ const detailCallbacks = {
     return res.ok ? ((await res.json()) as { text: string }).text : readError(res);
   },
   highlight,
+  onHideRepo: (path: string) => void hideRepo(path.split("/").pop() ?? path, path),
+  onDeleteRepo: (path: string) => void deleteRepo(path.split("/").pop() ?? path, path),
+  onRefresh: createManualRefresh({
+    fetchOrigin: () => {
+      stampOrigin(); // the timer should not fetch again right behind it
+      return fetchOriginTracked();
+    },
+    refresh: async () => {
+      await refreshDetail(true);
+    },
+  }),
+  onChangeTrunk: (branch: string | null) => {
+    const repoPath = detailRepo;
+    postJson("/api/trunk", { path: repoPath, branch }).then(
+      () => void refreshDetail(true),
+      (err: Error) => {
+        showNotice(`Couldn't save the trunk: ${err.message}`);
+        detailKey = null; // draw again so the picker is usable
+        drawDetail();
+      }
+    );
+  },
   onSelectWorktree: (path: string) => {
     detailWorktree = path;
     pendingScrollToHash = lastDetail?.worktrees?.find((w) => w.path === path)?.lastCommitHash;
@@ -166,12 +328,38 @@ function showDetail(repoPath: string, worktree: string | null): void {
   detailKey = null;
   lastDetail = null;
   pendingScrollToHash = undefined;
+  resetExtras();
   void refreshDetail();
 }
 
+/** Draws the page from the last local data plus whatever extras have arrived. Resolves true when it drew something new. */
+function drawDetail(): boolean {
+  if (!detailEl || !lastDetail) return false;
+  const payload: RepoDetailData = {
+    ...lastDetail,
+    githubStatus: extras.githubStatus,
+    githubSyncStatus: extras.githubSyncStatus,
+    openPrs: [...extras.githubPrs, ...extras.gitlabPrs],
+    gas: extras.gas,
+    signInFailed: extras.signInFailed,
+    now: Date.now(),
+    scrollToHash: pendingScrollToHash,
+    glance: true,
+  };
+  pendingScrollToHash = undefined;
+  const key = repoDetailRenderKey(payload);
+  if (key === detailKey) return false; // nothing changed: keep the open file, zoom and scroll
+  detailKey = key;
+  renderRepoDetail(detailEl, payload, detailCallbacks);
+  return true;
+}
+
 /** Refreshes a repo's page. Resolves true when something new was drawn, false when nothing changed or it failed. */
-async function refreshDetail(): Promise<boolean> {
-  if (refreshingDetail || !detailEl) return false;
+async function refreshDetail(force = false): Promise<boolean> {
+  if (refreshingDetail || !detailEl) {
+    if (force) refreshAgain = true;
+    return false;
+  }
   const target = detailEl;
   const repoPath = detailRepo;
   refreshingDetail = true;
@@ -188,21 +376,95 @@ async function refreshDetail(): Promise<boolean> {
     const { detail } = (await res.json()) as { detail: RepoDetailData };
     if (target !== detailEl) return false; // the page changed while it loaded
     lastDetail = detail;
-    const payload: RepoDetailData = { ...detail, now: Date.now(), scrollToHash: pendingScrollToHash, glance: true };
-    pendingScrollToHash = undefined;
-    const key = repoDetailRenderKey(payload);
-    if (key === detailKey) return false; // nothing changed: keep the open file, zoom and scroll
-    detailKey = key;
-    renderRepoDetail(target, payload, detailCallbacks);
-    return true;
+    const drew = drawDetail();
+    if (detail.graph.commits.length > 0) refreshExtras(repoPath);
+    return drew;
   } catch (err) {
     showNotice(`Couldn't reach the dashboard server: ${(err as Error).message}`);
     return false;
   } finally {
     refreshingDetail = false;
     busy(-1);
+    if (refreshAgain) {
+      refreshAgain = false;
+      void refreshDetail();
+    }
   }
 }
+
+/** `git fetch origin`, remembering whether the sign-in was refused. Offline is normal on a laptop, so only a refused sign-in raises the chip. */
+async function fetchOriginTracked(): Promise<boolean> {
+  const repoPath = detailRepo;
+  try {
+    const result = await postJson<{ ok: boolean; reason?: string }>("/api/fetch-origin", { path: repoPath });
+    if (repoPath !== detailRepo) return false;
+    const failed = !result.ok && result.reason === "auth";
+    if (failed !== extras.signInFailed) {
+      extras.signInFailed = failed;
+      drawDetail();
+    }
+    return result.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Starts the lookups that are due. None of them is waited for: each redraws when it lands, and a failure keeps what was shown. */
+function refreshExtras(repoPath: string): void {
+  const due = (name: keyof typeof extrasAt, gap: number): boolean => !extrasBusy[name] && Date.now() - extrasAt[name] >= gap;
+  const guard = <T,>(name: keyof typeof extrasAt, work: () => Promise<T>, apply: (value: T) => void): void => {
+    extrasBusy[name] = true;
+    extrasAt[name] = Date.now(); // stamped first, so a failing lookup is retried on the gap, not every poll
+    work().then(
+      (value) => {
+        extrasBusy[name] = false;
+        if (repoPath !== detailRepo) return;
+        apply(value);
+        drawDetail();
+      },
+      () => {
+        extrasBusy[name] = false;
+      }
+    );
+  };
+  const q = `?path=${encodeURIComponent(repoPath)}`;
+  if (due("github", EXTRAS_GAP_MS)) {
+    guard("github", () => getJson<GithubReply>(`/api/github${q}`), (r) => {
+      if (r.state === "synced") {
+        extras.githubStatus = r.status;
+        extras.githubPrs = r.prs;
+        extras.githubSyncStatus = { state: "synced", lastSyncedAt: r.at };
+      } else if (r.state === "error") {
+        extras.githubSyncStatus = { state: "error", lastAttemptAt: r.at };
+      } else {
+        extras.githubSyncStatus = { state: "disabled" };
+      }
+    });
+  }
+  if (due("gitlab", EXTRAS_GAP_MS)) {
+    guard("gitlab", () => getJson<{ prs: OpenPr[] }>(`/api/gitlab${q}`), (r) => {
+      extras.gitlabPrs = r.prs;
+    });
+  }
+  if (due("gas", EXTRAS_GAP_MS)) {
+    guard("gas", () => getJson<{ gas: GasView | null }>(`/api/gas${q}`), (r) => {
+      if (r.gas) extras.gas = r.gas;
+    });
+  }
+  if (due("origin", ORIGIN_GAP_MS)) {
+    extrasBusy.origin = true;
+    stampOrigin();
+    void fetchOriginTracked().then((fetched) => {
+      extrasBusy.origin = false;
+      if (fetched && repoPath === detailRepo) void refreshDetail(true);
+    });
+  }
+}
+
+type GithubReply =
+  | { state: "disabled" }
+  | { state: "synced"; at: number; status: GithubStatusMap; prs: OpenPr[] }
+  | { state: "error"; at: number };
 
 // ---- start ----
 

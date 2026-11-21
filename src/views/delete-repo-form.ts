@@ -1,4 +1,4 @@
-import { describeRisks, type DeleteResult, type RepoRisks } from "../delete-repo";
+import { describeRisks, type DeleteResult, type RepoRisks } from "../delete-risks";
 
 export interface DeleteFormDeps {
   name: string;
