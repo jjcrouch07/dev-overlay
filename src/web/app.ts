@@ -3,7 +3,7 @@ import { renderDashboard } from "../views/dashboard-render";
 import { renderRepoDetail, repoDetailRenderKey, type RepoDetailData } from "../views/repo-detail-render";
 import { createLoadingBar } from "../views/loading-bar";
 import type { FileTreeNode, RepoSummary } from "../types";
-import { nextPollDelay, parseRoute, repoHash } from "./route";
+import { isFollowHash, nextPollDelay, parseRoute, repoHash } from "./route";
 
 const NOTICE_MS = 8_000;
 
@@ -207,13 +207,55 @@ async function refreshDetail(): Promise<boolean> {
 // ---- start ----
 
 function refreshCurrent(): Promise<boolean> {
+  if (isFollowHash(window.location.hash)) return detailEl ? refreshDetail() : Promise.resolve(false);
   return parseRoute(window.location.hash).repo ? refreshDetail() : refreshList();
 }
 
 function route(): void {
+  if (isFollowHash(window.location.hash)) {
+    followKey = null;
+    void follow();
+    return;
+  }
   const { repo, worktree } = parseRoute(window.location.hash);
   if (repo) showDetail(repo, worktree);
   else showList();
+}
+
+// ---- follow mode ("#follow", for the cmux Dock): shows the repo of the workspace you're focused on ----
+
+const FOLLOW_MS = 2_000;
+let followKey: string | null = null;
+let followTimer: number | undefined;
+
+async function follow(): Promise<void> {
+  window.clearTimeout(followTimer);
+  if (!isFollowHash(window.location.hash)) return;
+  if (!document.hidden) {
+    try {
+      const res = await fetch("/api/focused");
+      const { focused } = (await res.json()) as { focused: { repo: string; worktree: string | null } | null };
+      const key = focused ? `${focused.repo}|${focused.worktree ?? ""}` : "";
+      if (key !== followKey) {
+        followKey = key;
+        if (focused) showDetail(focused.repo, focused.worktree);
+        else showFollowIdle();
+      }
+    } catch {
+      /* server hiccup: try again next tick */
+    }
+  }
+  followTimer = window.setTimeout(() => void follow(), FOLLOW_MS);
+}
+
+function showFollowIdle(): void {
+  detailEl = null;
+  page.classList.remove("cd-web-wide");
+  root.replaceChildren();
+  const p = document.createElement("p");
+  p.className = "cd-web-back";
+  p.textContent = "The focused workspace isn't in a repo on the dashboard.";
+  root.appendChild(p);
 }
 
 // Each refresh runs git over every repo, so it backs off while nothing changes (see nextPollDelay) and

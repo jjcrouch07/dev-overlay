@@ -54,6 +54,20 @@ Other ways: `npm run serve` (http://127.0.0.1:47321, any browser), `npm run cmux
 - Local only: it listens on `127.0.0.1`, answers only to its own host name, and the one action (start Claude Code) needs a custom header plus a matching origin.
 - It acts only on folders it scanned itself, never on a path the page sends. The file viewer reads only inside scanned repos and worktrees, follows symlinks before checking, and refuses git's own `.git` folder (it can hold saved credentials).
 
+## Overlay (macOS)
+
+A floating panel that lays the dashboard over whatever is on screen (cmux included) without taking typing focus. It shows the `#follow` page, which follows the workspace you're in.
+
+```
+./scripts/build-overlay.sh                 # needs swiftc (Xcode Command Line Tools); builds dist/DashboardOverlay
+dist/DashboardOverlay --url http://127.0.0.1:47321/#follow
+```
+
+- **Show:** rest the mouse on the right screen edge for a moment, or press **Control+Option+D** (toggles).
+- **Hide:** half a second after the mouse leaves the panel. After the hotkey it stays up at least 2.5 seconds.
+- Options: `--width 0.7` (fraction of the screen, the default), `--show` (open at start). Quit with `pkill DashboardOverlay`.
+- The dashboard server must be running (`dashboard` in a cmux terminal). If it isn't, the panel says so.
+
 ## New project
 
 The **New project** button on the dashboard (or the command of the same name) makes or clones a project in the vault folder.
