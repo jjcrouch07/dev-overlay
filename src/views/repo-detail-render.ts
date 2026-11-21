@@ -15,6 +15,8 @@ import { drawTrackScene, wireHairline, type TrackDrawEnv } from "./track-graph-d
 import { columnLayout, drawLedger } from "./ledger-draw";
 import { nextMagnify, railTransform, scrollForAnchor, svgUserScale } from "./magnify";
 import { wheelAction } from "./wheel";
+import { renderSummaryBoxes } from "./glance-boxes";
+import { summarize } from "../graph/glance-summary";
 import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, formatShortDate, shortHash } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
@@ -360,7 +362,9 @@ export function renderRepoDetail(
   const attention = computeBranchAttention(data.graph, data.branchSync ?? [], remote);
   const unmergedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unmerged);
   const unpublishedLanes = data.graph.lanes.filter((l) => attention.get(l.index)?.unpublished);
-  if (unmergedLanes.length > 0 || unpublishedLanes.length > 0) {
+  if (data.glance) {
+    graphContainer.appendChild(renderSummaryBoxes(summarize(data.graph, data.branchSync ?? [], remote), remote, data.now ?? Date.now()));
+  } else if (unmergedLanes.length > 0 || unpublishedLanes.length > 0) {
     const bar = document.createElement("div");
     bar.className = "cd-attention-bar";
     bar.setAttribute("role", "status");
