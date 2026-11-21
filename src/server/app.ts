@@ -277,7 +277,11 @@ export function createHandler(deps: ServerDeps): RequestListener {
           await deps.services.setTrunk(repo.path, branch);
           return sendJson(res, 200, { ok: true });
         }
-        if (path === "/api/fetch-origin") return sendJson(res, 200, await deps.services.fetchOrigin(repo));
+        if (path === "/api/fetch-origin") {
+          // git's message can echo the remote URL (and a token inside it), and the page only needs the reason.
+          const result = await deps.services.fetchOrigin(repo);
+          return sendJson(res, 200, result.ok ? { ok: true } : { ok: false, reason: result.reason });
+        }
         // Delete: the typed name has to match here too, not only in the page.
         if (body.name !== repo.name) return sendJson(res, 400, { error: "The typed name does not match." });
         const result = await deps.services.deleteRepo(repo);

@@ -50,11 +50,13 @@ export interface RepoServiceOptions {
   root: string;
   /** Moves a folder to the Trash. Swapped out in tests so they never touch the real one. */
   trash?: (path: string) => Promise<void>;
+  /** Where the compiled trash helper lives (dist/trash-helper). */
+  trashHelper?: string;
   now?: () => number;
   githubData?: typeof fetchGithubData;
 }
 
-/** Finder moves it, so the Trash keeps it restorable and "Put Back" works. */
+/** Finder moves it, so the Trash keeps it restorable and "Put Back" works. Needs permission to control Finder. */
 async function trashWithFinder(path: string): Promise<void> {
   await execFileAsync(
     "osascript",
@@ -63,9 +65,25 @@ async function trashWithFinder(path: string): Promise<void> {
   );
 }
 
+/**
+ * The compiled helper (overlay/trash.swift, built next to the server) uses the system's own move-to-Trash call, which
+ * needs no permission. Without it, fall back to Finder.
+ */
+function defaultTrash(helper: string): (path: string) => Promise<void> {
+  return async (path) => {
+    if (!existsSync(helper)) return trashWithFinder(path);
+    try {
+      await execFileAsync(helper, [path], { timeout: 30_000 });
+    } catch (err) {
+      const stderr = (err as { stderr?: string }).stderr?.trim();
+      throw new Error(stderr || (err as Error).message);
+    }
+  };
+}
+
 export function createRepoServices(options: RepoServiceOptions): RepoServices {
   const { store, root } = options;
-  const trash = options.trash ?? trashWithFinder;
+  const trash = options.trash ?? defaultTrash(options.trashHelper ?? join(__dirname, "trash-helper"));
   const now = options.now ?? Date.now;
   const githubData = options.githubData ?? fetchGithubData;
 

@@ -107,7 +107,7 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
             current: mergeTarget,
             options: branchTips.map((t) => t.name).sort(),
             chosen: Boolean(req.chosenTrunk && req.chosenTrunk === mergeTarget),
-            auto: trunkName,
+            auto: pickMergeTarget(branchTips),
           },
         }
       : {}),

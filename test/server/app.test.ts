@@ -79,7 +79,7 @@ describe("server", () => {
         },
         fetchOrigin: async (r) => {
           calls.push(`fetch ${r.path}`);
-          return { ok: true };
+          return r.path === "/v/HCS/forms" ? { ok: true } : { ok: false, reason: "auth", message: "fatal: https://token@host/x.git denied" };
         },
         github: async () => ({ state: "disabled" }),
         gitlab: async () => [],
@@ -371,6 +371,8 @@ describe("server", () => {
     it("fetches origin for a listed repo", async () => {
       expect(await (await act("/api/fetch-origin", { path: "/v/HCS/forms" })).json()).toEqual({ ok: true });
       expect((await act("/api/fetch-origin", { path: "/nope" })).status).toBe(400);
+      const failed = await (await act("/api/fetch-origin", { path: dir })).json();
+      expect(failed).toEqual({ ok: false, reason: "auth" }); // no git message, which can hold a token
     });
 
     it("serves the lookups for a listed repo only, by GET", async () => {

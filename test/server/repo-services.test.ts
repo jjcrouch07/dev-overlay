@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile, readFile, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile, readFile, realpath, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -82,6 +82,23 @@ describe("delete", () => {
     await s.hide(repoDir);
     expect(await s.deleteRepo(summary(repoDir))).toEqual({ ok: false, error: "no Finder" });
     expect(await s.hidden()).toEqual([repoDir]);
+  });
+});
+
+describe("the trash helper", () => {
+  const script = async (body: string) => {
+    const file = join(root, "helper.sh");
+    await writeFile(file, `#!/bin/sh\n${body}\n`);
+    await chmod(file, 0o755);
+    return file;
+  };
+
+  it("is called with the folder, and its failure message is what the page shows", async () => {
+    const ok = await script('echo "$1" > "$(dirname "$0")/called.txt"');
+    expect((await make({ trashHelper: ok }).deleteRepo(summary(repoDir))).ok).toBe(true);
+    expect((await readFile(join(root, "called.txt"), "utf8")).trim()).toBe(repoDir);
+    const bad = await script('echo "The file is locked" >&2; exit 1');
+    expect(await make({ trashHelper: bad }).deleteRepo(summary(repoDir))).toEqual({ ok: false, error: "The file is locked" });
   });
 });
 
