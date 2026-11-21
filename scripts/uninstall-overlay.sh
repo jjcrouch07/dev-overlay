@@ -7,4 +7,6 @@ for label in com.codingdashboard.overlay com.codingdashboard.server; do
   launchctl bootout "gui/$UID_NUM/$label" 2>/dev/null || true
   rm -f "$AGENTS/$label.plist"
 done
-echo "Removed the dashboard server and overlay agents."
+python3 "$(cd "$(dirname "$0")" && pwd -P)/cmux-focus-rules.py" remove || true
+/Applications/cmux.app/Contents/Resources/bin/cmux automation reload >/dev/null 2>&1 || true
+echo "Removed the dashboard server and overlay agents, and their cmux rules."
