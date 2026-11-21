@@ -16,6 +16,8 @@ export interface LedgerBranchRow {
   mergeHash: string | null;
   targetLane: number | null;
   inMain: boolean;
+  /** The branch picked as the trunk (e.g. dev): work is merged into it, so it is never "not merged" itself. */
+  isMergeTarget: boolean;
   endedText: string;
   where: string;
   tips: string[];
@@ -156,6 +158,7 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
       mergeHash: t.mergeHash,
       targetLane: d.targetLane,
       inMain: inMain(t.laneIndex),
+      isMergeTarget: graph.lanes.find((l) => l.index === t.laneIndex)?.isMergeTarget === true,
       endedText: d.targetLane === null ? "" : `→ ${laneName(d.targetLane)}${mergeAt ? ` · ${formatShortDate(mergeAt)}` : ""}`,
       where: whereOf(t, model.hasGithub),
       tips: [...new Set(t.strands.map((s) => s.tipHash))],

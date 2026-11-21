@@ -258,10 +258,10 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
   // ---- highlight
   // main ticks recoloured for the branch that carried them: put back on the next change
   let recoloured: Array<[SVGGElement, number]> = [];
-  const pillAt = (cx: number, cy: number, label: string, slot: number): void => {
+  const pillAt = (cx: number, cy: number, label: string, slot: number, extra = ""): void => {
     const w = label.length * 5.7 + 14;
-    el(layer, "rect", { x: cx - w / 2, y: cy - 9, width: w, height: 18, rx: 9 }, `cd-ledger-pill cd-lane-${slot}`);
-    const t = el(layer, "text", { x: cx, y: cy + 3.5, "text-anchor": "middle" }, `cd-ledger-pill-text cd-lane-${slot}`);
+    el(layer, "rect", { x: cx - w / 2, y: cy - 9, width: w, height: 18, rx: 9 }, `cd-ledger-pill cd-lane-${slot}${extra}`);
+    const t = el(layer, "text", { x: cx, y: cy + 3.5, "text-anchor": "middle" }, `cd-ledger-pill-text cd-lane-${slot}${extra}`);
     t.textContent = label;
   };
   function apply(rowId: string | null): void {
@@ -346,6 +346,23 @@ export function drawLedger(svg: SVGSVGElement, scene: LedgerScene, ledger: Ledge
     if (h.ring) {
       const x = scene.xOfHash(h.ring);
       if (x !== undefined) el(layer, "circle", { cx: x, cy: y, r: 9 }, `cd-ledger-ring cd-lane-${slot}`);
+    }
+    // Whether the pointed-at branch is merged, said on the graph itself: a ring where it landed with a label, or "not merged".
+    const own = branchById.get(rowId);
+    if (own) {
+      const hop = h.route.exit.find((st) => st.rowId === rowId);
+      const landX = hop ? scene.xOfHash(hop.hash) : undefined;
+      const landY = hop ? rowYOf(hop.intoRowId) : undefined;
+      if (hop && landX !== undefined && landY !== undefined) {
+        el(layer, "circle", { cx: landX, cy: landY, r: 5.5 }, `cd-ledger-landed cd-lane-${slot}`);
+        const into = hop.intoRowId === "main" ? ledger.mainName : nameOf(hop.intoRowId);
+        const label = `merged into ${truncate(into, 22)}`;
+        const fromY = rowYOf(hop.rowId) ?? landY;
+        pillAt(landX + label.length * 2.85 + 14, (fromY + landY) / 2, label, slot, " cd-ledger-pill-merged");
+      } else if (!own.isMergeTarget && !hop) {
+        const xs = own.tips.map((tip) => scene.xOfHash(tip)).filter((v): v is number => v !== undefined);
+        if (xs.length > 0) pillAt(Math.max(...xs) + 52, rowYOf(rowId) ?? y, "not merged", slot, " cd-ledger-pill-unmerged");
+      }
     }
     env.onRoute?.(rowId);
   }

@@ -331,6 +331,58 @@ describe("drawLedger route (option D)", () => {
     expect(d).toContain(String(scene.xOfHash("m3")));
   });
 
+  it("says on the graph that the pointed-at branch is merged: a ring where it landed and a label naming where", () => {
+    const { svg, idOf, rowY, scene, slotOf } = routeSetup();
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!, "mouseenter");
+    const layer = svg.querySelector("g.cd-ledger-highlight")!;
+    const ring = layer.querySelector("circle.cd-ledger-landed")!;
+    expect(Number(ring.getAttribute("cx"))).toBe(scene.xOfHash("m5"));
+    expect(Number(ring.getAttribute("cy"))).toBe(rowY("main"));
+    expect(ring.classList.contains(`cd-lane-${slotOf("newest")}`)).toBe(true);
+    const labels = [...layer.querySelectorAll("text.cd-ledger-pill-merged")].map((t) => t.textContent);
+    expect(labels).toEqual(["merged into main"]);
+    expect(layer.querySelector("text.cd-ledger-pill-unmerged")).toBeNull();
+  });
+
+  it("names the branch it went into when that is not main, and only draws its own landing, not the onward ones", () => {
+    const { svg, idOf, rowY, scene } = routeSetup();
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("standings")}"]`)!, "mouseenter");
+    const layer = svg.querySelector("g.cd-ledger-highlight")!;
+    expect([...layer.querySelectorAll("text.cd-ledger-pill-merged")].map((t) => t.textContent)).toEqual(["merged into newest"]);
+    const rings = layer.querySelectorAll("circle.cd-ledger-landed");
+    expect(rings).toHaveLength(1);
+    expect(Number(rings[0].getAttribute("cx"))).toBe(scene.xOfHash("n2"));
+    expect(Number(rings[0].getAttribute("cy"))).toBe(rowY(idOf("newest")));
+  });
+
+  it("says a branch that went nowhere is not merged, beside its newest commit", () => {
+    const c = [
+      commit("m1", [], "2026-02-01T00:00:00Z"),
+      commit("m2", ["m1"], "2026-02-02T00:00:00Z"),
+      commit("w1", ["m1"], "2026-02-03T00:00:00Z"),
+    ];
+    const tips = [{ name: "main", tipHash: "m2" }, { name: "wip", tipHash: "w1" }];
+    const { graph, model } = modelFor(c, tips, tips);
+    const ledger = buildLedger(graph, model);
+    const reach = makeReach(graph);
+    const start = Date.parse("2026-02-01T00:00:00Z");
+    const scene = buildLedgerScene({ graph, model, ledger, xOfMs: (ms) => 400 + ((ms - start) / DAY) * 120, pxPerDay: 120, top: 20, left: 400, right: 1300 });
+    const env: LedgerDrawEnv = {
+      showTooltip: vi.fn(), hideTooltip: vi.fn(), rowTooltip: () => "", tickText: () => "", isDimmed: () => false, worktreeBranches: new Set(),
+      highlightOf: (id) => highlightFor(graph, model, ledger, id, reach),
+    };
+    const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
+    drawTicks(svg, scene.trunk, { showTooltip: vi.fn(), hideTooltip: vi.fn(), tickText: () => "", rowText: () => "", connectorText: () => undefined, isDimmed: () => false, isWorktreeTip: () => false, status: () => undefined });
+    drawLedger(svg, scene, ledger, { width: 1500, columns: columnLayout(1500), timelineLeft: 400, timelineRight: 1300, yScale: 1 }, env);
+    const wipId = `lane:${trackNamed(model, "wip")!.laneIndex}`;
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${wipId}"]`)!, "mouseenter");
+    const layer = svg.querySelector("g.cd-ledger-highlight")!;
+    expect([...layer.querySelectorAll("text.cd-ledger-pill-unmerged")].map((t) => t.textContent)).toEqual(["not merged"]);
+    expect(layer.querySelector("circle.cd-ledger-landed")).toBeNull();
+    fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${wipId}"]`)!, "mouseleave");
+    expect(svg.querySelector("g.cd-ledger-highlight")!.children).toHaveLength(0);
+  });
+
   it("draws a dashed line from each branch that fed in to where it joined, and on from this branch to main", () => {
     const { svg, idOf, rowY, scene } = routeSetup();
     fire(svg.querySelector(`g.cd-ledger-row[data-row-id="${idOf("newest")}"]`)!, "mouseenter");

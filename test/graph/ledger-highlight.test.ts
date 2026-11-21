@@ -196,6 +196,34 @@ describe("highlightFor, how commits reached a branch", () => {
     expect(highlightFor(g2, m2, l2, id("a"), r2).route.feeders).toEqual([]);
   });
 
+  it("a branch that went into dev goes straight into dev, not through a later branch that only inherited dev's history", () => {
+    // dev merges design (g1), then plan forks off dev afterwards and is merged too. plan's history holds the merge of design,
+    // but plan did not take design in: it was created after that merge.
+    const d = [
+      commit("m1", [], "2026-02-01T00:00:00Z"),
+      commit("d1", ["m1"], "2026-02-02T00:00:00Z"),
+      commit("d2", ["d1"], "2026-02-02T06:00:00Z"),
+      commit("d3", ["d2"], "2026-02-02T12:00:00Z"),
+      commit("g1", ["d3"], "2026-02-03T00:00:00Z"),
+      commit("D1", ["d3", "g1"], "2026-02-04T00:00:00Z"), // dev merges design
+      commit("p1", ["D1"], "2026-02-05T00:00:00Z"), // plan forks off dev after that
+      commit("D2", ["D1", "p1"], "2026-02-06T00:00:00Z"), // dev merges plan
+    ];
+    const t = [
+      { name: "main", tipHash: "m1" },
+      { name: "dev", tipHash: "D2" },
+      { name: "design", tipHash: "g1" },
+      { name: "plan", tipHash: "p1" },
+    ];
+    const { graph: g3, model: m3 } = modelFor(d, t, t);
+    const l3 = buildLedger(g3, m3);
+    const r3 = makeReach(g3);
+    const id = (name: string) => `lane:${trackNamed(m3, name)!.laneIndex}`;
+    const exit = (name: string) => highlightFor(g3, m3, l3, id(name), r3).route.exit.map((s) => [s.rowId, s.intoRowId, s.hash]);
+    expect(exit("design")).toEqual([[id("design"), id("dev"), "D1"]]);
+    expect(exit("plan")).toEqual([[id("plan"), id("dev"), "D2"]]);
+  });
+
   it("names and unknown rows have no route and nothing carried", () => {
     for (const id of ["main", "lane:99"]) {
       const h = at(id);
