@@ -99,7 +99,8 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     graph: data.graph,
     originHash: data.originHash,
     ahead: data.ahead,
-    fileTree: data.fileTree,
+    // The glance layout does not show the file tree, so a file appearing must not redraw it (that would reset zoom and scroll).
+    fileTree: data.glance ? undefined : data.fileTree,
     worktrees: data.worktrees,
     selectedWorktreePath: data.selectedWorktreePath,
     githubStatus: data.githubStatus,

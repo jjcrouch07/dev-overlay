@@ -47,6 +47,13 @@ describe("glance layout", () => {
     expect(c.querySelector(".cd-tree-panel")).toBeNull();
   });
 
+  it("a file added or removed does not change the render key in glance (the tree is not shown), but still does without it", () => {
+    const base = { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree } as RepoDetailData;
+    const more: FileTreeNode[] = [...fileTree, { name: "b.txt", path: "/r/b.txt", relativePath: "b.txt", isDirectory: false }];
+    expect(repoDetailRenderKey({ ...base, glance: true, fileTree: more })).toBe(repoDetailRenderKey({ ...base, glance: true }));
+    expect(repoDetailRenderKey({ ...base, fileTree: more })).not.toBe(repoDetailRenderKey(base));
+  });
+
   it("the render key changes with glance, so a poll still redraws when it flips", () => {
     const base = { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree } as RepoDetailData;
     expect(repoDetailRenderKey({ ...base, glance: true })).not.toBe(repoDetailRenderKey(base));
