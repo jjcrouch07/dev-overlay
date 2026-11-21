@@ -1,12 +1,11 @@
 {
-  "name": "coding-dashboard",
+  "name": "dev-overlay",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node esbuild.config.mjs production",
-    "dev": "node esbuild.config.mjs",
     "test": "vitest run",
+    "build": "node esbuild.web.mjs",
     "build:web": "node esbuild.web.mjs",
     "serve": "npm run build:web && node dist/server.cjs",
     "cmux": "bash scripts/cmux-dashboard.sh"
@@ -16,7 +15,6 @@
     "esbuild": "^0.20.0",
     "happy-dom": "^13.0.0",
     "highlight.js": "^11.9.0",
-    "obsidian": "latest",
     "typescript": "^5.4.0",
     "vitest": "^1.4.0"
   }

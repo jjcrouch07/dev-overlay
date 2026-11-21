@@ -1,33 +1,29 @@
-# Coding Dashboard
+# dev-overlay
 
-Obsidian plugin for the `~/dev/Coding` vault: a dashboard of repos/worktrees and Claude Code
-agent activity, plus a per-repo detail view with a branch-lane commit graph and a read-only
-file viewer.
+A local dashboard of the git repos under `~/dev/Coding`: repos grouped by folder, worktrees, Claude Code
+activity, and a per-repo ledger of branches (main first, then the trunk branch such as `dev`). It runs as a
+local web page you can keep in a cmux pane, and as a floating macOS overlay that shows over cmux.
 
-See [`docs/superpowers/specs/2026-09-28-coding-dashboard-design.md`](docs/superpowers/specs/2026-09-28-coding-dashboard-design.md)
-for the design spec and [`docs/superpowers/plans/2026-09-29-coding-dashboard.md`](docs/superpowers/plans/2026-09-29-coding-dashboard.md)
-for the implementation plan.
+This started as an Obsidian plugin. The plugin is retired: its Obsidian-only parts (the sidebar views, the
+hide/delete/New-project modals and the trunk picker) were removed and are not in the web page yet. The
+create-project, delete and trunk-pick logic is still in `src/` for porting.
 
 ## Requirements
 
-- macOS with Terminal.app (the "Start Claude Code" action uses `osascript`
-  to open it, and needs Automation permission granted on first use).
-- `git` on the PATH that launches Obsidian — typically `/usr/bin/git` from
-  the Xcode Command Line Tools on a default macOS setup.
-- The `claude` CLI on the same PATH, for "Start Claude Code" to find it.
-- For **New project**: the GitHub CLI (`gh`), logged in (`gh auth login`); and, for the Apps Script option, `clasp`, logged in (`clasp login`) with the Apps Script API turned on.
+- macOS, Node 18+, `git`. cmux for the pane and focus features.
+- The `claude` CLI on the PATH, for "Start Claude Code".
+- Optional: `gh` (GitHub status), `glab` (GitLab merge requests), `clasp` (Apps Script markers).
 
 ## Development
 
 ```
 npm install
-npm test        # unit tests (vitest)
-npm run build   # produces main.js
+npm test         # unit tests (vitest)
+npm run build    # builds dist/server.cjs and dist/web/
 ```
 
-Manual verification (view rendering, the actual plugin running inside
-Obsidian) has to be done by hand in a dev vault — see the plan's Task 11
-for the checklist.
+Settings (hidden repos, each repo's chosen trunk) live in `data.json` next to `dist/`. It is not committed.
+If a repo has no chosen trunk, a branch named `dev`, `develop` or `Development` is used when it exists.
 
 ## Web view (cmux)
 
@@ -36,17 +32,15 @@ The same dashboard, as a local web page you can keep in a cmux pane.
 **Open it:** type `dashboard` in a cmux terminal. It starts the server in the background if needed and opens a browser pane **in the workspace you typed it in** (a second run reuses that pane). If you typed it inside a repo (or one of its worktrees, or a subfolder), it opens **that repo's page** with the worktree preselected; anywhere else it opens the list. `dashboard --stop` stops the server. Link the script onto your PATH once:
 
 ```
-ln -s ~/dev/Coding/obsidian-coding-dashboard/scripts/cmux-dashboard.sh ~/.local/bin/dashboard
+ln -s ~/dev/Coding/dev-overlay/scripts/cmux-dashboard.sh ~/.local/bin/dashboard
 ```
-
-The **monitor** icon in Obsidian's left ribbon (command **Open the dashboard in cmux**) does the same but makes a new cmux workspace with the server in a terminal beside the page, since Obsidian isn't inside a workspace. It goes through a login shell, so it needs `node` and `npm` set up there (for example nvm in `~/.zprofile`).
 
 Other ways: `npm run serve` (http://127.0.0.1:47321, any browser), `npm run cmux` (new workspace), `npm run serve -- --port 47400 --root ~/dev/Coding`.
 
 **What it shows**
 - The repo list, grouped by folder, with ▶ to start Claude Code in cmux.
 - Click a repo for its page: the branch timeline and ledger, worktrees (click to switch), and the file viewer. The address is `#repo=<path>`, so Back returns to the list.
-- Not in the web view yet: GitHub and GitLab status, open PR badges, Apps Script live markers, the trunk picker, Refresh (fetch origin), hide and delete, and New project. Those stay in Obsidian. It reads the repos you hid and the trunk you picked in Obsidian from the plugin's `data.json`, so both views agree.
+- Not in the web page yet (they were Obsidian-only): GitHub and GitLab status, open PR badges, Apps Script live markers, the trunk picker, Refresh (fetch origin), hide and delete, and New project. Hidden repos and trunk picks are read from `data.json`.
 
 **Battery.** The server does nothing until a page asks. Each refresh runs git over every repo (about 0.6 CPU-seconds for 21 repos), so the page refreshes every 15 seconds while things are changing, backs off to 30 and then 60 seconds when nothing is, pauses while the pane is hidden, and goes back to fast when you return to it or anything changes.
 
