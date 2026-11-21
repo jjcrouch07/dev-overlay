@@ -53,6 +53,45 @@ function containersFor(graph: CommitGraph, model: TrackModel, ledger: Ledger, re
   const candidates = [...ledger.branches.map((r) => ({ id: r.id, tips: r.tips })), { id: "main", tips: mainTips }];
   const sizes = new Map(candidates.map((c) => [c.id, reach(c.tips)] as const));
   const merges = graph.commits.filter((c) => (c.parents?.length ?? 0) >= 2);
+  const byHash = new Map(graph.commits.map((c) => [c.hash, c]));
+  const tipsOf = new Map(candidates.map((c) => [c.id, c.tips] as const));
+  const firstParentChain = (tip: string): string[] => {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    for (let cur: string | undefined = tip; cur && !seen.has(cur); cur = byHash.get(cur)?.parents?.[0]) {
+      seen.add(cur);
+      chain.push(cur);
+    }
+    return chain;
+  };
+  const chainSets = new Map<string, Set<string>>();
+  const chainSetOf = (id: string): Set<string> => {
+    let set = chainSets.get(id);
+    if (!set) {
+      set = new Set((tipsOf.get(id) ?? []).flatMap((t) => firstParentChain(t)));
+      chainSets.set(id, set);
+    }
+    return set;
+  };
+  const inheritedCache = new Map<string, Set<string> | undefined>();
+  /**
+   * The history a candidate was forked with: everything up to the nearest commit on its own first-parent line that also sits on
+   * the first-parent line of a larger candidate holding all of it. A merge in there was made on that larger line.
+   */
+  const inheritedBy = (id: string): Set<string> | undefined => {
+    if (inheritedCache.has(id)) return inheritedCache.get(id);
+    const own = sizes.get(id)!;
+    const tip = tipsOf.get(id)?.[0];
+    const larger = candidates.filter((o) => o.id !== id && (tipsOf.get(o.id)?.length ?? 0) > 0 && [...own].every((h) => sizes.get(o.id)!.has(h)));
+    let result: Set<string> | undefined;
+    if (tip && larger.length > 0) {
+      const fork = firstParentChain(tip).find((h) => larger.some((o) => chainSetOf(o.id).has(h)));
+      result = fork ? reach([fork]) : undefined;
+    }
+    inheritedCache.set(id, result);
+    return result;
+  };
+  const rowById = new Map(ledger.branches.map((r) => [r.id, r]));
   // every branch (and main) B went into, nearest first, each with the merge commit that brought B in
   const qualifying = new Map<string, Array<Container & { size: number }>>();
   const qualifiersOf = (row: LedgerBranchRow): Array<Container & { size: number }> => {
@@ -65,10 +104,14 @@ function containersFor(graph: CommitGraph, model: TrackModel, ledger: Ledger, re
       if (cand.id === row.id) continue;
       const rc = sizes.get(cand.id)!;
       if (!has(rc)) continue;
+      // A merge the candidate already had when it was forked off a larger branch's line was done by that branch, not by the
+      // candidate, so it did not take this branch into the candidate.
+      const inherited = inheritedBy(cand.id);
       let hash: string | undefined;
       let when = Infinity;
       for (const m of merges) {
         if (!rc.has(m.hash) || own.has(m.hash) || !has(reach([m.hash]))) continue;
+        if (inherited?.has(m.hash)) continue;
         if (!(m.parents ?? []).some((p) => !has(reach([p])))) continue;
         const t = Date.parse(m.authorDate);
         if (t < when) {
@@ -82,7 +125,6 @@ function containersFor(graph: CommitGraph, model: TrackModel, ledger: Ledger, re
     qualifying.set(row.id, found);
     return found;
   };
-  const rowById = new Map(ledger.branches.map((r) => [r.id, r]));
   const reachesMainMemo = new Map<string, boolean>();
   const reachesMain = (row: LedgerBranchRow, visiting: Set<string>): boolean => {
     const known = reachesMainMemo.get(row.id);
