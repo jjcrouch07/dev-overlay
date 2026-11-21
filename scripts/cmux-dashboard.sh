@@ -35,6 +35,11 @@ server_up() {
 }
 
 if [ "${1:-}" = "--stop" ]; then
+  # With the LaunchAgent installed, macOS would restart a killed server at once, so unload it first.
+  if launchctl bootout "gui/$(id -u)/com.codingdashboard.server" 2>/dev/null; then
+    echo "Stopped the dashboard server agent (it starts again at your next login; scripts/uninstall-overlay.sh removes it)."
+    exit 0
+  fi
   pkill -f "dist/server.cjs --port ${PORT}" && echo "Stopped the dashboard server on port ${PORT}." || echo "No dashboard server running on port ${PORT}."
   exit 0
 fi
