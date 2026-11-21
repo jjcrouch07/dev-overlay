@@ -109,7 +109,8 @@ async function refreshList(): Promise<boolean> {
         onRepoMenu: (repo, event) => {
           const box = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect();
           // From the keyboard or the ⋯ button there is no pointer position worth using: sit under the button.
-          const at = event.type === "contextmenu" || !box ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom };
+          const usable = box !== undefined && (box.width > 0 || box.height > 0); // a hidden button has an empty box
+          const at = event.type === "contextmenu" || !usable ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom };
           openMenu(
             [
               { label: "Hide repo", onSelect: () => void hideRepo(repo.name, repo.path) },
