@@ -2,7 +2,7 @@
 // keyboard focus. It slides in when the mouse touches the right screen edge (or on the hotkey) and slides out
 // shortly after the mouse leaves it.
 //
-//   DashboardOverlay [--url http://127.0.0.1:47321/#follow] [--width 0.4] [--show]
+//   DashboardOverlay [--url http://127.0.0.1:47321/#follow] [--width 0.7] [--show]
 //
 // Hotkey: Control+Option+D toggles it. Quit: from a terminal, `pkill DashboardOverlay`.
 import Cocoa
@@ -15,7 +15,7 @@ func argValue(_ name: String) -> String? {
 }
 
 let pageURL = argValue("--url") ?? "http://127.0.0.1:47321/#follow"
-let widthFraction = CGFloat(Double(argValue("--width") ?? "0.4") ?? 0.4)
+let widthFraction = CGFloat(Double(argValue("--width") ?? "0.7") ?? 0.7)
 let startShown = CommandLine.arguments.contains("--show")
 
 let edgeDwell: TimeInterval = 0.15   // mouse must rest on the edge this long, so a fast swipe doesn't trigger it

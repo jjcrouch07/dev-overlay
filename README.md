@@ -65,7 +65,7 @@ dist/DashboardOverlay --url http://127.0.0.1:47321/#follow
 
 - **Show:** rest the mouse on the right screen edge for a moment, or press **Control+Option+D** (toggles).
 - **Hide:** half a second after the mouse leaves the panel. After the hotkey it stays up at least 2.5 seconds.
-- Options: `--width 0.4` (fraction of the screen), `--show` (open at start). Quit with `pkill DashboardOverlay`.
+- Options: `--width 0.7` (fraction of the screen, the default), `--show` (open at start). Quit with `pkill DashboardOverlay`.
 - The dashboard server must be running (`dashboard` in a cmux terminal). If it isn't, the panel says so.
 
 ## New project
