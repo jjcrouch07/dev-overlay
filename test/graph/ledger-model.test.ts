@@ -18,6 +18,13 @@ describe("buildLedger rows", () => {
     expect(ledger.branches.map((r) => r.depth)).toEqual([0, 0, 1, 1]);
   });
 
+  it("puts the picked trunk right under main, with its branches below it", () => {
+    const picked = { ...graph, lanes: graph.lanes.map((l) => (l.index === 6 ? { ...l, isMergeTarget: true } : l)) };
+    const l = buildLedger(picked, model);
+    expect(l.branches.map((r) => r.id)).toEqual(["lane:6", "lane:2", "lane:4", "lane:1"]);
+    expect(l.branches.map((r) => r.depth)).toEqual([0, 1, 1, 0]);
+  });
+
   it("says where each started and where it ended", () => {
     const byId = Object.fromEntries(ledger.branches.map((r) => [r.id, r]));
     expect(byId["lane:1"].startedFrom).toBe(`main · ${date("m4")}`);
