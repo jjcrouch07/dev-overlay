@@ -604,6 +604,28 @@
 .cd-attention-unpublished { --cd-attention-color: var(--color-red); }
 .cd-attention-unmerged { --cd-attention-color: var(--color-orange); }
 
+/* Glance layout: three display-only summary boxes above the timeline */
+.cd-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+  position: sticky;
+  left: 0;
+  flex-shrink: 0;
+}
+.cd-summary-box {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.cd-summary-n { display: block; font-size: 15px; font-weight: 650; color: var(--text-normal); }
+.cd-summary-bad .cd-summary-n { color: var(--color-red); }
+.cd-summary-warn .cd-summary-n { color: var(--color-orange); }
+
 /* Magnified drawing (Cmd + scroll) */
 .cd-graph-canvas.cd-magnified { scroll-behavior: auto; }
 .cd-graph-canvas.cd-magnified::-webkit-scrollbar { display: block; width: 8px; height: 8px; }
@@ -673,6 +695,8 @@
   gap: 0;
   min-height: 300px;
 }
+/* The compact web layout: the worktree list sits under the timeline, no file tree. */
+.cd-layout-glance { padding: 8px 0; }
 .cd-tree-panel {
   padding: 12px 8px;
   border-right: 1px solid var(--background-modifier-border);

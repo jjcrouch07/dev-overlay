@@ -5,6 +5,11 @@ export interface Route {
   worktree: string | null;
 }
 
+/** "#follow" is the docked page: it shows whichever repo the focused cmux workspace is in. */
+export function isFollowHash(hash: string): boolean {
+  return hash === "#follow";
+}
+
 /** The address of a repo's page: "#repo=<path>" plus "&worktree=<path>" when it isn't the repo's own folder. */
 export function repoHash(repo: string, worktree?: string | null): string {
   const base = `#repo=${encodeURIComponent(repo)}`;

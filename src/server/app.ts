@@ -3,6 +3,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { RepoSummary } from "../types";
 import type { LocalRepoDetail } from "../scanner/repo-detail-data";
+import { findFocusedRepo } from "./focus";
 
 export interface Asset {
   type: string;
@@ -18,6 +19,8 @@ export interface ServerDeps {
   /** A file's preview, and its whole text for Copy all. Only called with real paths inside a scanned folder. */
   readFile(path: string): Promise<{ isBinary: boolean; content: string; truncated?: boolean }>;
   readFullText(path: string): Promise<string>;
+  /** The folder the focused cmux workspace is in, or null when not running under cmux. */
+  getFocusedCwd(): Promise<string | null>;
   /** The page and its files, by URL path. */
   assets: Record<string, Asset>;
   /** The Host header values this server answers to (127.0.0.1 and localhost on its port). */
@@ -125,6 +128,11 @@ export function createHandler(deps: ServerDeps): RequestListener {
       if (path === "/api/repos") {
         if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
         return sendJson(res, 200, { repos: await deps.getRepos() });
+      }
+
+      if (path === "/api/focused") {
+        if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+        return sendJson(res, 200, { focused: findFocusedRepo(await deps.getRepos(), await deps.getFocusedCwd()) });
       }
 
       if (path === "/api/repo") {
