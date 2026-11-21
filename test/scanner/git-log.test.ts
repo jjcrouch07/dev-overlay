@@ -211,10 +211,14 @@ describe("pickMergeTarget", () => {
   it("uses the branch the user chose when it exists", () => {
     expect(pickMergeTarget(tips, "Development")).toBe("Development");
   });
-  it("falls back to the trunk when nothing is chosen", () => {
-    expect(pickMergeTarget(tips, undefined)).toBe("main");
+  it("finds the integration branch by itself when nothing is chosen", () => {
+    expect(pickMergeTarget(tips, undefined)).toBe("Development");
+    expect(pickMergeTarget([{ name: "main", tipHash: "b" }, { name: "dev", tipHash: "c" }], undefined)).toBe("dev");
+  });
+  it("falls back to the trunk when the repo has no integration branch", () => {
+    expect(pickMergeTarget([{ name: "main", tipHash: "b" }, { name: "feat/x", tipHash: "c" }], undefined)).toBe("main");
   });
   it("ignores a chosen branch that no longer exists", () => {
-    expect(pickMergeTarget(tips, "gone")).toBe("main");
+    expect(pickMergeTarget(tips, "gone")).toBe("Development");
   });
 });

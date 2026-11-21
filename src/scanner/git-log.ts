@@ -127,13 +127,22 @@ export function pickTrunkBranch(branchTips: BranchTip[]): string {
   return [...names].sort()[0] ?? "main";
 }
 
+/** Names an integration branch goes by, in the order they are preferred. */
+const INTEGRATION_NAMES = ["dev", "develop", "development"];
+
 /**
  * The branch work is supposed to be merged into: the user's choice when that branch still exists, else the
- * trunk. The graph still has the trunk (main) on top; this only decides what counts as merged and what the
- * messages say.
+ * integration branch (dev, develop or Development) when the repo has one, else the trunk. The graph still has
+ * the trunk (main) on top, then this branch; it also decides what counts as merged and what the messages say.
  */
 export function pickMergeTarget(branchTips: BranchTip[], chosen?: string): string {
-  return chosen && branchTips.some((b) => b.name === chosen) ? chosen : pickTrunkBranch(branchTips);
+  if (chosen && branchTips.some((b) => b.name === chosen)) return chosen;
+  const trunk = pickTrunkBranch(branchTips);
+  for (const wanted of INTEGRATION_NAMES) {
+    const found = branchTips.find((b) => b.name.toLowerCase() === wanted && b.name !== trunk);
+    if (found) return found.name;
+  }
+  return trunk;
 }
 
 /**
