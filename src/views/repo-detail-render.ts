@@ -76,6 +76,11 @@ export interface RepoDetailData {
    * diff on.
    */
   scrollToHash?: string;
+  /**
+   * The compact web layout: the worktree list under the timeline, and no file tree or viewer. Off (the
+   * Obsidian view) shows the file tree and viewer as before.
+   */
+  glance?: boolean;
 }
 
 /**
@@ -104,6 +109,7 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     ghosts: data.ghosts,
     openPrs: data.openPrs,
     signInFailed: data.signInFailed,
+    glance: data.glance,
     // Only the state, not the timestamp — a sync attempt that lands on the
     // same state (e.g. still "synced") must not force a re-render just
     // because time passed, or the diff guard above stops protecting
@@ -1276,13 +1282,9 @@ export function renderRepoDetail(
     watched._cdResizeObserver = observer;
   }
 
-  const pageLayout = document.createElement("div");
-  pageLayout.className = "cd-layout";
-
-  const treePanel = document.createElement("div");
-  treePanel.className = "cd-tree-panel";
-
-  if (data.worktrees && data.worktrees.length > 0) {
+  /** The list of worktrees, or null when there are none to show. */
+  function buildWorktreePanel(): HTMLElement | null {
+    if (!data.worktrees || data.worktrees.length === 0) return null;
     const worktreePanel = document.createElement("div");
     worktreePanel.className = "cd-worktree-panel";
     const label = document.createElement("div");
@@ -1304,7 +1306,29 @@ export function renderRepoDetail(
       });
       worktreePanel.appendChild(row);
     }
+    return worktreePanel;
+  }
 
+  if (data.glance) {
+    const worktreePanel = buildWorktreePanel();
+    if (worktreePanel) {
+      const glanceLayout = document.createElement("div");
+      glanceLayout.className = "cd-layout-glance";
+      glanceLayout.appendChild(worktreePanel);
+      container.appendChild(glanceLayout);
+    }
+    if (data.scrollToHash) jumpToCommitHash(data.scrollToHash);
+    return;
+  }
+
+  const pageLayout = document.createElement("div");
+  pageLayout.className = "cd-layout";
+
+  const treePanel = document.createElement("div");
+  treePanel.className = "cd-tree-panel";
+
+  const worktreePanel = buildWorktreePanel();
+  if (worktreePanel) {
     treePanel.appendChild(worktreePanel);
     const filesLabel = document.createElement("div");
     filesLabel.className = "cd-panel-label";

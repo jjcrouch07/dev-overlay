@@ -673,6 +673,8 @@
   gap: 0;
   min-height: 300px;
 }
+/* The compact web layout: the worktree list sits under the timeline, no file tree. */
+.cd-layout-glance { padding: 8px 0; }
 .cd-tree-panel {
   padding: 12px 8px;
   border-right: 1px solid var(--background-modifier-border);
