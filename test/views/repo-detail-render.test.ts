@@ -1053,31 +1053,50 @@ describe("renderRepoDetail", () => {
       expect(event.defaultPrevented).toBe(true); // don't let the page itself scroll
     });
 
-    it("plain wheel scroll falls back to deltaY when deltaX is zero (a vertical-scroll mouse wheel)", () => {
-      const symmetricGraph: CommitGraph = {
-        lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
-        commits: [
-          { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
-          { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
-          { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
-        ],
-      };
-      const container = document.createElement("div");
-      renderRepoDetail(
-        container,
-        { repoName: "r", repoPath: "/r", graph: symmetricGraph, originHash: null, ahead: 0, fileTree: [] },
-        basicCallbacks
-      );
-      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
-      (container.querySelector(".cd-zoom-in") as HTMLElement).click();
-      const svg = container.querySelector(".cd-graph-svg") as SVGSVGElement;
-      const cxBefore = tickX(container, "mid");
+    describe("a vertical wheel over the timeline", () => {
+      function zoomedContainer(): { container: HTMLElement; svg: SVGSVGElement } {
+        const graph: CommitGraph = {
+          lanes: [{ index: 0, branchName: "main", merged: true, branchPointHash: null, mergeCommitHash: null }],
+          commits: [
+            { hash: "far1", message: "far1", authorDate: "2026-01-01T00:00:00Z", lane: 0, x: 0, isMerge: false },
+            { hash: "mid", message: "mid", authorDate: "2026-01-01T08:20:00Z", lane: 0, x: 1, isMerge: false },
+            { hash: "far2", message: "far2", authorDate: "2026-01-01T16:40:00Z", lane: 0, x: 2, isMerge: false },
+          ],
+        };
+        const container = document.createElement("div");
+        renderRepoDetail(container, { repoName: "r", repoPath: "/r", graph, originHash: null, ahead: 0, fileTree: [] }, basicCallbacks);
+        (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+        (container.querySelector(".cd-zoom-in") as HTMLElement).click();
+        return { container, svg: container.querySelector(".cd-graph-svg") as SVGSVGElement };
+      }
 
-      const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 0, deltaY: 100, cancelable: true });
-      svg.dispatchEvent(event);
+      it("is left to the browser (not prevented, time range unchanged) so the page can scroll", () => {
+        const { container, svg } = zoomedContainer();
+        const cxBefore = tickX(container, "mid");
+        const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 0, deltaY: 100, cancelable: true });
+        svg.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(tickX(container, "mid")).toBe(cxBefore);
+      });
 
-      const cxAfter = tickX(container, "mid");
-      expect(cxAfter).toBeLessThan(cxBefore);
+      it("pans time when Shift is held, using deltaY", () => {
+        const { container, svg } = zoomedContainer();
+        const cxBefore = tickX(container, "mid");
+        const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 0, deltaY: 100, cancelable: true });
+        Object.defineProperty(event, "shiftKey", { value: true, configurable: true }); // happy-dom drops modifiers at construction
+        svg.dispatchEvent(event);
+        expect(tickX(container, "mid")).toBeLessThan(cxBefore);
+        expect(event.defaultPrevented).toBe(true);
+      });
+
+      it("a diagonal swipe with equal deltas is left to the browser", () => {
+        const { container, svg } = zoomedContainer();
+        const cxBefore = tickX(container, "mid");
+        const event = new WheelEvent("wheel", { ctrlKey: false, deltaX: 50, deltaY: 50, cancelable: true });
+        svg.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(tickX(container, "mid")).toBe(cxBefore);
+      });
     });
 
     it("the viewBox is in real screen pixels, 1:1 with the width attribute — no squash/letterbox distortion", () => {

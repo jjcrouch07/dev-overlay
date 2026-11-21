@@ -188,7 +188,7 @@ async function refreshDetail(): Promise<boolean> {
     const { detail } = (await res.json()) as { detail: RepoDetailData };
     if (target !== detailEl) return false; // the page changed while it loaded
     lastDetail = detail;
-    const payload: RepoDetailData = { ...detail, now: Date.now(), scrollToHash: pendingScrollToHash };
+    const payload: RepoDetailData = { ...detail, now: Date.now(), scrollToHash: pendingScrollToHash, glance: true };
     pendingScrollToHash = undefined;
     const key = repoDetailRenderKey(payload);
     if (key === detailKey) return false; // nothing changed: keep the open file, zoom and scroll
