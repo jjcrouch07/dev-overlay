@@ -25,7 +25,7 @@ export function checkDeleteSafety(path: string, ctx: SafetyContext): string | nu
   if (!path || !isAbsolute(path)) return "The repo path is not an absolute path.";
   const target = resolve(path);
   if (target === resolve(ctx.home)) return "That is your home folder.";
-  if (ctx.vaultRoot && target === resolve(ctx.vaultRoot)) return "That is the Obsidian vault folder.";
+  if (ctx.vaultRoot && target === resolve(ctx.vaultRoot)) return "That is the folder the dashboard scans.";
   if (!ctx.roots.some((root) => root && isStrictlyInside(target, resolve(root)))) {
     return "It is not inside a scanned folder.";
   }
