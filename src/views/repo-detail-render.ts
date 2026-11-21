@@ -14,6 +14,7 @@ import { renderGraphFilter } from "./graph-filter";
 import { drawTrackScene, wireHairline, type TrackDrawEnv } from "./track-graph-draw";
 import { columnLayout, drawLedger } from "./ledger-draw";
 import { nextMagnify, railTransform, scrollForAnchor, svgUserScale } from "./magnify";
+import { wheelAction } from "./wheel";
 import { describeMergeRoute, laneMergeSentence } from "./merge-route-text";
 import { formatCommitDate, formatRelativeTime, formatShortDate, shortHash } from "../format";
 import type { CommitGraph, FileTreeNode, WorktreeInfo } from "../types";
@@ -784,12 +785,14 @@ export function renderRepoDetail(
   svg.addEventListener(
     "wheel",
     (event: WheelEvent) => {
+      const action = wheelAction(event, magnify > 1);
+      if (action === "native") return; // a plain vertical wheel: let the page scroll
       event.preventDefault();
-      if (event.metaKey && !event.ctrlKey) {
+      if (action === "magnify") {
         setMagnify(nextMagnify(magnify, event.deltaY), event.clientX, event.clientY);
         return;
       }
-      if (event.ctrlKey) {
+      if (action === "zoom") {
         const anchorMs = dateAtClientX(event.clientX);
         const currentWidth = visibleEndMs - visibleStartMs;
         const factor = 1 + event.deltaY * WHEEL_ZOOM_SENSITIVITY;
@@ -799,7 +802,7 @@ export function renderRepoDetail(
         setVisibleRange(newStart, newStart + newWidth);
         return;
       }
-      if (magnify > 1) {
+      if (action === "scrollCanvas") {
         // Magnified, plain scroll moves around the drawing; dragging still pans time.
         graphCanvas.scrollLeft += event.deltaX;
         graphCanvas.scrollTop += event.deltaY;
