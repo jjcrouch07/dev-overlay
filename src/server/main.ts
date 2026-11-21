@@ -80,6 +80,8 @@ async function main(): Promise<void> {
     return cache.repos;
   };
 
+  let pushedFocus: { cwd: string | null } | null = null;
+
   const server = createServer(
     createHandler({
       getRepos,
@@ -91,7 +93,12 @@ async function main(): Promise<void> {
           worktreePath,
           chosenTrunk: (await readSettings(root)).trunkOf[repo.path],
         }),
-      getFocusedCwd: () => readFocusedCwd(execFileAsync, CMUX_BIN),
+      // A folder pushed by a cmux automation rule wins. Until one arrives, ask cmux directly, which only works
+      // when this server was started from inside cmux (cmux refuses everything else).
+      getFocusedCwd: async () => (pushedFocus ? pushedFocus.cwd : readFocusedCwd(execFileAsync, CMUX_BIN)),
+      setFocusedCwd: (cwd) => {
+        pushedFocus = { cwd };
+      },
       readFile: readFileForViewer,
       readFullText: readFullTextForCopy,
       assets,
