@@ -2,8 +2,10 @@
 // keyboard focus. It slides in when the mouse touches the right screen edge (or on the hotkey) and slides out
 // shortly after the mouse leaves it.
 //
-//   DashboardOverlay [--url http://127.0.0.1:47321/#follow] [--width 0.7] [--show]
+//   DashboardOverlay [--url http://127.0.0.1:47321/#follow] [--width 0.7] [--show] [--only-app <bundle id>] [--any-app]
 //
+// It only appears while cmux (bundle id com.cmuxterm.app) is the front app, and hides when another app comes
+// to the front. `--only-app` picks a different app; `--any-app` turns the rule off.
 // Hotkey: Control+Option+D toggles it. Quit: from a terminal, `pkill DashboardOverlay`.
 import Cocoa
 import WebKit
@@ -17,6 +19,8 @@ func argValue(_ name: String) -> String? {
 let pageURL = argValue("--url") ?? "http://127.0.0.1:47321/#follow"
 let widthFraction = CGFloat(Double(argValue("--width") ?? "0.7") ?? 0.7)
 let startShown = CommandLine.arguments.contains("--show")
+/// The app that must be in front for the overlay to appear, or nil for any app.
+let onlyApp: String? = CommandLine.arguments.contains("--any-app") ? nil : (argValue("--only-app") ?? "com.cmuxterm.app")
 
 let edgeDwell: TimeInterval = 0.15   // mouse must rest on the edge this long, so a fast swipe doesn't trigger it
 let leaveDelay: TimeInterval = 0.5   // mouse must be away this long before it hides
@@ -83,8 +87,14 @@ final class Overlay: NSObject, WKNavigationDelegate {
         return (shown, shown.offsetBy(dx: w, dy: 0))
     }
 
+    /// True when the overlay may be on screen: no app rule, or that app is in front.
+    func appAllows() -> Bool {
+        guard let wanted = onlyApp else { return true }
+        return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == wanted
+    }
+
     func show() {
-        guard !shown else { return }
+        guard !shown, appAllows() else { return }
         let f = frames(on: screenUnderMouse())
         panel.setFrame(f.hidden, display: false)
         panel.orderFrontRegardless()
@@ -111,6 +121,12 @@ final class Overlay: NSObject, WKNavigationDelegate {
 
     /// Runs ~12 times a second. Polling the mouse position needs no special permission.
     func tick() {
+        if !appAllows() {
+            // Another app came to the front: put the panel away and forget any edge dwell.
+            edgeSince = nil
+            if shown { hide() }
+            return
+        }
         let p = NSEvent.mouseLocation
         let screen = screenUnderMouse()
         if shown {
