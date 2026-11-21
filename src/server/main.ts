@@ -25,15 +25,15 @@ function argValue(name: string): string | undefined {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-interface PluginSettings {
+interface SavedSettings {
   hiddenRepos: string[];
   trunkOf: Record<string, string>;
 }
 
-/** The Obsidian plugin's saved settings that the web view shares: hidden repos and each repo's chosen trunk. Missing file means defaults. */
-async function readSettings(root: string): Promise<PluginSettings> {
+/** The project's own data.json (next to dist/, never committed): hidden repos and each repo's chosen trunk. Missing file means defaults. */
+async function readSettings(): Promise<SavedSettings> {
   try {
-    const raw = await readFile(join(root, ".obsidian", "plugins", "coding-dashboard", "data.json"), "utf8");
+    const raw = await readFile(join(__dirname, "..", "data.json"), "utf8");
     const data = JSON.parse(raw) as { hiddenRepos?: unknown; trunkOf?: unknown };
     const hiddenRepos = Array.isArray(data.hiddenRepos) ? data.hiddenRepos.filter((p): p is string => typeof p === "string") : [];
     const trunkOf: Record<string, string> = {};
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
     // One scan serves every tab that asks within a few seconds.
     if (!cache || Date.now() - cache.at > SCAN_CACHE_MS) {
       const repos = (async () => {
-        const { hiddenRepos } = await readSettings(root);
+        const { hiddenRepos } = await readSettings();
         return scanRepos(filterHidden(await listRepos(root), hiddenRepos));
       })();
       cache = { at: Date.now(), repos };
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
           repoName: repo.name,
           repoPath: repo.path,
           worktreePath,
-          chosenTrunk: (await readSettings(root)).trunkOf[repo.path],
+          chosenTrunk: (await readSettings()).trunkOf[repo.path],
         }),
       // A folder pushed by a cmux automation rule wins. Until one arrives, ask cmux directly, which only works
       // when this server was started from inside cmux (cmux refuses everything else).
