@@ -1,0 +1,148 @@
+// A floating panel that shows the dashboard's #follow page on top of whatever is on screen, without taking
+// keyboard focus. It slides in when the mouse touches the right screen edge (or on the hotkey) and slides out
+// shortly after the mouse leaves it.
+//
+//   DashboardOverlay [--url http://127.0.0.1:47321/#follow] [--width 0.4] [--show]
+//
+// Hotkey: Control+Option+D toggles it. Quit: from a terminal, `pkill DashboardOverlay`.
+import Cocoa
+import WebKit
+import Carbon.HIToolbox
+
+func argValue(_ name: String) -> String? {
+    guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }
+    return CommandLine.arguments[i + 1]
+}
+
+let pageURL = argValue("--url") ?? "http://127.0.0.1:47321/#follow"
+let widthFraction = CGFloat(Double(argValue("--width") ?? "0.4") ?? 0.4)
+let startShown = CommandLine.arguments.contains("--show")
+
+let edgeDwell: TimeInterval = 0.15   // mouse must rest on the edge this long, so a fast swipe doesn't trigger it
+let leaveDelay: TimeInterval = 0.5   // mouse must be away this long before it hides
+let slideTime: TimeInterval = 0.18
+let openGrace: TimeInterval = 2.5   // after opening, stays up this long even if the mouse never enters (hotkey, --show)
+
+/// A panel that never becomes the key window, so showing it or clicking in it leaves cmux's typing focus alone.
+final class OverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Lets the first click act on a link instead of only activating the window.
+final class FirstClickWebView: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class Overlay: NSObject, WKNavigationDelegate {
+    let panel: OverlayPanel
+    let web: FirstClickWebView
+    var shown = false
+    var edgeSince: Date?
+    var awaySince: Date?
+    var shownAt = Date()
+    var entered = false
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        web = FirstClickWebView(frame: .zero, configuration: config)
+        panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init()
+        web.navigationDelegate = self
+        web.setValue(false, forKey: "drawsBackground")
+        panel.contentView = web
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        load()
+    }
+
+    func load() {
+        guard let url = URL(string: pageURL) else { return }
+        web.load(URLRequest(url: url))
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let html = "<body style='font:15px -apple-system;padding:24px;background:#16181b;color:#d7d9dc'>The dashboard server isn't running at \(pageURL).<br>Type <code>dashboard</code> in a cmux terminal, then move the mouse away and back.</body>"
+        web.loadHTMLString(html, baseURL: nil)
+    }
+
+    func screenUnderMouse() -> NSScreen {
+        let p = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+    }
+
+    /// Where the panel rests when shown, and where it starts when hidden (just off the right edge).
+    func frames(on screen: NSScreen) -> (shown: NSRect, hidden: NSRect) {
+        let area = screen.visibleFrame
+        let w = max(480, area.width * widthFraction)
+        let shown = NSRect(x: area.maxX - w, y: area.minY, width: w, height: area.height)
+        return (shown, shown.offsetBy(dx: w, dy: 0))
+    }
+
+    func show() {
+        guard !shown else { return }
+        let f = frames(on: screenUnderMouse())
+        panel.setFrame(f.hidden, display: false)
+        panel.orderFrontRegardless()
+        panel.setFrame(f.shown, display: true, animate: true)
+        shown = true
+        awaySince = nil
+        shownAt = Date()
+        entered = false
+    }
+
+    func hide() {
+        guard shown else { return }
+        let f = frames(on: screenUnderMouse())
+        panel.setFrame(f.hidden, display: true, animate: true)
+        shown = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + slideTime + 0.1) { [weak self] in
+            guard let self = self, !self.shown else { return }
+            self.panel.orderOut(nil)
+        }
+        edgeSince = nil
+    }
+
+    func toggle() { shown ? hide() : show() }
+
+    /// Runs ~12 times a second. Polling the mouse position needs no special permission.
+    func tick() {
+        let p = NSEvent.mouseLocation
+        let screen = screenUnderMouse()
+        if shown {
+            let inside = NSMouseInRect(p, panel.frame.insetBy(dx: -8, dy: -8), false)
+            if inside { awaySince = nil; entered = true }
+            else if !entered && Date().timeIntervalSince(shownAt) < openGrace { awaySince = nil }
+            else if let since = awaySince { if Date().timeIntervalSince(since) >= leaveDelay { hide() } }
+            else { awaySince = Date() }
+        } else {
+            let atEdge = p.x >= screen.frame.maxX - 2
+            if atEdge {
+                if let since = edgeSince { if Date().timeIntervalSince(since) >= edgeDwell { show() } }
+                else { edgeSince = Date() }
+            } else { edgeSince = nil }
+        }
+    }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory) // no Dock icon, no menu bar
+let overlay = Overlay()
+
+Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in overlay.tick() }
+
+// Control+Option+D
+var hotKeyRef: EventHotKeyRef?
+var handlerSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+    DispatchQueue.main.async { overlay.toggle() }
+    return noErr
+}, 1, &handlerSpec, nil, nil)
+RegisterEventHotKey(UInt32(kVK_ANSI_D), UInt32(controlKey | optionKey), EventHotKeyID(signature: OSType(0x4344_4F56), id: 1), GetApplicationEventTarget(), 0, &hotKeyRef)
+
+if startShown { DispatchQueue.main.async { overlay.show() } }
+app.run()
