@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { createHandler, type ServerDeps } from "../../src/server/app";
 import type { RepoSummary } from "../../src/types";
+import type { RepoServices } from "../../src/server/repo-services";
 
 const repo = (name: string, path: string, extraWorktree?: string): RepoSummary => ({
   name,
@@ -30,11 +31,17 @@ describe("server", () => {
   let dir: string; // a real folder, for the file endpoint
   let detailCalls: [string, string][];
   let focusPushed: (string | null)[];
+  let calls: string[];
+  let hiddenNow: string[];
+  let changed: number;
 
   beforeEach(async () => {
     started = [];
     detailCalls = [];
     focusPushed = [];
+    calls = [];
+    hiddenNow = ["/v/old"];
+    changed = 0;
     dir = await realpath(await mkdtemp(join(tmpdir(), "coding-dashboard-server-")));
     await mkdir(join(dir, "src"), { recursive: true });
     await mkdir(join(dir, ".git"), { recursive: true });
@@ -59,6 +66,27 @@ describe("server", () => {
       getFocusedCwd: async () => focusPushed.at(-1) ?? null,
       setFocusedCwd: (cwd) => {
         focusPushed.push(cwd);
+      },
+      services: {
+        hidden: async () => hiddenNow,
+        hide: async (p) => void calls.push(`hide ${p}`),
+        unhide: async (p) => void calls.push(`unhide ${p}`),
+        setTrunk: async (p, b) => void calls.push(`trunk ${p} ${b}`),
+        deleteCheck: async () => ({ risks: { uncommitted: [], unpushedCommits: 0, extraWorktrees: [] } }),
+        deleteRepo: async (r) => {
+          calls.push(`delete ${r.path}`);
+          return { ok: true };
+        },
+        fetchOrigin: async (r) => {
+          calls.push(`fetch ${r.path}`);
+          return r.path === "/v/HCS/forms" ? { ok: true } : { ok: false, reason: "auth", message: "fatal: https://token@host/x.git denied" };
+        },
+        github: async () => ({ state: "disabled" }),
+        gitlab: async () => [],
+        gas: async () => null,
+      } satisfies RepoServices,
+      onReposChanged: () => {
+        changed++;
       },
       assets: {
         "/": { type: "text/html; charset=utf-8", body: "<!doctype html><title>x</title>" },
@@ -288,6 +316,74 @@ describe("server", () => {
     it("refuses a body that is too large", async () => {
       expect((await push({ cwd: "/v/HCS/forms/" + "a".repeat(5000) })).status).toBe(413);
       expect(focusPushed).toEqual([]);
+    });
+  });
+
+  describe("repo actions", () => {
+    const act = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-coding-dashboard": "1", ...headers },
+        body: JSON.stringify(body),
+      });
+
+    it("hides a listed repo and asks for a fresh scan, but not an unknown path or a worktree", async () => {
+      expect((await act("/api/hide", { path: "/v/HCS/forms" })).status).toBe(200);
+      expect(calls).toEqual(["hide /v/HCS/forms"]);
+      expect(changed).toBe(1);
+      expect((await act("/api/hide", { path: "/etc" })).status).toBe(400);
+      expect((await act("/api/hide", { path: "/v/HCS/forms/.claude/worktrees/feat" })).status).toBe(400);
+      expect(calls).toHaveLength(1);
+    });
+
+    it("needs the header and our origin for every action", async () => {
+      expect((await act("/api/hide", { path: "/v/HCS/forms" }, { "x-coding-dashboard": "0" })).status).toBe(403);
+      expect((await act("/api/trunk", { path: "/v/HCS/forms", branch: "dev" }, { origin: "http://evil.example" })).status).toBe(403);
+      expect((await act("/api/delete", { path: "/v/HCS/forms", name: "forms" }, { "x-coding-dashboard": "" })).status).toBe(403);
+      expect(calls).toEqual([]);
+    });
+
+    it("saves or clears a trunk and rejects odd branch names", async () => {
+      expect((await act("/api/trunk", { path: "/v/HCS/forms", branch: "dev" })).status).toBe(200);
+      expect((await act("/api/trunk", { path: "/v/HCS/forms", branch: null })).status).toBe(200);
+      for (const branch of ["", "-x", 5, "a".repeat(300)]) {
+        expect((await act("/api/trunk", { path: "/v/HCS/forms", branch })).status).toBe(400);
+      }
+      expect(calls).toEqual(["trunk /v/HCS/forms dev", "trunk /v/HCS/forms null"]);
+    });
+
+    it("deletes only when the typed name matches", async () => {
+      expect((await act("/api/delete", { path: "/v/HCS/forms", name: "form" })).status).toBe(400);
+      expect(calls).toEqual([]);
+      expect((await act("/api/delete", { path: "/v/HCS/forms", name: "forms" })).status).toBe(200);
+      expect(calls).toEqual(["delete /v/HCS/forms"]);
+      expect(changed).toBe(1);
+    });
+
+    it("lists hidden repos and unhides only one that is hidden", async () => {
+      expect(await (await fetch(base + "/api/hidden")).json()).toEqual({ hidden: [{ path: "/v/old", name: "old" }] });
+      expect((await act("/api/unhide", { path: "/v/HCS/forms" })).status).toBe(400);
+      expect((await act("/api/unhide", { path: "/v/old" })).status).toBe(200);
+      expect(calls).toEqual(["unhide /v/old"]);
+      expect(changed).toBe(1);
+    });
+
+    it("fetches origin for a listed repo", async () => {
+      expect(await (await act("/api/fetch-origin", { path: "/v/HCS/forms" })).json()).toEqual({ ok: true });
+      expect((await act("/api/fetch-origin", { path: "/nope" })).status).toBe(400);
+      const failed = await (await act("/api/fetch-origin", { path: dir })).json();
+      expect(failed).toEqual({ ok: false, reason: "auth" }); // no git message, which can hold a token
+    });
+
+    it("serves the lookups for a listed repo only, by GET", async () => {
+      const q = (p: string) => `${base}${p}?path=${encodeURIComponent("/v/HCS/forms")}`;
+      expect(await (await fetch(q("/api/github"))).json()).toEqual({ state: "disabled" });
+      expect(await (await fetch(q("/api/gitlab"))).json()).toEqual({ prs: [] });
+      expect(await (await fetch(q("/api/gas"))).json()).toEqual({ gas: null });
+      expect(await (await fetch(q("/api/delete-check"))).json()).toHaveProperty("risks");
+      expect((await fetch(`${base}/api/github?path=%2Fetc`)).status).toBe(400);
+      expect((await fetch(base + "/api/github", { method: "POST" })).status).toBe(405);
+      expect((await fetch(base + "/api/hide")).status).toBe(405);
     });
   });
 });

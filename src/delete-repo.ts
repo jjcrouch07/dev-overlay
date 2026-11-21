@@ -3,6 +3,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { realpathSync } from "node:fs";
 
+import type { RepoRisks, DeleteResult } from "./delete-risks";
+export { describeRisks } from "./delete-risks";
+export type { RepoRisks, DeleteResult } from "./delete-risks";
+
 const execFileAsync = promisify(execFile);
 
 export interface SafetyContext {
@@ -25,7 +29,7 @@ export function checkDeleteSafety(path: string, ctx: SafetyContext): string | nu
   if (!path || !isAbsolute(path)) return "The repo path is not an absolute path.";
   const target = resolve(path);
   if (target === resolve(ctx.home)) return "That is your home folder.";
-  if (ctx.vaultRoot && target === resolve(ctx.vaultRoot)) return "That is the Obsidian vault folder.";
+  if (ctx.vaultRoot && target === resolve(ctx.vaultRoot)) return "That is the vault folder the dashboard scans.";
   if (!ctx.roots.some((root) => root && isStrictlyInside(target, resolve(root)))) {
     return "It is not inside a scanned folder.";
   }
@@ -34,14 +38,6 @@ export function checkDeleteSafety(path: string, ctx: SafetyContext): string | nu
   return null;
 }
 
-export interface RepoRisks {
-  /** `git status --porcelain` lines. */
-  uncommitted: string[];
-  /** Commits on local branches that no remote has. */
-  unpushedCommits: number;
-  /** Worktree paths other than the repo itself. */
-  extraWorktrees: string[];
-}
 
 const lines = (s: string): string[] => s.split("\n").filter((l) => l.trim() !== "");
 
@@ -69,19 +65,8 @@ export async function gatherRisks(repoPath: string): Promise<RepoRisks> {
   return { uncommitted: lines(status), unpushedCommits: lines(log).length, extraWorktrees };
 }
 
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export function describeRisks(risks: RepoRisks): string[] {
-  const out: string[] = [];
-  if (risks.uncommitted.length > 0) out.push(`${plural(risks.uncommitted.length, "uncommitted change")}`);
-  if (risks.unpushedCommits > 0) out.push(`${plural(risks.unpushedCommits, "commit")} on no remote`);
-  if (risks.extraWorktrees.length > 0) {
-    out.push(`${plural(risks.extraWorktrees.length, "extra worktree")}: ${risks.extraWorktrees.join(", ")}`);
-  }
-  return out.length > 0 ? out : ["Nothing unsaved found"];
-}
 
-export type DeleteResult = { ok: true } | { ok: false; error: string };
 
 /**
  * Re-checks safety, moves the folder to the Trash, then runs `afterDelete` (settings, leaves,

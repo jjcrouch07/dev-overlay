@@ -63,6 +63,17 @@ describe("loadRepoDetail", () => {
     expect(d.trunk?.options).toEqual(expect.arrayContaining(["feature", "main", "wip"]));
   });
 
+  it("says Automatic means the repo's dev branch when it has one", async () => {
+    await git(repo, "branch", "dev");
+    try {
+      const d = await loadRepoDetail({ repoName: "app", repoPath: repo, withTrunkPicker: true });
+      expect(d.mergeTarget).toBe("dev");
+      expect(d.trunk).toMatchObject({ current: "dev", chosen: false, auto: "dev" });
+    } finally {
+      await git(repo, "branch", "-D", "dev");
+    }
+  });
+
   it("gives an empty graph for a repo with no commits instead of failing", async () => {
     const d = await loadRepoDetail({ repoName: "empty", repoPath: empty });
     expect(d.graph).toEqual({ lanes: [], commits: [] });

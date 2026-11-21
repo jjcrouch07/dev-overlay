@@ -1145,3 +1145,104 @@
 .cd-graph-svg circle.cd-ledger-merge-landing { fill: none; stroke: var(--cd-lane-color, var(--text-normal)); stroke-width: 1.8; pointer-events: none; }
 .cd-graph-svg text.cd-ledger-ahead-label { fill: var(--text-muted); font-size: 10px; pointer-events: none; }
 .cd-graph-svg text.cd-ledger-partial-text { fill: var(--text-muted); font-size: 10px; pointer-events: none; }
+
+/* ---------- web page: dialog, menu, hidden repos ---------- */
+.cd-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.cd-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px 18px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.cd-dialog-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.cd-dialog-body p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.cd-dialog-error {
+  color: var(--text-error);
+  min-height: 0;
+}
+.cd-dialog-error:empty {
+  display: none;
+}
+.cd-dialog-confirm:disabled,
+.cd-dialog-cancel:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.cd-menu {
+  position: fixed;
+  z-index: 1100;
+  min-width: 150px;
+  padding: 4px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-s);
+}
+.cd-menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-normal);
+  font: inherit;
+  cursor: pointer;
+}
+.cd-menu-item:hover,
+.cd-menu-item:focus-visible {
+  background: var(--background-modifier-hover);
+  outline: none;
+}
+.cd-menu-danger {
+  color: var(--text-error);
+}
+.cd-hidden {
+  margin: 16px 0 8px;
+  color: var(--text-muted);
+}
+.cd-hidden summary {
+  cursor: pointer;
+}
+.cd-hidden-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0 4px 16px;
+}
+.cd-unhide:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cd-dialog {
+    animation: cd-dialog-in 120ms ease-out;
+  }
+  @keyframes cd-dialog-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+}

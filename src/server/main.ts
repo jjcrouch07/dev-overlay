@@ -12,6 +12,8 @@ import { startClaudeCode } from "../actions/claude-launcher";
 import { loadRepoDetail } from "../scanner/repo-detail-data";
 import { readFileForViewer, readFullTextForCopy } from "../scanner/file-content";
 import { readFocusedCwd } from "./focus";
+import { createSettingsStore } from "./settings-store";
+import { createRepoServices } from "./repo-services";
 import type { RepoSummary } from "../types";
 
 const execFileAsync = promisify(execFile);
@@ -23,27 +25,6 @@ const SCAN_CACHE_MS = 5_000;
 function argValue(name: string): string | undefined {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : undefined;
-}
-
-interface SavedSettings {
-  hiddenRepos: string[];
-  trunkOf: Record<string, string>;
-}
-
-/** The project's own data.json (next to dist/, never committed): hidden repos and each repo's chosen trunk. Missing file means defaults. */
-async function readSettings(): Promise<SavedSettings> {
-  try {
-    const raw = await readFile(join(__dirname, "..", "data.json"), "utf8");
-    const data = JSON.parse(raw) as { hiddenRepos?: unknown; trunkOf?: unknown };
-    const hiddenRepos = Array.isArray(data.hiddenRepos) ? data.hiddenRepos.filter((p): p is string => typeof p === "string") : [];
-    const trunkOf: Record<string, string> = {};
-    if (data.trunkOf && typeof data.trunkOf === "object") {
-      for (const [path, branch] of Object.entries(data.trunkOf)) if (typeof branch === "string") trunkOf[path] = branch;
-    }
-    return { hiddenRepos, trunkOf };
-  } catch {
-    return { hiddenRepos: [], trunkOf: {} };
-  }
 }
 
 async function loadAssets(dir: string): Promise<Record<string, Asset>> {
@@ -64,12 +45,16 @@ async function main(): Promise<void> {
   // Built next to this file: dist/server.cjs and dist/web/.
   const assets = await loadAssets(join(__dirname, "web"));
 
+  // Next to dist/, never committed: hidden repos, each repo's chosen trunk, tokens and the Apps Script cache.
+  const store = createSettingsStore(join(__dirname, "..", "data.json"));
+  const services = createRepoServices({ store, root });
+
   let cache: { at: number; repos: Promise<RepoSummary[]> } | null = null;
   const getRepos = (): Promise<RepoSummary[]> => {
     // One scan serves every tab that asks within a few seconds.
     if (!cache || Date.now() - cache.at > SCAN_CACHE_MS) {
       const repos = (async () => {
-        const { hiddenRepos } = await readSettings();
+        const { hiddenRepos } = await store.read();
         return scanRepos(filterHidden(await listRepos(root), hiddenRepos));
       })();
       cache = { at: Date.now(), repos };
@@ -91,8 +76,13 @@ async function main(): Promise<void> {
           repoName: repo.name,
           repoPath: repo.path,
           worktreePath,
-          chosenTrunk: (await readSettings()).trunkOf[repo.path],
+          chosenTrunk: (await store.read()).trunkOf[repo.path],
+          withTrunkPicker: true,
         }),
+      services,
+      onReposChanged: () => {
+        cache = null;
+      },
       // A folder pushed by a cmux automation rule wins. Until one arrives, ask cmux directly, which only works
       // when this server was started from inside cmux (cmux refuses everything else).
       getFocusedCwd: async () => (pushedFocus ? pushedFocus.cwd : readFocusedCwd(execFileAsync, CMUX_BIN)),
