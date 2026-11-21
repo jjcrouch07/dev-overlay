@@ -14,10 +14,14 @@ const graph: CommitGraph = {
 };
 
 describe("summarize", () => {
-  it("counts branches with commits that are on no GitHub branch, and sums the known commit counts", () => {
+  it("counts branches that have commits on no GitHub branch, whether or not the commit count is known", () => {
     const s = summarize(graph, [sync("feat/a", { state: "ahead", ahead: 2 }), sync("feat/b", { state: "noUpstream" })], "GitHub");
     expect(s.unpublishedBranches).toBe(2);
-    expect(s.unpublishedCommits).toBe(2); // feat/b's count is unknown: it counts as a branch, adds no commits
+  });
+
+  it("does not report a commit total: per-branch counts overlap when branches share history", () => {
+    const s = summarize(graph, [sync("feat/a", { state: "ahead", ahead: 5 }), sync("feat/b", { state: "ahead", ahead: 5 })], "GitHub");
+    expect(s).not.toHaveProperty("unpublishedCommits");
   });
 
   it("counts branches waiting to merge (not the trunk, not already merged)", () => {
@@ -29,6 +33,6 @@ describe("summarize", () => {
   });
 
   it("an empty graph is all zeros and no date, without throwing", () => {
-    expect(summarize({ lanes: [], commits: [] }, [], "GitHub")).toEqual({ unpublishedCommits: 0, unpublishedBranches: 0, waitingToMerge: 0, newestCommitIso: null });
+    expect(summarize({ lanes: [], commits: [] }, [], "GitHub")).toEqual({ unpublishedBranches: 0, waitingToMerge: 0, newestCommitIso: null });
   });
 });

@@ -22,10 +22,9 @@ export function renderSummaryBoxes(summary: GlanceSummary, remote: string, now: 
   root.className = "cd-summary";
   root.setAttribute("role", "status");
 
-  if (summary.unpublishedCommits > 0) {
-    root.appendChild(box(plural(summary.unpublishedCommits, "commit", "commits"), "only on this machine", "bad"));
-  } else if (summary.unpublishedBranches > 0) {
-    root.appendChild(box(plural(summary.unpublishedBranches, "branch", "branches"), `not on ${remote}`, "bad"));
+  if (summary.unpublishedBranches > 0) {
+    const n = summary.unpublishedBranches;
+    root.appendChild(box(plural(n, "branch", "branches"), `${n === 1 ? "has" : "have"} work only on this machine`, "bad"));
   } else {
     root.appendChild(box("Everything", `is on ${remote}`));
   }

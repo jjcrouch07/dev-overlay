@@ -7,7 +7,7 @@ The dashboard now mostly appears as an overlay panel over cmux, so it is glanced
 - Plain vertical wheel over the timeline scrolls the page / canvas natively.
 - Horizontal swipe or Shift+wheel pans time. Pinch or Ctrl+wheel zooms time. Cmd+wheel magnifies. Unchanged.
 - The web view shows no file tree or file viewer; the timeline uses the room.
-- Three summary boxes above the timeline: commits only on this machine, branches waiting to merge, newest commit age. The first two filter nothing new yet beyond what exists (see Non-goals); they are readable counts that replace the two attention lines.
+- Three summary boxes above the timeline: branches with work only on this machine, branches waiting to merge, newest commit age. (A commit total was tried and dropped: per-branch counts overlap, so summing them counted the same commit many times, e.g. 1770 on a repo of a few hundred commits.) The first two filter nothing new yet beyond what exists (see Non-goals); they are readable counts that replace the two attention lines.
 
 ## Non-goals
 - No redesign of the timeline itself (lanes, zoom bar, drag-to-pan, PR and worktree markers, ghost branches).

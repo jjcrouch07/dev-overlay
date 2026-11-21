@@ -3,9 +3,10 @@ import type { BranchSync } from "../scanner/git-log";
 import { computeBranchAttention } from "./branch-attention";
 
 export interface GlanceSummary {
-  /** Commits that exist on no GitHub branch, across branches whose count is known. */
-  unpublishedCommits: number;
-  /** Branches with work missing from GitHub, including ones whose commit count is unknown. */
+  /**
+   * Branches with work missing from GitHub. A commit total is deliberately not reported: each branch's own
+   * count includes history it shares with other branches, so adding them up counts the same commit many times.
+   */
   unpublishedBranches: number;
   /** Branches with commits of their own that are not merged into the trunk yet. */
   waitingToMerge: number;
@@ -16,20 +17,16 @@ export interface GlanceSummary {
 /** The three numbers the glance view leads with. */
 export function summarize(graph: CommitGraph, branchSync: BranchSync[], remote: string): GlanceSummary {
   const attention = computeBranchAttention(graph, branchSync, remote);
-  let unpublishedCommits = 0;
   let unpublishedBranches = 0;
   let waitingToMerge = 0;
   for (const a of attention.values()) {
     if (a.unmerged) waitingToMerge++;
-    if (a.unpublished) {
-      unpublishedBranches++;
-      unpublishedCommits += a.unpublished.count ?? 0;
-    }
+    if (a.unpublished) unpublishedBranches++;
   }
   let newest: { ms: number; iso: string } | null = null;
   for (const commit of graph.commits) {
     const ms = Date.parse(commit.authorDate);
     if (!Number.isNaN(ms) && (!newest || ms > newest.ms)) newest = { ms, iso: commit.authorDate };
   }
-  return { unpublishedCommits, unpublishedBranches, waitingToMerge, newestCommitIso: newest?.iso ?? null };
+  return { unpublishedBranches, waitingToMerge, newestCommitIso: newest?.iso ?? null };
 }

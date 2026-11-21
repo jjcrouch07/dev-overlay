@@ -69,9 +69,9 @@ describe("glance summary boxes", () => {
     expect(c.querySelector(".cd-attention-bar")).toBeNull();
   });
 
-  it("says how many commits are only on this machine, how many branches wait to merge, and the newest commit's age", () => {
+  it("says how many branches have work only on this machine, how many wait to merge, and the newest commit's age", () => {
     const t = boxes(render({ glance: true, graph: busy, branchSync: [sync("feat/a", 2)] }));
-    expect(t[0]).toContain("2 commits only on this machine");
+    expect(t[0]).toContain("1 branch has work only on this machine");
     expect(t[1]).toContain("2 branches waiting to merge");
     expect(t[2]).toContain("Last commit");
     expect(t[2]).toContain("30m ago"); // newest commit a1 is 30 minutes before `now`
@@ -80,8 +80,13 @@ describe("glance summary boxes", () => {
   it("uses singular wording for one", () => {
     const one: CommitGraph = { lanes: [lane(0, "main"), lane(1, "feat/a")], commits: [commit("m1", 0, "2026-01-01T00:00:00Z"), commit("a1", 1, "2026-01-02T00:00:00Z")] };
     const t = boxes(render({ glance: true, graph: one, branchSync: [sync("feat/a", 1)] }));
-    expect(t[0]).toContain("1 commit only on this machine");
+    expect(t[0]).toContain("1 branch has work only on this machine");
     expect(t[1]).toContain("1 branch waiting to merge");
+  });
+
+  it("uses plural wording for several, and counts a branch once however many commits it has", () => {
+    const t = boxes(render({ glance: true, graph: busy, branchSync: [sync("feat/a", 2), sync("feat/b", 40)] }));
+    expect(t[0]).toContain("2 branches have work only on this machine");
   });
 
   it("says so when nothing needs attention, naming the remote", () => {
