@@ -4,6 +4,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { RepoSummary } from "../types";
 import type { LocalRepoDetail } from "../scanner/repo-detail-data";
 import { findFocusedRepo } from "./focus";
+import type { RepoServices } from "./repo-services";
 
 export interface Asset {
   type: string;
@@ -23,6 +24,10 @@ export interface ServerDeps {
   getFocusedCwd(): Promise<string | null>;
   /** Remembers the folder cmux says is focused (null when it is outside every scanned repo). Pushed by `POST /api/focus`. */
   setFocusedCwd(cwd: string | null): void;
+  /** Hide, trunk, delete, fetch and the GitHub, GitLab and Apps Script lookups. */
+  services: RepoServices;
+  /** Called after anything that changes which repos exist or show, so the next scan is fresh. */
+  onReposChanged(): void;
   /** The page and its files, by URL path. */
   assets: Record<string, Asset>;
   /** The Host header values this server answers to (127.0.0.1 and localhost on its port). */
@@ -120,6 +125,20 @@ async function readGuardedBody(req: IncomingMessage, res: ServerResponse, deps: 
   return text;
 }
 
+/** A guarded POST body parsed as a JSON object. Answers the refusal itself and returns null when it can't. */
+async function readJsonBody(req: IncomingMessage, res: ServerResponse, deps: ServerDeps): Promise<Record<string, unknown> | null> {
+  const text = await readGuardedBody(req, res, deps);
+  if (text === null) return null;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch {
+    /* falls through */
+  }
+  sendJson(res, 400, { error: "Bad JSON." });
+  return null;
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -148,6 +167,9 @@ export function createHandler(deps: ServerDeps): RequestListener {
 
       const url = new URL(req.url ?? "/", "http://localhost");
       const path = url.pathname;
+      /** A scanned repo (not a worktree) by exact path, else undefined. The page never names a path the server did not list. */
+      const repoAt = async (candidate: unknown): Promise<RepoSummary | undefined> =>
+        typeof candidate === "string" ? (await deps.getRepos()).find((r) => r.path === candidate) : undefined;
       const method = req.method ?? "GET";
 
       if (path === "/api/repos") {
@@ -211,6 +233,67 @@ export function createHandler(deps: ServerDeps): RequestListener {
           return sendJson(res, 400, { error: "Not a folder on the dashboard." });
         }
         await deps.startClaude(target);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (path === "/api/hidden") {
+        if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+        const hidden = (await deps.services.hidden()).map((p) => ({ path: p, name: p.split("/").pop() ?? p }));
+        return sendJson(res, 200, { hidden });
+      }
+
+      if (path === "/api/delete-check") {
+        if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+        const repo = await repoAt(url.searchParams.get("path"));
+        if (!repo) return sendJson(res, 400, { error: "Not a repo on the dashboard." });
+        return sendJson(res, 200, await deps.services.deleteCheck(repo));
+      }
+
+      if (path === "/api/github" || path === "/api/gitlab" || path === "/api/gas") {
+        if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+        const repo = await repoAt(url.searchParams.get("path"));
+        if (!repo) return sendJson(res, 400, { error: "Not a repo on the dashboard." });
+        if (path === "/api/github") return sendJson(res, 200, await deps.services.github(repo));
+        if (path === "/api/gitlab") return sendJson(res, 200, { prs: await deps.services.gitlab(repo) });
+        return sendJson(res, 200, { gas: await deps.services.gas(repo) });
+      }
+
+      if (path === "/api/hide" || path === "/api/trunk" || path === "/api/delete" || path === "/api/fetch-origin") {
+        if (method !== "POST") return sendJson(res, 405, { error: "Use POST." });
+        const body = await readJsonBody(req, res, deps);
+        if (body === null) return;
+        const repo = await repoAt(body.path);
+        if (!repo) return sendJson(res, 400, { error: "Not a repo on the dashboard." });
+        if (path === "/api/hide") {
+          await deps.services.hide(repo.path);
+          deps.onReposChanged();
+          return sendJson(res, 200, { ok: true });
+        }
+        if (path === "/api/trunk") {
+          const branch = body.branch;
+          if (branch !== null && (typeof branch !== "string" || branch === "" || branch.length > 255 || branch.startsWith("-"))) {
+            return sendJson(res, 400, { error: "Bad branch." });
+          }
+          await deps.services.setTrunk(repo.path, branch);
+          return sendJson(res, 200, { ok: true });
+        }
+        if (path === "/api/fetch-origin") return sendJson(res, 200, await deps.services.fetchOrigin(repo));
+        // Delete: the typed name has to match here too, not only in the page.
+        if (body.name !== repo.name) return sendJson(res, 400, { error: "The typed name does not match." });
+        const result = await deps.services.deleteRepo(repo);
+        if (result.ok) deps.onReposChanged();
+        return sendJson(res, result.ok ? 200 : 400, result);
+      }
+
+      if (path === "/api/unhide") {
+        if (method !== "POST") return sendJson(res, 405, { error: "Use POST." });
+        const body = await readJsonBody(req, res, deps);
+        if (body === null) return;
+        if (typeof body.path !== "string" || !(await deps.services.hidden()).includes(body.path)) {
+          return sendJson(res, 400, { error: "Not a hidden repo." });
+        }
+        await deps.services.unhide(body.path);
+        deps.onReposChanged();
         return sendJson(res, 200, { ok: true });
       }
 
