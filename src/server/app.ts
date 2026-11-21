@@ -21,6 +21,8 @@ export interface ServerDeps {
   readFullText(path: string): Promise<string>;
   /** The folder the focused cmux workspace is in, or null when not running under cmux. */
   getFocusedCwd(): Promise<string | null>;
+  /** Remembers the folder cmux says is focused (null when it is outside every scanned repo). Pushed by `POST /api/focus`. */
+  setFocusedCwd(cwd: string | null): void;
   /** The page and its files, by URL path. */
   assets: Record<string, Asset>;
   /** The Host header values this server answers to (127.0.0.1 and localhost on its port). */
@@ -95,6 +97,29 @@ async function allowedFile(repos: RepoSummary[], path: string): Promise<string |
   }
 }
 
+/**
+ * For the routes that act on something: needs the custom header (a cross-site form can't send it), an Origin
+ * that is ours when one is sent, and a small body. Answers the refusal itself and returns null; otherwise
+ * returns the body text.
+ */
+async function readGuardedBody(req: IncomingMessage, res: ServerResponse, deps: ServerDeps): Promise<string | null> {
+  if (req.headers["x-coding-dashboard"] !== "1") {
+    sendJson(res, 403, { error: "Missing header." });
+    return null;
+  }
+  const origin = req.headers.origin;
+  if (origin !== undefined && !deps.allowedHosts().some((h) => origin === `http://${h}`)) {
+    sendJson(res, 403, { error: "Wrong origin." });
+    return null;
+  }
+  const { text, tooBig } = await readBody(req);
+  if (tooBig) {
+    sendJson(res, 413, { error: "Request too large." });
+    return null;
+  }
+  return text;
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -155,15 +180,27 @@ export function createHandler(deps: ServerDeps): RequestListener {
         return sendJson(res, 200, await deps.readFile(real));
       }
 
+      if (path === "/api/focus") {
+        if (method !== "POST") return sendJson(res, 405, { error: "Use POST." });
+        const text = await readGuardedBody(req, res, deps);
+        if (text === null) return;
+        let cwd: unknown;
+        try {
+          cwd = (JSON.parse(text) as { cwd?: unknown }).cwd;
+        } catch {
+          return sendJson(res, 400, { error: "Bad JSON." });
+        }
+        if (typeof cwd !== "string") return sendJson(res, 400, { error: "Bad folder." });
+        // Only a folder inside a scanned repo is kept; anything else means the focus left the repos.
+        const focused = findFocusedRepo(await deps.getRepos(), cwd);
+        deps.setFocusedCwd(focused ? cwd : null);
+        return sendJson(res, 200, { ok: true, focused });
+      }
+
       if (path === "/api/start-claude") {
         if (method !== "POST") return sendJson(res, 405, { error: "Use POST." });
-        if (req.headers["x-coding-dashboard"] !== "1") return sendJson(res, 403, { error: "Missing header." });
-        const origin = req.headers.origin;
-        if (origin !== undefined && !deps.allowedHosts().some((h) => origin === `http://${h}`)) {
-          return sendJson(res, 403, { error: "Wrong origin." });
-        }
-        const { text, tooBig } = await readBody(req);
-        if (tooBig) return sendJson(res, 413, { error: "Request too large." });
+        const text = await readGuardedBody(req, res, deps);
+        if (text === null) return;
         let target: unknown;
         try {
           target = (JSON.parse(text) as { path?: unknown }).path;

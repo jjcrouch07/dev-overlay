@@ -29,10 +29,12 @@ describe("server", () => {
   let deps: ServerDeps;
   let dir: string; // a real folder, for the file endpoint
   let detailCalls: [string, string][];
+  let focusPushed: (string | null)[];
 
   beforeEach(async () => {
     started = [];
     detailCalls = [];
+    focusPushed = [];
     dir = await realpath(await mkdtemp(join(tmpdir(), "coding-dashboard-server-")));
     await mkdir(join(dir, "src"), { recursive: true });
     await mkdir(join(dir, ".git"), { recursive: true });
@@ -53,6 +55,10 @@ describe("server", () => {
       readFullText: async (path) => `full ${path}`,
       startClaude: async (path) => {
         started.push(path);
+      },
+      getFocusedCwd: async () => focusPushed.at(-1) ?? null,
+      setFocusedCwd: (cwd) => {
+        focusPushed.push(cwd);
       },
       assets: {
         "/": { type: "text/html; charset=utf-8", body: "<!doctype html><title>x</title>" },
@@ -232,6 +238,56 @@ describe("server", () => {
 
     it("says not found for a missing file inside the repo", async () => {
       expect((await file(join(dir, "src", "gone.txt"))).status).toBe(400);
+    });
+  });
+  describe("the focused folder pushed from cmux", () => {
+    const push = (body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${base}/api/focus`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-coding-dashboard": "1", ...headers },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      });
+
+    it("stores a folder inside a scanned repo and says which repo it is", async () => {
+      const res = await push({ cwd: "/v/HCS/forms/src" });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, focused: { repo: "/v/HCS/forms", worktree: null } });
+      expect(focusPushed).toEqual(["/v/HCS/forms/src"]);
+      expect(await (await fetch(base + "/api/focused")).json()).toEqual({ focused: { repo: "/v/HCS/forms", worktree: null } });
+    });
+
+    it("recognises a linked worktree", async () => {
+      const res = await push({ cwd: "/v/HCS/forms/.claude/worktrees/feat/src" });
+      expect(((await res.json()) as { focused: unknown }).focused).toEqual({ repo: "/v/HCS/forms", worktree: "/v/HCS/forms/.claude/worktrees/feat" });
+    });
+
+    it("a folder outside every repo clears the focus instead of storing the path", async () => {
+      const res = await push({ cwd: "/elsewhere" });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { focused: unknown }).focused).toBeNull();
+      expect(focusPushed).toEqual([null]);
+    });
+
+    it("refuses without the custom header (a cross-site form can't send it)", async () => {
+      const res = await fetch(`${base}/api/focus`, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ cwd: "/v/HCS/forms" }) });
+      expect(res.status).toBe(403);
+      expect(focusPushed).toEqual([]);
+    });
+
+    it("refuses a request from another origin", async () => {
+      expect((await push({ cwd: "/v/HCS/forms" }, { origin: "https://evil.example" })).status).toBe(403);
+      expect(focusPushed).toEqual([]);
+    });
+
+    it("refuses a missing or non-string folder, bad JSON, and other methods", async () => {
+      for (const body of [{}, { cwd: 5 }, { cwd: null }, "not json"]) expect((await push(body)).status).toBe(400);
+      expect((await fetch(`${base}/api/focus`)).status).toBe(405);
+      expect(focusPushed).toEqual([]);
+    });
+
+    it("refuses a body that is too large", async () => {
+      expect((await push({ cwd: "/v/HCS/forms/" + "a".repeat(5000) })).status).toBe(413);
+      expect(focusPushed).toEqual([]);
     });
   });
 });
