@@ -64,6 +64,8 @@ export interface RepoDetailData {
   gas?: GasView;
   /** Merged branches whose name is gone, rebuilt from their merge commits. */
   ghosts?: GhostBranch[];
+  /** Local branches that are not reachable from the merge target but whose whole change landed on it as one new commit (squash merge). */
+  squashMerged?: string[];
   /** Open GitHub pull requests, drawn as badges on their branches' tips. */
   openPrs?: OpenPr[];
   /** The last fetch of the remote failed because it would not accept the saved sign-in (or had none). */

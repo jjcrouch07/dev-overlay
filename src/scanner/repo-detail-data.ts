@@ -10,6 +10,7 @@ import {
   getReachableHashes,
   getRemoteHost,
   getHeadCommit,
+  isSquashMerged,
 } from "./git-log";
 import { remoteLabel } from "../remote-label";
 import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
@@ -92,10 +93,16 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
     getRemoteHost(repoPath),
   ]);
 
+  // A squash merge leaves the branch looking unmerged (its commits are not in the target's history), so ask git.
+  const unmerged = branchTips.filter((t) => t.name !== mergeTarget && graph.lanes.some((l) => l.branchName === t.name && !l.merged));
+  const squashFlags = await Promise.all(unmerged.map((t) => isSquashMerged(repoPath, mergeTarget, t.name)));
+  const squashMerged = unmerged.filter((_, i) => squashFlags[i]).map((t) => t.name);
+
   return {
     repoName,
     repoPath,
     graph,
+    squashMerged,
     originHash,
     ahead,
     branchSync,
