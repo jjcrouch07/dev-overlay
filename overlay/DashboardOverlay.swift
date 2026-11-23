@@ -36,6 +36,16 @@ final class OverlayPanel: NSPanel {
 /// Lets the first click act on a link instead of only activating the window.
 final class FirstClickWebView: WKWebView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // The panel is never the key window, and WebKit then gets no mouse-moved events at all (measured: zero), so the page's
+    // hover handlers never fire. Forwarded NSEvents are ignored too. Instead the poll timer tells the page where the pointer
+    // is, and the page (window.__cdHover, injected below) dispatches mouseenter/leave/over/out/move itself.
+    func forwardHover(screenPoint: NSPoint) {
+        guard let win = window else { return }
+        let p = convert(win.convertPoint(fromScreen: screenPoint), from: nil)
+        // WKWebView is flipped, so p is already measured from the top-left in CSS pixels.
+        evaluateJavaScript("window.__cdHover&&window.__cdHover(\(Int(p.x)),\(Int(p.y)))", completionHandler: nil)
+    }
 }
 
 final class Overlay: NSObject, WKNavigationDelegate {
@@ -46,9 +56,19 @@ final class Overlay: NSObject, WKNavigationDelegate {
     var awaySince: Date?
     var shownAt = Date()
     var entered = false
+    var lastHover = NSPoint(x: -1, y: -1)
 
     override init() {
         let config = WKWebViewConfiguration()
+        let js = """
+        (function(){var prev=[];window.__cdHover=function(x,y){var t=document.elementFromPoint(x,y),chain=[];for(var e=t;e;e=e.parentElement)chain.push(e);
+        var o={bubbles:false,cancelable:false,clientX:x,clientY:y,view:window};
+        for(var i=0;i<prev.length;i++)if(chain.indexOf(prev[i])<0)prev[i].dispatchEvent(new MouseEvent('mouseleave',o));
+        if(prev[0]!==chain[0]){if(prev[0])prev[0].dispatchEvent(new MouseEvent('mouseout',{bubbles:true,clientX:x,clientY:y,view:window}));if(t)t.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,clientX:x,clientY:y,view:window}))}
+        for(var j=chain.length-1;j>=0;j--)if(prev.indexOf(chain[j])<0)chain[j].dispatchEvent(new MouseEvent('mouseenter',o));
+        if(t)t.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:x,clientY:y,view:window}));prev=chain}})();
+        """
+        config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = FirstClickWebView(frame: .zero, configuration: config)
         panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
@@ -134,7 +154,11 @@ final class Overlay: NSObject, WKNavigationDelegate {
         let screen = screenUnderMouse()
         if shown {
             let inside = NSMouseInRect(p, panel.frame.insetBy(dx: -8, dy: -8), false)
-            if inside { awaySince = nil; entered = true }
+            if !inside && lastHover.x >= 0 { lastHover = NSPoint(x: -1, y: -1); web.forwardHover(screenPoint: NSPoint(x: -10000, y: -10000)) } // pointer left: let the page end its hover
+            if inside {
+                awaySince = nil; entered = true
+                if p != lastHover { lastHover = p; web.forwardHover(screenPoint: p) }
+            }
             else if !entered && Date().timeIntervalSince(shownAt) < openGrace { awaySince = nil }
             else if let since = awaySince { if Date().timeIntervalSince(since) >= leaveDelay { hide() } }
             else { awaySince = Date() }
