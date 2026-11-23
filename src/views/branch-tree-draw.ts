@@ -1,759 +1,829 @@
 import type { BranchTreeModel, TreeBranch, TreeHop } from "../graph/branch-tree-model";
 
-/** What the view remembers between redraws, so a refresh never closes the panel or folds the cards back. */
+/** What the view remembers between redraws, so a refresh never clears the selection, the zoom or the open groups. */
 export interface BranchTreeState {
   selected: string | null;
-  folded: boolean;
-  fit: boolean;
-  /** Which "merged" groups are open. */
+  /** The visible time window (ms), or null until the first draw picks one. */
+  range: [number, number] | null;
+  /** Which "merged, only on GitHub" groups are open. */
   open: Record<string, boolean>;
 }
 
 export function createBranchTreeState(): BranchTreeState {
-  return { selected: null, folded: false, fit: true, open: {} };
+  return { selected: null, range: null, open: {} };
 }
 
 export interface BranchTreeOptions {
   /** What origin is called in the text. */
   remoteName?: string;
-  /** For tests: the day "ago" counts from. Defaults to the newest branch tip. */
+  /** The moment "days idle" counts to. Defaults to now. */
   now?: number;
 }
 
 const NS = "http://www.w3.org/2000/svg";
-const W = 264;
-const GAPX = 56;
-const GAPY = 12;
+const DAY = 864e5;
+const TOP = 44;
+const PAL = ["#f783ac", "#4cc38a", "#f59f45", "#e6c84f", "#6ea8fe", "#4cc9e0", "#a78bfa", "#ff6b6b"];
+const RAIL_W = 470;
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const fmt = (ms: number): string => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? "" : "s"}`;
+const plural = (n: number, w: string): string => `${n} ${n === 1 ? w : /(s|sh|ch)$/.test(w) ? `${w}es` : `${w}s`}`;
+
+function el(parent: Element | null, tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+  const e = document.createElementNS(NS, tag) as SVGElement;
+  for (const k of Object.keys(attrs)) e.setAttribute(k, String(attrs[k]));
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+const hopFrom = (h: TreeHop, name: string): boolean => (Array.isArray(h.from) ? h.from.includes(name) : h.from === name);
 
 interface Info {
+  /** The branch it merged into, from a merge commit or from where its tip sits. */
+  via: string | null;
   sq: boolean;
+  oct: string[];
+  hash: string | null;
   into: string | null;
   at: number | null;
-  inferred: boolean;
-  merges: TreeHop[];
-  pulls: TreeHop[];
   trunkish: boolean;
   end: number | null;
 }
 
 interface Analysis {
-  by: Record<string, TreeBranch>;
-  kids: Record<string, TreeBranch[]>;
-  alias: Record<string, string[]>;
+  by: Map<string, TreeBranch>;
+  kids: Map<string, TreeBranch[]>;
   roots: TreeBranch[];
-  info: Record<string, Info>;
-  tgt: string | null;
+  info: Map<string, Info>;
 }
 
-type Item = {
-  type: "b" | "rel" | "g" | "note";
-  key: string;
-  b?: TreeBranch;
-  d?: TreeBranch;
-  parent: Item | null;
-  kids: Item[];
-  cls?: string;
-  html?: string;
-  ex?: boolean;
-  label?: string;
-  list?: string;
-  el?: HTMLElement;
-  listEl?: HTMLElement;
-  edge?: SVGPathElement;
-  x: number;
-  y: number;
-  h: number;
-  lh: number;
-  down?: boolean;
-};
-
 function analyse(R: BranchTreeModel): Analysis {
-  const by: Analysis["by"] = {};
-  const kids: Analysis["kids"] = {};
-  const alias: Analysis["alias"] = {};
+  const by = new Map<string, TreeBranch>();
+  const kids = new Map<string, TreeBranch[]>();
   const roots: TreeBranch[] = [];
-  const tgt = R.target;
-  R.branches.forEach((b) => (by[b.name] = b));
-  R.branches.forEach((b) => {
-    if (b.carried && by[b.carried]) {
-      (alias[b.carried] = alias[b.carried] || []).push(b.name);
-      return;
-    }
-    if (b.parent && by[b.parent]) (kids[b.parent] = kids[b.parent] || []).push(b);
+  let tgt: string | null = null;
+  for (const b of R.branches) {
+    by.set(b.name, b);
+    if (b.target) tgt = b.name;
+  }
+  for (const b of R.branches) {
+    if (b.carried && by.has(b.carried)) continue;
+    if (b.parent && by.has(b.parent)) kids.set(b.parent, [...(kids.get(b.parent) ?? []), b]);
     else roots.push(b);
-  });
-  roots.sort((a, b) => Number(b.trunk) - Number(a.trunk));
-  const info: Analysis["info"] = {};
-  R.branches.forEach((b) => {
-    const all = R.hops.filter((x) => x.from === b.name).sort((a, c) => c.ms - a.ms);
-    const hs = all.filter((x) => x.kind !== "sync");
+  }
+  roots.sort((a, b) => (b.trunk ? 1 : 0) - (a.trunk ? 1 : 0));
+  const info = new Map<string, Info>();
+  for (const b of R.branches) {
+    const hs = R.hops.filter((x) => hopFrom(x, b.name) && x.kind !== "sync").sort((a, c) => c.ms - a.ms);
     let into: string | null = null;
     let at: number | null = null;
-    let inferred = false;
     if (!b.trunk) {
       if (hs[0]) {
         into = hs[0].into;
         at = hs[0].ms;
-      } else if (!b.target && b.inDev === true && tgt) {
-        into = tgt;
-        inferred = true;
-      } else if (!b.target && b.inMain === true) {
-        into = R.trunk;
-        inferred = true;
-      }
+      } else if (!b.target && b.inDev === true && tgt) into = tgt;
+      else if (!b.target && b.inMain === true) into = R.trunk || "main";
     }
+    const via = into;
     let sq = false;
     if (!into && b.squash) {
       into = b.squash;
-      inferred = true;
       sq = true;
     }
-    info[b.name] = {
-      sq,
-      into,
-      at,
-      inferred,
-      merges: hs,
-      pulls: R.hops.filter((x) => x.kind === "sync" && x.into === b.name).sort((a, c) => c.ms - a.ms),
-      trunkish: b.trunk || b.target,
-      end: into ? at || b.tipMs : b.tipMs,
-    };
-  });
-  return { by, kids, alias, roots, info, tgt };
+    const oct = hs[0] && Array.isArray(hs[0].from) ? hs[0].from.filter((n) => n !== b.name) : [];
+    info.set(b.name, { via, sq, oct, hash: hs[0] ? hs[0].hash : null, into, at, trunkish: !!(b.trunk || b.target), end: into ? at || b.tipMs : b.tipMs });
+  }
+  return { by, kids, roots, info };
 }
 
-/** Draws the Branch tree into `host` and returns a function that takes its listeners off again. */
-export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: BranchTreeState, opts: BranchTreeOptions = {}): () => void {
-  const remote = opts.remoteName ?? "GitHub";
-  const A = analyse(R);
-  let T: { items: Item[]; roots: Item[]; byKey: Record<string, Item>; CW: number; CH: number; svg: SVGSVGElement } | null = null;
-  let hov: string | null = null;
+type Kind = "trunk" | "rel" | "open" | "ancestor" | "merged" | "mh" | "mg" | "note";
 
-  const snap = opts.now ?? R.branches.reduce((m, b) => Math.max(m, b.tipMs ?? 0), 0);
-  const days = (ms: number): number => Math.round((snap - ms) / 864e5);
-  const ago = (ms: number): string => {
-    const d = days(ms);
-    return d <= 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
+interface Row {
+  kind: Kind;
+  key: string;
+  h: number;
+  b?: TreeBranch;
+  depth?: number;
+  parentKey?: string | null;
+  label?: string;
+  n?: number;
+  open?: boolean;
+  y: number;
+  cy: number;
+}
+
+const selectable = (r: Row | undefined): boolean => !!r && r.kind !== "mh" && r.kind !== "mg" && r.kind !== "note";
+
+/** Mounts the Branch tree into `host`. Returns a function that removes it and its listeners. */
+export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: BranchTreeState, opts: BranchTreeOptions = {}): () => void {
+  const remote = opts.remoteName || "GitHub";
+  const NOW = opts.now ?? Date.now();
+  const days = (ms: number): number => Math.max(0, Math.round((NOW - ms) / DAY));
+  let SNAP = 0;
+  for (const b of R.branches) SNAP = Math.max(SNAP, b.tipMs || 0);
+  const A = analyse(R);
+
+  host.innerHTML = "";
+  host.className = (host.className.replace(/\bbt-host\b/g, "") + " bt-host").trim();
+  const root = document.createElement("div");
+  root.className = "bt";
+  root.innerHTML =
+    '<div class="bt-glance" data-r="glance"></div><div class="bt-hl" data-r="health"></div>' +
+    '<div class="bt-ctl"><div class="bt-z" data-r="z"></div><span class="bt-rng" data-r="rng"></span></div>' +
+    '<div class="bt-ov"><svg data-r="ovs" height="40" role="img" aria-label="Commit activity over time. Drag the highlighted window to change the visible range."></svg></div>' +
+    '<div class="bt-board"><div class="bt-rail" data-r="rail"></div><div class="bt-lanes" data-r="lanes"><svg data-r="svg" role="img" aria-label="Branch timeline"></svg></div></div>' +
+    '<div class="bt-bar2" data-r="bar" aria-live="polite"></div>';
+  host.appendChild(root);
+  const $ = (r: string): HTMLElement => root.querySelector(`[data-r="${r}"]`) as HTMLElement;
+  const railEl = $("rail");
+  const lanesEl = $("lanes");
+  const svgEl = $("svg") as unknown as SVGSVGElement;
+  const ovs = $("ovs") as unknown as SVGSVGElement;
+
+  /* time window */
+  let tMin = 0;
+  let tMax = 0;
+  let w0 = 0;
+  let w1 = 0;
+  const setRange = (a: number, b: number): void => {
+    const min = 3 * DAY;
+    if (b - a < min) {
+      const m = (a + b) / 2;
+      a = m - min / 2;
+      b = m + min / 2;
+    }
+    if (a < tMin) {
+      b += tMin - a;
+      a = tMin;
+    }
+    if (b > tMax) {
+      a -= b - tMax;
+      b = tMax;
+    }
+    w0 = Math.max(a, tMin);
+    w1 = Math.min(b, tMax);
+    state.range = [w0, w1];
+  };
+  const load = (): void => {
+    let lo = Infinity;
+    const forks: number[] = [];
+    for (const b of R.branches) {
+      if (b.trunk) continue;
+      if (b.forkMs) {
+        lo = Math.min(lo, b.forkMs);
+        forks.push(b.forkMs);
+      }
+      for (const g of b.groups) lo = Math.min(lo, g.a);
+    }
+    tMin = (isFinite(lo) ? lo : SNAP - 30 * DAY) - 2 * DAY;
+    tMax = SNAP + 2 * DAY;
+    const recent = forks.filter((f) => f > SNAP - 16 * DAY).length;
+    if (state.range) setRange(state.range[0], state.range[1]);
+    else if ((tMax - tMin) / DAY > 24 && forks.length && recent / forks.length >= 0.6) setRange(SNAP - 16 * DAY, tMax);
+    else setRange(tMin, tMax);
   };
 
-  host.innerHTML = `<div class="bt">
-<div class="bt-bar"><p class="bt-sum" data-r="sum"></p><div class="bt-sp"><button class="bt-btn" data-r="fold" type="button" aria-pressed="false">Fold merged</button><button class="bt-btn" data-r="fit" type="button" aria-pressed="true">Fit to width</button></div></div>
-<div class="bt-health" data-r="health"></div>
-<div class="bt-layout" data-r="layout">
-<div class="bt-card" data-r="card"><div class="bt-zw" data-r="zw"><div class="bt-canvas" data-r="cv"></div></div></div>
-<aside class="bt-side" data-r="side" aria-live="polite" hidden></aside>
-</div>
-<div class="bt-key">
-<span><i class="bt-sw" style="background:#12233a;border:1.5px solid #3f7fcf"></i>Open</span>
-<span><i class="bt-sw" style="background:#171b23;border:1px solid #2a303d"></i>Merged</span>
-<span><i class="bt-sw" style="border:1px dashed #5a6480"></i>Release path, main to dev</span>
-<span><i class="bt-sw" style="background:transparent;border:2px dashed #6fa8ff"></i>Dashed line: only on this Mac</span>
-<span>Each card sits right of the branch it forked from. Select a card to see where it merged. Click anywhere else, or press Esc, to close it.</span>
-</div></div>`;
-  const r = (name: string): HTMLElement => host.querySelector(`[data-r="${name}"]`) as HTMLElement;
-  const cv = r("cv");
-  const card = r("card");
-  const side = r("side");
-
-  const dashed = (b: TreeBranch): boolean => R.hasOrigin && b.loc === "local" && !b.trunk && !b.target;
-
-  function locs(b: TreeBranch): string {
+  /* chips, health, release facts */
+  const chips = (b: TreeBranch): string => {
     const gh = b.loc === "both" || b.loc === "github";
     const mac = b.loc === "both" || b.loc === "local";
     let o = "";
-    if (gh) o += `<span class="bt-loc bt-gh">${esc(remote)}</span>`;
-    if (mac) o += '<span class="bt-loc bt-mac">Mac</span>';
+    if (gh) o += `<span class="bt-chip gh">${esc(remote)}</span>`;
+    if (mac) o += '<span class="bt-chip">Mac</span>';
     if (R.hasOrigin) {
-      if (b.loc === "local") o += '<span class="bt-loc bt-warn">Never pushed</span>';
-      if (!mac) o += '<span class="bt-loc bt-warn">Not on this Mac</span>';
+      if (b.loc === "local") o += `<span class="bt-chip warn">${b.gone ? (A.info.get(b.name)!.via ? `deleted on ${esc(remote)}` : `deleted on ${esc(remote)}, unmerged`) : "not pushed"}</span>`;
+      if (b.loc === "github") o += '<span class="bt-chip warn">not on this Mac</span>';
     }
-    if (b.wt) o += '<span class="bt-loc" style="color:var(--bt-mute)">In a worktree</span>';
+    if (b.wt) o += '<span class="bt-chip unk">worktree</span>';
+    if (b.dirty) o += `<span class="bt-chip warn">${plural(b.dirty, "file")} uncommitted</span>`;
     return o;
-  }
-
-  function spark(b: TreeBranch, wo?: number): string {
-    if (!b.groups.length) return "";
-    const lo = Math.min(...b.groups.map((g) => g.a));
-    const hi = Math.max(...b.groups.map((g) => g.b));
-    const w = wo || 316;
-    const mx = Math.max(...b.groups.map((g) => g.n));
-    const bars = b.groups
-      .map((g) => {
-        const x = hi === lo ? w / 2 : 4 + ((g.a - lo) / (hi - lo)) * (w - 12);
-        const h = 4 + (g.n / mx) * 24;
-        const fill = g.go && !g.both && !g.mo ? "#b794f6" : g.mo && !g.both ? "#f2b84b" : "#6fa8ff";
-        return `<rect x="${x.toFixed(1)}" y="${32 - h}" width="6" height="${h}" rx="2" fill="${fill}"><title>${fmt(g.a)}: ${plural(g.n, "commit")}</title></rect>`;
-      })
-      .join("");
-    return `<svg width="${w}" height="36" viewBox="0 0 ${w} 36" role="img" aria-label="Commit activity from ${fmt(lo)} to ${fmt(hi)}">${bars}</svg><div class="bt-meta" style="justify-content:space-between"><span>${fmt(lo)}</span><span>${fmt(hi)}</span></div>`;
-  }
-
-  function relFacts(d: TreeBranch) {
-    const rels = R.hops.filter((h) => h.from === d.name && h.kind === "release").sort((a, c) => c.ms - a.ms);
+  };
+  const healthItems = (): [string, boolean, string][] => {
+    const br = R.branches.filter((b) => !b.carried);
+    const it: [string, boolean, string][] = [];
+    const n = (f: (b: TreeBranch) => boolean): number => br.filter(f).length;
+    const gone = n((b) => !!b.gone && !A.info.get(b.name)!.via);
+    const goneM = n((b) => !!b.gone && !!A.info.get(b.name)!.via);
+    const never = n((b) => !!b.noUp && b.loc === "local" && !b.gone);
+    const dirty = br.reduce((s, b) => s + (b.dirty || 0), 0);
+    const div = n((b) => !!(b.sync && b.sync.ahead && b.sync.behind));
+    if (R.remoteState === "none") it.push([`no ${remote} copy`, true, "This repo has no remote. Nothing is backed up."]);
+    if (never) it.push([`${never} never pushed`, true, "Commits that exist only on this Mac."]);
+    if (gone) it.push([`${gone} deleted on ${remote}, unmerged`, true, `${remote} dropped them before they merged. The work is only here.`]);
+    if (div) it.push([`${div} diverged`, true, "Both sides have commits the other lacks."]);
+    if (dirty) it.push([plural(dirty, "uncommitted file"), true, "Changes on no branch yet."]);
+    if (R.stashes) it.push([plural(R.stashes, "stash"), true, "Work set aside with git stash. On no branch."]);
+    if (goneM) it.push([`${goneM} deleted on ${remote} after merging`, false, "Safe to delete here."]);
+    if (R.worktrees > 1) it.push([plural(R.worktrees, "worktree"), false, "A branch checked out elsewhere cannot be deleted."]);
+    if (R.tags.n && R.tags.last) it.push([plural(R.tags.n, "tag"), false, `Latest ${R.tags.last.name}`]);
+    if (R.pulls) it.push([`${plural(R.pulls, "pull merge")} hidden`, false, "Merges of origin into local are not branch merges."]);
+    return it;
+  };
+  const relFacts = (d: TreeBranch): { rels: TreeHop[]; last: TreeHop | null; waiting: number } => {
+    const rels = R.hops.filter((h) => hopFrom(h, d.name) && h.kind === "release").sort((a, c) => c.ms - a.ms);
     const last = rels[0] || null;
     let waiting = 0;
-    d.groups.forEach((g) => {
-      if (!last || g.b > last.ms) waiting += g.n;
-    });
-    const syncs = R.hops.filter((h) => h.kind === "sync" && h.into === d.name).sort((a, c) => c.ms - a.ms);
-    return { rels, last, waiting, syncs, never: !rels.length };
-  }
-
-  function branchCard(b: TreeBranch): { cls: string; html: string } {
-    const I = A.info[b.name];
-    const tr = I.trunkish;
-    const done = !tr && !!I.into;
-    const cls = tr ? "bt-trunk" : done ? "bt-done" : "bt-open";
-    let st: string;
-    let r1r = "";
-    if (b.trunk) st = '<span class="bt-st bt-t">MAIN LINE</span>';
-    else if (b.target) st = '<span class="bt-st bt-t">INTEGRATION</span>';
-    else if (done) {
-      st = `<span class="bt-st bt-m">${I.sq ? "≈ Likely squash-merged into " : "✓ Merged into "}${esc(I.into)}</span>`;
-      r1r = I.at ? fmt(I.at) : "";
-    } else {
-      st = `<span class="bt-st bt-o">OPEN${b.nOwn ? " · " + plural(b.nOwn, "commit") : " · no commits yet"}</span>`;
-      if (b.tipMs) {
-        const d = days(b.tipMs);
-        r1r = d > 30 ? `<span class="bt-stale">${d} days · stale</span>` : ago(b.tipMs);
-      }
-    }
-    let extra = "";
-    if (b.sync && b.sync.ahead) extra += `<span class="bt-warnline">↑${b.sync.ahead} to push</span>`;
-    if (b.sync && b.sync.behind) extra += `<span class="bt-warnline">↓${b.sync.behind}${b.trunk ? " behind " + esc(remote) : " to pull"}</span>`;
-    let sub = "";
-    const add = (t: string): void => {
-      sub += (sub ? " · " : "") + t;
-    };
-    if (A.alias[b.name]) add("same commits as " + A.alias[b.name].map(esc).join(", "));
-    if (!tr && !b.parent) add("fork point not found");
-    if (done && I.merges.length > 1) add(`merged ${I.merges.length} times`);
-    if (b.trunk && (R.direct.direct || R.direct.merges)) add(`${plural(R.direct.direct, "direct commit")}, ${plural(R.direct.merges, "merge")}`);
-    const sp = b.trunk && b.groups.length > 1 ? `<div style="margin-top:6px">${spark(b, 238)}</div>` : "";
-    return {
-      cls,
-      html: `<div class="bt-row1">${st}<span>${r1r}</span></div><span class="bt-nm">${esc(b.name)}</span><div class="bt-meta">${locs(b)}${extra}</div>${sub ? `<div class="bt-sub">${sub}</div>` : ""}${sp}`,
-    };
-  }
-
-  function relCard(d: TreeBranch): string {
-    const f = relFacts(d);
-    const line1 = f.never ? `Never released to ${esc(d.parent)}` : `Last release ${fmt(f.last!.ms)} · ${f.rels.length} total`;
-    const w = f.waiting ? `<span class="bt-warnline">${plural(f.waiting, "commit")} waiting in ${esc(d.name)}</span>` : '<span class="bt-okline">Nothing waiting</span>';
-    return `<div class="bt-row1"><span class="bt-st bt-t">RELEASE PATH</span></div><span class="bt-nm" style="font-size:14px">${esc(d.name)} → ${esc(d.parent)}</span><div class="bt-meta"><span>${line1}</span></div><div class="bt-meta" style="margin-top:4px">${w}</div>${R.tags.n && R.tags.last ? `<div class="bt-meta" style="margin-top:4px"><span>${R.tags.n} tags · latest ${esc(R.tags.last.name)}</span></div>` : ""}`;
-  }
-
-  function listItem(x: TreeBranch, skip: boolean): string {
-    const I = A.info[x.name];
-    return `<button type="button" class="bt-li" data-sel="${esc(x.name)}"><b>${esc(x.name)}</b>merged${I.into ? " into " + esc(I.into) : ""}${I.end ? " " + fmt(I.end) : ""}${x.nOwn ? " · " + plural(x.nOwn, "commit") : ""}${skip ? "" : `<div class="bt-meta" style="margin-top:3px">${locs(x)}</div>`}</button>`;
-  }
-
-  function build() {
-    const items: Item[] = [];
-    const byKey: Record<string, Item> = {};
-    const mk = (o: Partial<Item> & { type: Item["type"]; key: string; parent: Item | null }): Item => {
-      const it: Item = { kids: [], x: 0, y: 0, h: 0, lh: 0, ...o };
-      items.push(it);
-      byKey[it.key] = it;
-      return it;
-    };
-    const lst = (arr: TreeBranch[], skip: boolean): string => arr.slice(0, 80).map((x) => listItem(x, skip)).join("") + (arr.length > 80 ? `<div class="bt-li" style="cursor:default">+ ${arr.length - 80} more</div>` : "");
-    function branchItem(b: TreeBranch, parent: Item | null): Item {
-      const bc = branchCard(b);
-      const it = mk({ type: "b", key: b.name, b, parent, cls: bc.cls, html: bc.html });
-      const ks = (A.kids[b.name] || []).slice();
-      const leafMerged: TreeBranch[] = [];
-      const remoteMerged: TreeBranch[] = [];
-      const full: TreeBranch[] = [];
-      ks.forEach((k) => {
-        const I = A.info[k.name];
-        const hasKids = (A.kids[k.name] || []).length > 0;
-        if (I.into && !I.trunkish && !hasKids && k.loc === "github") remoteMerged.push(k);
-        else if (state.folded && I.into && !I.trunkish && !hasKids) leafMerged.push(k);
-        else full.push(k);
-      });
-      full.sort((a, c) => {
-        const ao = !A.info[a.name].into;
-        const co = !A.info[c.name].into;
-        if (ao !== co) return ao ? -1 : 1;
-        return (c.tipMs || 0) - (a.tipMs || 0);
-      });
-      full.forEach((k) => it.kids.push(branchItem(k, it)));
-      const byEnd = (x: TreeBranch, y: TreeBranch): number => (A.info[y.name].end || 0) - (A.info[x.name].end || 0);
-      if (leafMerged.length) {
-        leafMerged.sort(byEnd);
-        const key = `m:${b.name}`;
-        it.kids.push(mk({ type: "g", key, parent: it, ex: !!state.open[key], label: `✓ ${leafMerged.length} merged`, cls: "bt-m", list: lst(leafMerged, false) }));
-      }
-      if (remoteMerged.length) {
-        remoteMerged.sort(byEnd);
-        const key = `r:${b.name}`;
-        it.kids.push(mk({ type: "g", key, parent: it, ex: !!state.open[key], label: `✓ ${remoteMerged.length} merged, only on ${esc(remote)}`, cls: "bt-m", list: lst(remoteMerged, true) }));
-      }
-      const gs = R.ghosts.filter((x) => x.into === b.name).sort((a, c) => c.ms - a.ms);
-      if (gs.length) {
-        const key = `x:${b.name}`;
-        it.kids.push(
-          mk({
-            type: "g",
-            key,
-            parent: it,
-            ex: !!state.open[key],
-            label: `${gs.length} merged and deleted`,
-            cls: "",
-            list:
-              gs.slice(0, 80).map((x) => `<div class="bt-li" style="cursor:default"><b>${esc(x.name)}</b>${fmt(x.ms)}${x.n ? " · " + plural(x.n, "commit") : ""}</div>`).join("") +
-              (gs.length > 80 ? `<div class="bt-li" style="cursor:default">+ ${gs.length - 80} older</div>` : ""),
-          })
-        );
-      }
-      return it;
-    }
-    const roots = A.roots.map((rt) => branchItem(rt, null));
-    if (roots.length === 1 && roots[0].b!.trunk && !roots[0].kids.length) {
-      roots[0].kids.push(mk({ type: "note", key: "note", parent: roots[0], html: `No other branches. Everything goes straight to ${esc(roots[0].b!.name)}.` }));
-    }
-    items.slice().forEach((it) => {
-      if (it.type === "b" && it.b!.target && it.parent && it.parent.type === "b" && it.parent.b!.trunk) {
-        const p = it.parent;
-        const rl = mk({ type: "rel", key: `rel:${it.b!.name}`, d: it.b, parent: p, kids: [it], html: relCard(it.b!) });
-        p.kids = p.kids.map((k) => (k === it ? rl : k));
-        it.parent = rl;
-      }
-    });
-    return { items, roots, byKey };
-  }
-
-  function lineage(it: Item): Set<Item> {
-    const s = new Set<Item>();
-    for (let p: Item | null = it; p; p = p.parent) s.add(p);
-    (function dn(x: Item): void {
-      s.add(x);
-      x.kids.forEach(dn);
-    })(it);
-    return s;
-  }
-
-  function applySel(): void {
-    if (!T) return;
-    const act = hov || state.selected;
-    const it = act ? T.byKey[act] : undefined;
-    const set = it ? lineage(it) : null;
-    T.items.forEach((x) => {
-      const d = !!set && !set.has(x);
-      x.el!.classList.toggle("bt-dim", d);
-      if (x.edge) x.edge.style.opacity = d ? "0.2" : "1";
-      if (x.listEl) x.listEl.style.opacity = d ? "0.38" : "1";
-      x.el!.classList.toggle("bt-sel", x.key === state.selected);
-    });
-    T.svg.querySelector(".bt-ov")?.remove();
-    const s = state.selected ? T.byKey[state.selected] : undefined;
-    if (!s || s.type !== "b") return;
-    const I = A.info[s.b!.name];
-    const g = document.createElementNS(NS, "g");
-    g.setAttribute("class", "bt-ov");
-    if (s.parent && s.edge) {
-      const pe = s.edge.cloneNode() as SVGPathElement;
-      pe.setAttribute("stroke", "#e9ebf0");
-      pe.setAttribute("stroke-width", "3");
-      pe.removeAttribute("stroke-dasharray");
-      pe.style.opacity = "1";
-      g.appendChild(pe);
-    }
-    const tgt = I.into ? T.byKey[I.into] : undefined;
-    if (tgt && tgt !== s) {
-      let x1 = s.x + W / 2;
-      const up = tgt.y < s.y;
-      const y1 = up ? s.y : s.y + s.h;
-      let x2 = tgt.x + W / 2;
-      const y2 = up ? tgt.y + tgt.h : tgt.y;
-      const dy = up ? -70 : 70;
-      if (tgt === s.parent || tgt.x + W < s.x) {
-        x1 = s.x + 40;
-        x2 = tgt.x + W - 40;
-      }
-      const path = document.createElementNS(NS, "path");
-      path.setAttribute("d", `M${x1} ${y1}C${x1} ${y1 + dy} ${x2} ${y2 - dy} ${x2} ${y2 + (up ? 4 : -4)}`);
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", "#e9ebf0");
-      path.setAttribute("stroke-width", "2.4");
-      path.setAttribute("stroke-dasharray", "7 6");
-      path.setAttribute("marker-end", "url(#bt-ar)");
-      g.appendChild(path);
-    }
-    T.svg.appendChild(g);
-  }
-
-  function applyFit(): void {
-    if (!T) return;
-    const avail = card.clientWidth - 2;
-    const s = state.fit && avail > 0 ? Math.max(0.85, Math.min(1, avail / T.CW)) : 1;
-    cv.style.transform = `scale(${s})`;
-    r("zw").style.width = `${Math.ceil(T.CW * s)}px`;
-    r("zw").style.height = `${Math.ceil(T.CH * s)}px`;
-  }
-
-  function render(): void {
-    T = { ...build(), CW: 0, CH: 0, svg: null as unknown as SVGSVGElement };
-    cv.innerHTML = "";
-    T.items.forEach((it) => {
-      let e: HTMLElement;
-      if (it.type === "b") {
-        e = document.createElement("div");
-        e.className = `bt-node ${it.cls}`;
-        e.tabIndex = 0;
-        e.setAttribute("role", "button");
-        e.setAttribute("aria-label", it.b!.name);
-      } else if (it.type === "rel") {
-        e = document.createElement("div");
-        e.className = "bt-rel";
-        e.tabIndex = 0;
-        e.setAttribute("role", "button");
-        e.setAttribute("aria-label", `Release path ${it.d!.name} to ${it.d!.parent}`);
-      } else if (it.type === "note") {
-        e = document.createElement("div");
-        e.className = "bt-note";
-      } else {
-        e = document.createElement("button");
-        (e as HTMLButtonElement).type = "button";
-        e.className = `bt-chip ${it.cls}`;
-        e.setAttribute("aria-expanded", String(!!it.ex));
-        e.setAttribute("data-k", it.key);
-      }
-      e.innerHTML = it.type === "g" ? `<span>${it.label}</span><span class="bt-c">▸</span>` : it.html!;
-      e.setAttribute("data-key", it.key);
-      e.style.visibility = "hidden";
-      cv.appendChild(e);
-      it.el = e;
-      if (it.type === "g" && it.ex) {
-        const L = document.createElement("div");
-        L.className = "bt-list";
-        L.innerHTML = it.list!;
-        cv.appendChild(L);
-        it.listEl = L;
-      }
-    });
-    T.items.forEach((it) => {
-      it.h = it.el!.offsetHeight;
-      it.lh = it.listEl ? Math.min(it.listEl.offsetHeight, 300) : 0;
-    });
-    let cursor = 12;
-    const shift = (it: Item, dy: number): void => {
-      it.y += dy;
-      it.kids.forEach((k) => shift(k, dy));
-    };
-    const place = (it: Item, x: number): void => {
-      it.x = x;
-      const start = cursor;
-      const hh = it.h + (it.lh ? it.lh + 6 : 0);
-      if (!it.kids.length) {
-        it.y = cursor;
-        cursor += hh + GAPY;
-        return;
-      }
-      if (it.type === "b" && it.kids.length === 1 && it.kids[0].type === "b") {
-        it.y = cursor;
-        cursor += hh + 18;
-        it.kids[0].down = true;
-        place(it.kids[0], x + 34);
-        return;
-      }
-      it.kids.forEach((k) => place(k, x + W + GAPX));
-      const f = it.kids[0];
-      const l = it.kids[it.kids.length - 1];
-      it.y = (f.y + f.h / 2 + l.y + l.h / 2) / 2 - it.h / 2;
-      if (it.y < start) {
-        const dy = start - it.y;
-        shift(it, dy);
-        cursor += dy;
-      }
-      cursor = Math.max(cursor, it.y + hh + GAPY);
-    };
-    T.roots.forEach((rt) => {
-      place(rt, 12);
-      cursor += 10;
-    });
-    let CW = 0;
-    T.items.forEach((it) => {
-      CW = Math.max(CW, it.x + W + 24);
-    });
-    const CH = cursor + 8;
-    T.CW = CW;
-    T.CH = CH;
-    cv.style.width = `${CW}px`;
-    cv.style.height = `${CH}px`;
-    const svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("width", String(CW));
-    svg.setAttribute("height", String(CH));
-    svg.setAttribute("viewBox", `0 0 ${CW} ${CH}`);
-    svg.setAttribute("aria-hidden", "true");
-    const defs = document.createElementNS(NS, "defs");
-    defs.innerHTML = '<marker id="bt-ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e9ebf0"/></marker>';
-    svg.appendChild(defs);
-    cv.insertBefore(svg, cv.firstChild);
-    T.svg = svg;
-    T.items.forEach((it) => {
-      const e = it.el!;
-      e.style.left = `${it.x}px`;
-      e.style.top = `${it.y}px`;
-      e.style.visibility = "visible";
-      if (it.listEl) {
-        it.listEl.style.left = `${it.x}px`;
-        it.listEl.style.top = `${it.y + it.h + 6}px`;
-      }
-    });
-    T.items.forEach((it) => {
-      if (!it.parent) return;
-      const p = it.parent;
-      let xa = p.x + W;
-      let ya = p.y + p.h / 2;
-      const x2 = it.x;
-      const y2 = it.y + it.h / 2;
-      let mx = xa + 24;
-      if (it.down) {
-        xa = p.x + 18;
-        ya = p.y + p.h;
-        mx = xa;
-      }
-      const openB = it.type === "b" && it.cls === "bt-open";
-      const tr = (it.type === "b" && it.b!.target) || it.type === "rel";
-      const col = tr ? "#6a7491" : openB ? "#4d93e6" : "#3a4254";
-      const d = it.down
-        ? `M${xa} ${ya}V${y2 - 14}Q${xa} ${y2} ${xa + 14} ${y2}H${x2}`
-        : `M${xa} ${ya}H${mx}${Math.abs(y2 - ya) < 1 ? "H" + x2 : `V${y2 + (y2 > ya ? -14 : 14)}Q${mx} ${y2} ${mx + 14} ${y2}H${x2}`}`;
-      const path = document.createElementNS(NS, "path");
-      path.setAttribute("d", d);
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", col);
-      path.setAttribute("stroke-width", String(openB ? 2.6 : tr ? 3 : 1.8));
-      path.setAttribute("stroke-linecap", "round");
-      if (it.type === "g" || it.type === "note") path.setAttribute("stroke-dasharray", "3 5");
-      if (it.type === "b" && dashed(it.b!)) path.setAttribute("stroke-dasharray", "7 5");
-      svg.appendChild(path);
-      it.edge = path;
-    });
-    let o = 0;
-    let m = 0;
-    R.branches.forEach((b) => {
-      if (b.carried || A.info[b.name].trunkish) return;
-      if (A.info[b.name].into) m++;
-      else o++;
-    });
-    r("sum").innerHTML = `${o ? `<b>${o}</b> in flight` : "Nothing in flight"}, <b>${m}</b> merged${R.hasOrigin ? "" : `. This repo has no ${esc(remote)} copy`}`;
-    applyFit();
-    applySel();
-    detail();
-    health();
-  }
-
-  // ---- the panel: it opens when a card is selected and closes when nothing is ----
-
-  const dl = (rows: Array<[string, string] | null>): string => `<dl>${rows.filter((x): x is [string, string] => !!x).map((x) => `<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join("")}</dl>`;
-
-  function whereNote(b: TreeBranch): string {
-    if (R.remoteState === "none" || !R.hasOrigin) return `<br>This repo has no ${esc(remote)} copy.`;
-    if (b.loc === "local") return `<br><span class="bt-warnline">Never pushed. This work exists only on this Mac.</span>`;
-    if (b.loc === "github") return '<br><span class="bt-warnline">Not checked out on this Mac.</span>';
-    return "";
-  }
-
-  function detail(): void {
-    const it = state.selected ? T!.byKey[state.selected] : undefined;
-    const b = it && it.type === "b" ? it.b! : state.selected ? A.by[state.selected] : undefined;
-    if (state.selected && !it && !b) state.selected = null;
-    const open = !!state.selected;
-    side.hidden = !open;
-    r("layout").classList.toggle("bt-has-side", open);
-    if (!open) {
-      side.innerHTML = "";
-      return;
-    }
-    const head = (name: string, pill: string): string => `<div class="bt-top"><span class="bt-hint" style="margin:0">Selected</span><button class="bt-x" type="button" data-r="clr">Close<kbd>Esc</kbd></button></div><h2>${esc(name)}</h2>${pill}`;
-    if (it && it.type === "rel") {
-      const d = it.d!;
-      const f = relFacts(d);
-      const parent = A.by[d.parent!];
-      side.innerHTML =
-        head(`${d.name} → ${d.parent}`, '<span class="bt-pill bt-t">Release path</span>') +
-        dl([
-          ["Last release", f.last ? `${fmt(f.last.ms)} (${ago(f.last.ms)})` : "Never released"],
-          ["Releases", String(f.rels.length)],
-          ["Tags", R.tags.n && R.tags.last ? `${R.tags.n}, latest ${esc(R.tags.last.name)}` : "None"],
-          ["Waiting", f.waiting ? `<span class="bt-warnline">${plural(f.waiting, "commit")}</span> on ${esc(d.name)} not yet in ${esc(d.parent)}` : '<span class="bt-okline">Nothing waiting</span>'],
-          ["Pulled back", f.syncs.length ? `${esc(d.parent)} merged into ${esc(d.name)} ${f.syncs.length}×, last ${fmt(f.syncs[0].ms)}` : `${esc(d.parent)} has never been pulled into ${esc(d.name)}`],
-          ["Mac vs " + esc(remote), parent?.sync?.behind ? `<span class="bt-warnline">${esc(d.parent)} on this Mac is ${parent.sync.behind} behind ${esc(remote)}</span>` : "In step"],
-        ]) +
-        "<h3>Release history</h3>" +
-        (f.rels.length ? f.rels.map((h) => `<div class="bt-rl"><span>${fmt(h.ms)}</span><code>${esc(h.hash)}</code></div>`).join("") : `<p class="bt-hint">No merge from ${esc(d.name)} into ${esc(d.parent)} exists in history.</p>`) +
-        `<p class="bt-hint">Direct merges of other branches into ${esc(d.parent)}: ${R.hops.filter((h) => h.into === d.parent && h.from !== d.name && h.kind !== "sync").length}.</p>`;
-      return;
-    }
-    const br = b!;
-    const I = A.info[br.name];
-    const pill = br.trunk ? '<span class="bt-pill bt-t">Main line</span>' : br.target ? '<span class="bt-pill bt-t">Integration branch</span>' : I.into ? `<span class="bt-pill bt-m">${I.sq ? "Likely squash-merged into " : "Merged into "}${esc(I.into)}</span>` : '<span class="bt-pill bt-o">Open</span>';
-    const kids = A.kids[br.name] || [];
-    const rows: Array<[string, string] | null> = [];
-    if (br.parent) rows.push(["Forked from", `<b>${esc(br.parent)}</b>${br.forkMs ? " on " + fmt(br.forkMs) : ""}`]);
-    else if (!br.trunk) rows.push(["Forked from", "Unknown. No fork point was found in history."]);
-    if (!br.trunk && !br.target) {
-      if (I.into) rows.push(["Merged", `into <b>${esc(I.into)}</b>${I.at ? " on " + fmt(I.at) : ""}${I.inferred ? (I.sq ? " (no merge commit, but its changes are there)" : " (inferred, no merge commit found)") : ""}${I.into !== br.parent ? "<br>Not the branch it forked from." : ""}`]);
-      else rows.push(["Will merge into", `${esc(A.tgt || br.parent || R.trunk)} (not merged yet)`]);
-    }
-    if (br.nOwn) rows.push(["Commits", `<b>${br.nOwn}</b> of its own, last ${fmt(br.tipMs ?? 0)}${br.tipMs && days(br.tipMs) > 30 && !I.into ? ` <span class="bt-stale">· stale, ${days(br.tipMs)} days</span>` : ""}`]);
-    else if (!br.trunk) rows.push(["Commits", `None of its own yet. It points at the same commit as ${esc(br.parent || "its parent")}.`]);
-    const wh: string[] = [];
-    if (br.loc === "both" || br.loc === "github") wh.push(`<span class="bt-loc bt-gh">${esc(remote)}</span>`);
-    if (br.loc === "both" || br.loc === "local") wh.push('<span class="bt-loc bt-mac">Mac</span>');
-    rows.push(["Where", wh.join(" ") + whereNote(br)]);
-    if (br.sync && (br.sync.ahead || br.sync.behind)) {
-      rows.push(["Sync", (br.sync.ahead ? `<span class="bt-warnline">${plural(br.sync.ahead, "commit")} to push</span>` : "") + (br.sync.ahead && br.sync.behind ? "<br>" : "") + (br.sync.behind ? `<span class="bt-warnline">${plural(br.sync.behind, "commit")}${br.trunk ? " behind " + esc(remote) : " to pull"}</span>` : "")]);
-    }
-    const ls = br.groups.reduce((s, g) => ({ both: s.both + g.both, mo: s.mo + g.mo, go: s.go + g.go }), { both: 0, mo: 0, go: 0 });
-    if (R.hasOrigin && br.nOwn && (ls.mo || ls.go)) rows.push(["Commit spread", `${ls.both} on both${ls.mo ? `, ${ls.mo} only on Mac` : ""}${ls.go ? `, ${ls.go} only on ${esc(remote)}` : ""}`]);
-    if (br.wt) rows.push(["Worktree", "Checked out in its own worktree. Git will not let you delete this branch until that worktree is removed."]);
-    if (I.sq) rows.push(["Squash merge", `Git sees no merge commit, but this branch's changes are in ${esc(I.into)} as one new commit. It looks open only because the commits have new hashes.`]);
-    if (br.trunk) rows.push(["History", `${plural(R.direct.direct, "direct commit")} and ${plural(R.direct.merges, "merge")} on this line.`]);
-    if (br.trunk && R.pulls) rows.push(["Pulls", `Synced with ${esc(remote)} by merge ${R.pulls}×. These are not drawn as branch merges.`]);
-    if (br.trunk && R.tags.n && R.tags.last) rows.push(["Tags", `${R.tags.n}, latest ${esc(R.tags.last.name)} (${fmt(R.tags.last.ms)})`]);
-    if (I.pulls.length) rows.push(["Pulled in", `${esc(A.tgt || "trunk")} ${I.pulls.length}×, last ${fmt(I.pulls[0].ms)}`]);
-    if (A.alias[br.name]) rows.push(["Also named", A.alias[br.name].map(esc).join(", ") + "<br>Same commits, different branch names."]);
-    let h = head(br.name, pill) + dl(rows);
-    if (br.groups.length) h += "<h3>Commit activity</h3>" + spark(br);
-    if (I.merges.length) h += `<h3>${br.target || br.trunk ? "Merged out" : "Merge history"}</h3>` + I.merges.slice(0, 12).map((m) => `<div class="bt-rl"><span>→ ${esc(m.into)} · ${fmt(m.ms)}</span><code>${esc(m.hash)}</code></div>`).join("");
-    const gs = R.ghosts.filter((x) => x.into === br.name).length;
-    if (gs) h += `<h3>History</h3><p class="bt-hint">${gs === 1 ? "1 branch" : gs + " branches"} merged into ${esc(br.name)} and were deleted afterwards. They are listed in the folded card.</p>`;
-    if (kids.length) h += `<h3>Forked from this branch (${kids.length})</h3>` + kids.map((k) => { const KI = A.info[k.name]; return `<button type="button" class="bt-kid" data-sel="${esc(k.name)}">${esc(k.name)}<span>${KI.into ? "merged into " + esc(KI.into) : "open"}${k.nOwn ? " · " + plural(k.nOwn, "commit") : ""}</span></button>`; }).join("");
-    if (!it) h += '<p class="bt-hint">This branch is folded into a group. Unfold merged branches to see its card.</p>';
-    side.innerHTML = h;
-  }
-
-  function healthItems(): Array<[string, string, boolean]> {
-    const br = R.branches.filter((b) => !b.carried);
-    const out: Array<[string, string, boolean]> = [];
-    const n = (f: (b: TreeBranch) => boolean): number => br.filter(f).length;
-    const never = n((b) => !!b.noUp);
-    const div = n((b) => !!(b.sync && b.sync.ahead && b.sync.behind));
-    const ro = n((b) => b.loc === "github");
-    if (R.remoteState === "none") out.push([`No ${remote} copy`, "This repo has no remote. Nothing here is backed up.", true]);
-    if (never) out.push([`${never} never pushed`, "Branches whose commits exist only on this Mac.", true]);
-    if (div) out.push([`${div} diverged`, `Both this Mac and ${remote} have commits the other lacks.`, true]);
-    if (ro) out.push([`${ro} only on ${remote}`, "Branches not checked out on this Mac.", false]);
-    if (R.worktrees > 1) out.push([`${R.worktrees} worktrees`, "A branch checked out in another folder cannot be deleted.", false]);
-    if (R.tags.n && R.tags.last) out.push([`${R.tags.n} tags`, `Latest ${R.tags.last.name}.`, false]);
-    if (R.pulls) out.push([`${R.pulls} pull merges`, "Merges of origin into local. Hidden from the tree.", false]);
-    return out;
-  }
-  function health(): void {
-    r("health").innerHTML = healthItems().map((x) => `<span class="bt-hp${x[2] ? " bt-w" : ""}" title="${esc(x[1])}">${esc(x[0])}</span>`).join("");
-  }
-
-  // ---- events ----
-
-  /** Selecting the selected card again, or anything that is not a card, a panel or a control, closes the panel. */
-  function choose(k: string | null): void {
-    state.selected = k && state.selected === k ? null : k;
-    applySel();
-    detail();
-  }
-
-  const onClick = (e: MouseEvent): void => {
-    const t = e.target as HTMLElement;
-    if (t.closest('[data-r="clr"]')) return choose(null);
-    if (t.closest(".bt-btn")) return;
-    const chip = t.closest<HTMLElement>(".bt-chip");
-    if (chip) {
-      const k = chip.getAttribute("data-k")!;
-      state.open[k] = !state.open[k];
-      const sl = card.scrollLeft;
-      const st = card.scrollTop;
-      render();
-      card.scrollLeft = sl;
-      card.scrollTop = st;
-      host.querySelector<HTMLElement>(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
-      return;
-    }
-    const pick = t.closest<HTMLElement>("[data-sel]");
-    if (pick) {
-      state.selected = pick.getAttribute("data-sel");
-      applySel();
-      detail();
-      T!.byKey[state.selected!]?.el!.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-      return;
-    }
-    const node = t.closest<HTMLElement>(".bt-node,.bt-rel");
-    if (node) return choose(node.getAttribute("data-key"));
-    if (t.closest(".bt-side,.bt-list")) return;
-    if (state.selected) choose(null); // the canvas background, the key, the gaps: anywhere else
+    for (const g of d.groups) if (!last || g.b > last.ms) waiting += g.n;
+    return { rels, last, waiting };
   };
-  const keyOf = (el: Element | null): string | null => {
-    const n = el?.closest<HTMLElement>(".bt-node,.bt-chip,.bt-rel");
-    return n ? n.getAttribute("data-key") : null;
+
+  /* one list: trunks, release path, open work as a tree of cards, then merged history as slim rows */
+  const buildRows = (): Row[] => {
+    const rows: Row[] = [];
+    const keep = new Set<string>();
+    for (const b of R.branches) {
+      if (b.carried) continue;
+      const I = A.info.get(b.name)!;
+      if (I.trunkish || !I.into) {
+        let p: TreeBranch | undefined = b;
+        while (p) {
+          keep.add(p.name);
+          p = p.parent ? A.by.get(p.parent) : undefined;
+        }
+      }
+    }
+    const openFirst = (a: TreeBranch, c: TreeBranch): number => {
+      const ao = !A.info.get(a.name)!.into;
+      const co = !A.info.get(c.name)!.into;
+      if (ao !== co) return ao ? -1 : 1;
+      return (c.tipMs || 0) - (a.tipMs || 0);
+    };
+    const blank = { y: 0, cy: 0 };
+    const walk = (b: TreeBranch, depth: number, parentKey: string | null): void => {
+      const I = A.info.get(b.name)!;
+      const kind: Kind = I.trunkish ? "trunk" : I.into ? "ancestor" : "open";
+      const fromTrunk = !!(b.target && b.parent && A.by.get(b.parent)?.trunk);
+      if (fromTrunk) rows.push({ ...blank, kind: "rel", key: `rel:${b.name}`, b, depth: 0, parentKey: b.parent, h: 56 });
+      rows.push({ ...blank, kind, key: b.name, b, depth, parentKey: fromTrunk ? `rel:${b.name}` : parentKey, h: kind === "trunk" ? 58 : 74 });
+      for (const k of (A.kids.get(b.name) ?? []).filter((x) => keep.has(x.name)).sort(openFirst)) walk(k, I.trunkish ? 1 : depth + 1, b.name);
+    };
+    for (const r of A.roots) walk(r, 0, null);
+    const merged = R.branches
+      .filter((b) => !b.carried && !keep.has(b.name) && A.info.get(b.name)!.into)
+      .sort((a, c) => (A.info.get(c.name)!.end || 0) - (A.info.get(a.name)!.end || 0));
+    const local = merged.filter((b) => b.loc !== "github");
+    const remoteOnly = merged.filter((b) => b.loc === "github");
+    if (merged.length) rows.push({ ...blank, kind: "mh", key: "mh", h: 30, label: "History: merged branches" });
+    for (const b of local) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 0, h: b.wt || b.dirty || b.gone || (R.hasOrigin && b.loc !== "both") ? 54 : 42 });
+    if (remoteOnly.length) {
+      const gk = `mg:${R.name}`;
+      rows.push({ ...blank, kind: "mg", key: gk, h: 40, n: remoteOnly.length, open: !!state.open[gk] });
+      if (state.open[gk]) {
+        for (const b of remoteOnly.slice(0, 60)) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 0, h: 54 });
+        if (remoteOnly.length > 60) rows.push({ ...blank, kind: "note", key: "more", h: 30, label: `+ ${remoteOnly.length - 60} more, oldest first hidden` });
+      }
+    }
+    if (R.branches.filter((b) => !b.carried).length === 1) rows.push({ ...blank, kind: "note", key: "note", h: 48, label: `No other branches. Everything goes straight to ${R.branches[0].name}.` });
+    return rows;
+  };
+
+  /* draw */
+  let rows: Row[] = [];
+  let hovKey: string | null = null;
+  let COLOR: Record<string, string> = {};
+  let geo: { PL: number; PW: number; w0: number; w1: number } | null = null;
+  const idxOf = (k: string): number => rows.findIndex((r) => r.key === k);
+
+  const draw = (): void => {
+    const all = buildRows();
+    const W = Math.max(520, lanesEl.clientWidth || 800);
+    const PL = 10;
+    const PR = 110;
+    const PW = W - PL - PR;
+    const X = (t: number): number => PL + ((t - w0) / (w1 - w0)) * PW;
+    let hiddenAfter = 0;
+    rows = all.filter((r) => {
+      if (r.b && !A.info.get(r.b.name)!.trunkish && r.b.forkMs && r.b.forkMs > w1) {
+        hiddenAfter++;
+        return false;
+      }
+      return true;
+    });
+    let y = TOP;
+    for (const r of rows) {
+      r.y = y;
+      r.cy = y + r.h / 2;
+      y += r.h;
+    }
+    const H = y + 6;
+    const idx: Record<string, number> = {};
+    rows.forEach((r, i) => {
+      idx[r.key] = i;
+    });
+    let ci = 0;
+    COLOR = {};
+    for (const r of rows) if (r.b) COLOR[r.key] = r.b.trunk ? "#dcddde" : r.b.target ? "#4cc9e0" : PAL[ci++ % PAL.length];
+    root.style.setProperty("--rail", `${RAIL_W}px`);
+
+    /* rail */
+    railEl.innerHTML =
+      '<div class="bt-rh"><span>Branch</span><span>Where it lives</span></div><div style="height:10px"></div>' +
+      rows
+        .map((r, i) => {
+          const b = r.b;
+          const I = b && A.info.get(b.name);
+          if (r.kind === "mg") return `<div class="bt-row bt-mg" tabindex="0" role="button" aria-expanded="${r.open}" data-i="${i}" style="height:${r.h}px">✓ ${r.n} merged, only on ${esc(remote)} <span style="margin-left:auto">${r.open ? "▾" : "▸"}</span></div>`;
+          if (r.kind === "note") return `<div class="bt-row bt-note" data-i="${i}" style="height:${r.h}px">${esc(r.label)}</div>`;
+          if (r.kind === "mh") return `<div class="bt-row bt-mh" style="height:${r.h}px" data-i="${i}">${esc(r.label)}</div>`;
+          if (!b || !I) return "";
+          if (r.kind === "rel") {
+            const f = relFacts(b);
+            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-rel"><div class="a">RELEASE PATH</div><b>${esc(b.name)} → ${esc(b.parent)}</b> <span style="color:var(--bt-mu);font-size:12px">· ${f.last ? `last release ${fmt(f.last.ms)}` : "never released"}${R.tags.n ? ` · ${plural(R.tags.n, "tag")}` : ""} · </span><span class="${f.waiting ? "bt-warnt" : "bt-okt"}" style="font-size:12px">${f.waiting ? `${plural(f.waiting, "commit")} waiting` : "nothing waiting"}</span></div></div>`;
+          }
+          if (r.kind === "trunk") {
+            const dir = R.direct.direct || R.direct.merges ? ` · ${plural(R.direct.direct, "direct commit")}, ${plural(R.direct.merges, "merge")}` : "";
+            const tags = R.tags.n && !R.target ? ` · ${plural(R.tags.n, "tag")}` : "";
+            const behind = b.trunk && b.sync && b.sync.behind ? ` · <span class="bt-warnt">${b.sync.behind} behind ${esc(remote)}</span>` : "";
+            return `<div class="bt-row bt-trunk" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-tr"><b>${esc(b.name)}</b><small>${b.trunk ? `Main line${dir}${tags}` : "Integration"}${behind}</small><span class="bt-w" style="margin-left:auto">${chips(b)}</span></div></div>`;
+          }
+          const ind = 14 + Math.min(r.depth ?? 0, 5) * 18;
+          if (r.kind === "merged")
+            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-sl"><div><span class="n"><i style="background:${COLOR[r.key]}"></i>${esc(b.name)}</span><small>${I.sq ? "≈ likely squash-merged into " : "✓ merged into "}${esc(I.into)}${I.at ? ` · ${fmt(I.at)}` : ""}${I.oct.length ? ` · with ${plural(I.oct.length, "other")}` : ""}</small></div><div class="bt-w">${chips(b)}</div></div></div>`;
+          const st = r.kind === "ancestor" ? '<span style="color:var(--bt-grn)">✓ MERGED</span>' : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
+          const idle = b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : days(b.tipMs) ? `${days(b.tipMs)}d ago` : "today") : "";
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc"${r.kind === "ancestor" ? ' style="opacity:.75"' : ""}><div class="a">${st}<span>${idle}</span></div><span class="n" title="${esc(b.name)}">${esc(b.name)}</span><div class="bt-w">${chips(b)}${b.sync && b.sync.ahead ? `<span class="bt-chip warn">↑${b.sync.ahead}</span>` : ""}</div></div></div>`;
+        })
+        .join("");
+
+    /* tree connectors drawn in the rail */
+    const rs = el(null, "svg", { width: RAIL_W, height: H, viewBox: `0 0 ${RAIL_W} ${H}`, "aria-hidden": "true" });
+    railEl.appendChild(rs);
+    rows.forEach((r) => {
+      if (r.parentKey == null || r.kind === "mh") return;
+      const pi = idx[r.parentKey];
+      if (pi == null) return;
+      const p = rows[pi];
+      const openB = r.kind === "open";
+      const col = openB ? "#4a7bd0" : "#55555c";
+      const topP = p.kind === "trunk" || p.kind === "rel";
+      const left = r.kind === "trunk" || r.kind === "rel" ? 12 : 14 + Math.min(r.depth ?? 0, 5) * 18;
+      const px = topP ? 22 : 14 + Math.min(p.depth ?? 0, 5) * 18 + 12;
+      const y1 = topP ? p.y + p.h - 10 : p.y + p.h - 8;
+      const y2 = r.cy;
+      if (r.kind === "trunk" || r.kind === "rel") {
+        if (topP) el(rs, "line", { x1: 22, x2: 22, y1: p.y + p.h - 4, y2: r.y + 4, stroke: "#6a6a72", "stroke-width": 2 });
+        return;
+      }
+      el(rs, "path", { d: `M${px} ${y1}V${y2 - 10}Q${px} ${y2} ${px + 10} ${y2}H${left}`, fill: "none", stroke: col, "stroke-width": openB ? 2 : 1.4, "stroke-linecap": "round" });
+    });
+
+    /* lanes */
+    svgEl.innerHTML = "";
+    svgEl.setAttribute("width", String(W));
+    svgEl.setAttribute("height", String(H));
+    svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const defs = el(svgEl, "defs", {});
+    const clipId = "bt-cl";
+    const cp = el(defs, "clipPath", { id: clipId });
+    el(cp, "rect", { x: PL - 2, y: 0, width: PW + 4, height: H });
+    const gG = el(svgEl, "g", {});
+    const gL = el(svgEl, "g", { "clip-path": `url(#${clipId})` });
+    const gM = el(svgEl, "g", { "clip-path": `url(#${clipId})` });
+    const span = (w1 - w0) / DAY;
+    const step = span <= 10 ? 1 : span <= 24 ? 2 : span <= 50 ? 5 : span <= 120 ? 7 : 30;
+    const d0 = new Date(w0);
+    d0.setHours(0, 0, 0, 0);
+    for (let dtc = new Date(d0), t = dtc.getTime(); t <= w1; dtc.setDate(dtc.getDate() + 1), t = dtc.getTime()) {
+      const dw = new Date(t).getDay();
+      if (dw === 0 || dw === 6) {
+        const xa = Math.max(PL, X(t));
+        const xb = Math.min(PL + PW, X(t + DAY));
+        if (xb > xa) el(gG, "rect", { x: xa, y: 26, width: xb - xa, height: H - 26, fill: "#212123" });
+      }
+    }
+    for (let dtd = new Date(d0), t2 = dtd.getTime(); t2 <= w1; dtd.setDate(dtd.getDate() + 1), t2 = dtd.getTime()) {
+      const dd = new Date(t2);
+      const pick = step === 30 ? dd.getDate() === 1 : step === 7 ? dd.getDay() === 1 : Math.round((t2 - d0.getTime()) / DAY) % step === 0;
+      if (!pick) continue;
+      const x = X(t2);
+      if (x < PL + 14 || x > PL + PW - 14 || Math.abs(x - X(SNAP)) < 36) continue;
+      el(gG, "line", { x1: x, x2: x, y1: 26, y2: H, stroke: "#2a2a2a" });
+      el(gG, "text", { x, y: 23, "text-anchor": "middle", fill: "#7c7f85", "font-size": 11 }, fmt(t2));
+    }
+    if (SNAP >= w0 && SNAP <= w1) {
+      const xn = X(SNAP);
+      el(gG, "line", { x1: xn, x2: xn, y1: 22, y2: H, stroke: "#6a6a70", "stroke-dasharray": "3 4" });
+      el(gG, "text", { x: xn - 6, y: 9, "text-anchor": "end", fill: "#dcddde", "font-size": 10.5, "font-weight": 600 }, `newest commit ${fmt(SNAP)} ▸`);
+    }
+    for (const r of rows) el(gG, "line", { x1: 0, x2: W, y1: r.y + r.h, y2: r.y + r.h, stroke: "#2c2c2c" });
+
+    interface Mk {
+      i: number;
+      tr: number;
+      x: number;
+      col: string;
+      h: string | null;
+      nx?: number;
+    }
+    const merges: Mk[] = [];
+    rows.forEach((r, i) => {
+      const g = el(gL, "g", { class: "bt-ln", "data-i": i });
+      const yy = r.cy;
+      el(g, "rect", { x: 0, y: r.y, width: W, height: r.h, fill: "transparent" });
+      if (r.kind === "mh") {
+        el(g, "text", { x: PL + 6, y: yy + 4, fill: "#7c7f85", "font-size": 11 }, "squares on the trunk mark where each one merged");
+        return;
+      }
+      if (r.kind === "mg" || r.kind === "note" || !r.b) return;
+      const b = r.b;
+      const I = A.info.get(b.name)!;
+      const col = COLOR[r.key];
+      if (r.kind === "rel") {
+        const f = relFacts(b);
+        const xs0 = f.last ? X(f.last.ms) : X(b.forkMs ?? SNAP);
+        el(g, "line", { x1: PL, x2: PL + PW, y1: yy, y2: yy, stroke: "#3a3a3e", "stroke-width": 1 });
+        for (const h of f.rels) {
+          const xr = X(h.ms);
+          if (xr >= PL && xr <= PL + PW) el(g, "circle", { cx: xr, cy: yy, r: 4.5, fill: "#262626", stroke: "#dcddde", "stroke-width": 2 });
+        }
+        if (f.waiting) {
+          const xw0 = Math.max(xs0, PL);
+          const xw1 = X(SNAP);
+          el(g, "line", { x1: xw0, x2: xw1, y1: yy, y2: yy, stroke: "#f59f45", "stroke-width": 4, "stroke-linecap": "round", "stroke-dasharray": "1 7" });
+          el(g, "text", { x: xw1, y: yy - 9, "text-anchor": "end", fill: "#f59f45", "font-size": 11, "font-weight": 600 }, `${plural(f.waiting, "commit")} waiting for release`);
+        }
+        return;
+      }
+      if (r.kind === "trunk") {
+        el(g, "line", { x1: PL, x2: PL + PW, y1: yy, y2: yy, stroke: col, "stroke-width": 2, "stroke-linecap": "round" });
+        for (const gp of b.groups) {
+          const xm = X((gp.a + gp.b) / 2);
+          if (xm < PL || xm > PL + PW) continue;
+          const h = 5 + Math.min(gp.n, 14) * 0.9;
+          el(g, "line", { x1: xm, x2: xm, y1: yy - h, y2: yy + h, stroke: col, "stroke-width": 1.6, opacity: 0.8 });
+        }
+        return;
+      }
+      const openB = !I.into;
+      const dash = R.hasOrigin && b.loc === "local";
+      const xf = b.forkMs ? X(b.forkMs) : X((b.groups[0] || { a: SNAP }).a);
+      const xe = X(I.end || SNAP);
+      const cutL = xf < PL;
+      const xs = Math.max(xf, PL);
+      const xe2 = Math.max(xe, xs + 8);
+      const strong = r.kind === "open";
+      const sw = strong ? 4 : 2;
+      if (!cutL) el(g, "path", { d: `M${xf} ${yy - (strong ? 16 : 11)}V${yy}`, stroke: col, "stroke-width": 2, fill: "none" });
+      if (cutL && xe < PL && openB) el(g, "line", { x1: PL, x2: X(SNAP), y1: yy, y2: yy, stroke: col, "stroke-width": 1.2, "stroke-dasharray": "1 5", opacity: 0.55, "stroke-linecap": "round" });
+      if (!(cutL && xe < PL)) {
+        const bar = el(g, "line", { x1: xs, x2: xe2, y1: yy, y2: yy, stroke: col, "stroke-width": sw, "stroke-linecap": dash ? "butt" : "round" });
+        if (dash) bar.setAttribute("stroke-dasharray", "7 5");
+      }
+      for (const gp of b.groups) {
+        const xm = X((gp.a + gp.b) / 2);
+        if (xm < PL || xm > PL + PW) continue;
+        const h = 4 + Math.min(gp.n, 14) * 0.8;
+        el(g, "line", { x1: xm, x2: xm, y1: yy - h - (strong ? 2 : 0), y2: yy - (strong ? 2 : 0), stroke: col, "stroke-width": 1.5, opacity: 0.85 });
+      }
+      if (openB && !(cutL && xe < PL)) {
+        const xn2 = X(SNAP);
+        if (xn2 - xe2 > 12) el(g, "line", { x1: xe2 + 9, x2: xn2, y1: yy, y2: yy, stroke: col, "stroke-width": 1.2, "stroke-dasharray": "1 5", opacity: 0.55, "stroke-linecap": "round" });
+        el(g, "circle", { cx: xe2, cy: yy, r: 6.5, fill: "#262626", stroke: col, "stroke-width": 2.4 });
+      } else if (I.sq) {
+        if (xe >= PL) el(g, "rect", { x: xe2 - 5, y: yy - 5, width: 10, height: 10, rx: 2, fill: "#262626", stroke: col, "stroke-width": 1.8, "stroke-dasharray": "2 2" });
+      } else {
+        if (xe >= PL) el(g, "rect", { x: xe2 - 5, y: yy - 5, width: 10, height: 10, rx: 2, fill: col });
+        const tr = I.into == null ? undefined : idx[I.into];
+        if (tr != null && xe >= PL) merges.push({ i, tr, x: xe2, col, h: I.hash });
+      }
+      if (cutL && xe < PL) el(g, "text", { x: PL + 4, y: yy - 8, fill: "#7c7f85", "font-size": 10.5 }, openB ? `◂ last commit ${fmt(I.end ?? SNAP)}, idle since` : `◂ merged ${fmt(I.end ?? SNAP)}`);
+      else if (cutL) el(g, "text", { x: PL + 4, y: yy - 8, fill: "#7c7f85", "font-size": 10.5 }, `◂ started ${fmt(b.forkMs ?? SNAP)}`);
+    });
+    merges.sort((a, b) => a.x - b.x);
+    const lastM: Record<number, number> = {};
+    for (const m of merges) {
+      let nx = m.x;
+      if (lastM[m.tr] != null && nx - lastM[m.tr] < 15) nx = lastM[m.tr] + 15;
+      lastM[m.tr] = nx;
+      m.nx = nx;
+      el(gM, "rect", { x: nx - 6, y: rows[m.tr].cy - 6, width: 12, height: 12, rx: 2.5, fill: m.col, stroke: "#262626", "stroke-width": 2, class: "bt-mk", "data-i": m.i });
+    }
+    const byH: Record<string, Mk[]> = {};
+    for (const m of merges) if (m.h) (byH[m.h] = byH[m.h] || []).push(m);
+    for (const k of Object.keys(byH)) {
+      const ms = byH[k];
+      if (ms.length < 2) continue;
+      const xs = ms.map((m) => m.nx ?? m.x);
+      const x0 = Math.min(...xs) - 6;
+      const x1 = Math.max(...xs) + 6;
+      const yb = rows[ms[0].tr].cy + 11;
+      el(gM, "path", { d: `M${x0} ${yb - 3}V${yb}H${x1}V${yb - 3}`, fill: "none", stroke: "#dcddde", "stroke-width": 1.4 });
+      el(gM, "text", { x: (x0 + x1) / 2, y: yb + 11, "text-anchor": "middle", fill: "#a0a3a8", "font-size": 10 }, `one merge of ${ms.length}`);
+    }
+    const gh = el(svgEl, "g", { "data-r": "guide", visibility: "hidden" });
+    el(gh, "line", { "data-r": "gl", y1: 26, y2: H, stroke: "#8a8a92", "stroke-dasharray": "2 3" });
+    el(gh, "text", { "data-r": "gt", y: H - 6, "text-anchor": "middle", fill: "#dcddde", "font-size": 10.5, "font-weight": 600 });
+    geo = { PL, PW, w0, w1 };
+    $("rng").textContent = `${fmt(w0)} to ${fmt(w1)}${hiddenAfter ? `  ·  ${plural(hiddenAfter, "branch")} start later` : ""}`;
+    paint();
+    drawBrush();
+  };
+
+  /* highlight + detail bar */
+  const paint = (): void => {
+    const ak = hovKey != null ? hovKey : state.selected;
+    let act: number | null = ak != null ? idxOf(ak) : -1;
+    if (act != null && act < 0) act = null;
+    const si = state.selected != null ? idxOf(state.selected) : -1;
+    const isT = (r: Row): boolean => r.kind === "trunk" || r.kind === "rel" || r.kind === "mh" || r.kind === "mg" || r.kind === "note";
+    railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {
+      const i = Number(e.getAttribute("data-i"));
+      const r = rows[i];
+      if (!r) return;
+      e.classList.toggle("sel", si === i);
+      e.classList.toggle("hl", hovKey === r.key && si !== i);
+      e.classList.toggle("dim", act != null && i !== act && !isT(r));
+    });
+    lanesEl.querySelectorAll<SVGElement>(".bt-ln").forEach((g) => {
+      const i = Number(g.getAttribute("data-i"));
+      g.style.opacity = act != null && i !== act && !isT(rows[i]) ? "0.25" : "1";
+    });
+    lanesEl.querySelectorAll<SVGElement>(".bt-mk").forEach((m) => {
+      const i = Number(m.getAttribute("data-i"));
+      const on = act === i;
+      m.style.opacity = act != null && !on ? "0.3" : "1";
+      m.setAttribute("stroke", on ? "#fff" : "#262626");
+      m.setAttribute("stroke-width", on ? "2.5" : "2");
+    });
+    bar();
+  };
+  const pickKey = (k: string): void => {
+    state.selected = state.selected === k ? null : k;
+    paint();
+  };
+  const bar = (): void => {
+    const k = hovKey != null ? hovKey : state.selected;
+    const h = $("bar");
+    const x = state.selected === k && k != null ? '<button class="bt-btn x" type="button" data-r="clr">Clear</button>' : "";
+    if (k == null) {
+      let o = 0;
+      let m = 0;
+      for (const b of R.branches) {
+        if (b.carried || A.info.get(b.name)!.trunkish) continue;
+        if (A.info.get(b.name)!.into) m++;
+        else o++;
+      }
+      h.innerHTML = `<span><b>${o} open, ${m} merged.</b> Open work is the blue cards, merged work is below them. Point at any row to see its lane light up and where it merged.</span>`;
+      return;
+    }
+    if (k.startsWith("rel:")) {
+      const d = A.by.get(k.slice(4));
+      if (!d) {
+        h.innerHTML = "";
+        return;
+      }
+      const f = relFacts(d);
+      h.innerHTML = `<span><b>${esc(d.name)} → ${esc(d.parent)}</b></span><span>${f.last ? `last release ${fmt(f.last.ms)}, ${plural(f.rels.length, "release")} in all` : "never released"}</span><span>${f.waiting ? `${plural(f.waiting, "commit")} waiting in ${esc(d.name)}` : "nothing waiting"}</span>${x}`;
+      return;
+    }
+    const b = A.by.get(k);
+    const I = A.info.get(k);
+    if (!b || !I) {
+      h.innerHTML = "";
+      return;
+    }
+    const fs = [`<b>${esc(b.name)}</b>`];
+    if (b.trunk) fs.push("main line");
+    else if (b.target) fs.push("integration branch");
+    else if (I.into) fs.push(`merged into <b>${esc(I.into)}</b>${I.at ? ` on ${fmt(I.at)}` : ""} (the square on that line)`);
+    else fs.push("<b>open</b>, not merged yet");
+    if (b.parent) fs.push(`forked from <b>${esc(b.parent)}</b>${b.forkMs ? ` on ${fmt(b.forkMs)}` : ""}`);
+    if (b.nOwn) fs.push(`${plural(b.nOwn, "commit")}, last ${fmt(b.tipMs ?? SNAP)}`);
+    fs.push(chips(b));
+    if (b.wt) fs.push("checked out in its own worktree, so git will not let you delete it yet");
+    if (b.dirty) fs.push(`<b>${plural(b.dirty, "file")}</b> changed but not committed, on no branch yet`);
+    if (I.sq) fs.push(`git sees no merge commit but its changes seem to be in ${esc(I.into)}`);
+    if (I.oct.length) fs.push(`merged in one commit together with ${I.oct.map(esc).join(", ")}`);
+    if (b.gone && !I.via) fs.push(`<b>${esc(remote)} deleted its copy but it never merged. Work now lives only on this Mac.</b>`);
+    if (b.sync && b.sync.ahead) fs.push(`${plural(b.sync.ahead, "commit")} not pushed`);
+    if (b.sync && b.sync.behind) fs.push(`${plural(b.sync.behind, "commit")} to pull`);
+    h.innerHTML = fs.map((t) => `<span>${t}</span>`).join("") + x;
+  };
+
+  /* overview strip with the draggable window */
+  let OW = 0;
+  const OH = 40;
+  const drawBrush = (): void => {
+    const bb = ovs.querySelector('[data-r="bb"]');
+    if (!bb) return;
+    const xa = ((w0 - tMin) / (tMax - tMin)) * OW;
+    const xb = ((w1 - tMin) / (tMax - tMin)) * OW;
+    bb.setAttribute("x", String(xa));
+    bb.setAttribute("width", String(Math.max(8, xb - xa)));
+    ovs.querySelector('[data-r="bl"]')!.setAttribute("x", String(xa - 1));
+    ovs.querySelector('[data-r="br"]')!.setAttribute("x", String(xb - 4));
+    const full = w0 <= tMin + DAY && w1 >= tMax - DAY;
+    root.querySelectorAll<HTMLElement>('[data-r="z"] .bt-btn').forEach((b) => {
+      const k = b.getAttribute("data-k");
+      b.setAttribute("aria-pressed", String(k === "full" ? full : k === "last" ? !full && w1 >= tMax - DAY : false));
+    });
+  };
+  const drawOverview = (): void => {
+    OW = Math.max(300, (ovs.parentNode as HTMLElement).clientWidth - 16);
+    ovs.setAttribute("width", String(OW));
+    ovs.innerHTML = "";
+    const n = Math.max(1, Math.round((tMax - tMin) / DAY));
+    const bars = new Array<number>(n).fill(0);
+    for (const b of R.branches)
+      for (const g of b.groups) {
+        const a = Math.floor((g.a - tMin) / DAY);
+        const z = Math.floor((g.b - tMin) / DAY);
+        for (let i = a; i <= z; i++) if (bars[i] != null) bars[i] += g.n / (z - a + 1);
+      }
+    const mx = Math.max(...bars) || 1;
+    const bw = OW / n;
+    bars.forEach((v, i) => {
+      const h = v ? 3 + Math.sqrt(v / mx) * (OH - 14) : 0;
+      if (h) el(ovs, "rect", { x: i * bw + 0.5, y: OH - 3 - h, width: Math.max(bw - 1, 1.5), height: h, rx: 1, fill: "#55555c" });
+    });
+    el(ovs, "line", { x1: 0, x2: OW, y1: OH - 2, y2: OH - 2, stroke: "#3a3a3a" });
+    let last = -99;
+    for (let t = tMin; t < tMax; t += DAY) {
+      const dd = new Date(t);
+      if (dd.getDate() === 1 || t - tMin < DAY) {
+        const x = ((t - tMin) / (tMax - tMin)) * OW;
+        if (x - last > 50) {
+          el(ovs, "text", { x: x + 3, y: 10, fill: "#7c7f85", "font-size": 10 }, dd.toLocaleDateString("en-US", { month: "short" }));
+          last = x;
+        }
+      }
+    }
+    const br = el(ovs, "g", {});
+    el(br, "rect", { "data-r": "bb", y: 0, height: OH, rx: 5, fill: "#a78bfa", opacity: 0.18, stroke: "#a78bfa", "stroke-width": 1.2, style: "cursor:grab" });
+    el(br, "rect", { "data-r": "bl", y: 8, width: 5, height: OH - 16, rx: 2.5, fill: "#a78bfa", style: "cursor:ew-resize" });
+    el(br, "rect", { "data-r": "br", y: 8, width: 5, height: OH - 16, rx: 2.5, fill: "#a78bfa", style: "cursor:ew-resize" });
+    drawBrush();
+  };
+
+  /* glance tiles, health pills, zoom buttons */
+  const header = (): void => {
+    let mac = 0;
+    let op = 0;
+    for (const b of R.branches) {
+      if (b.carried || A.info.get(b.name)!.trunkish) continue;
+      if (!A.info.get(b.name)!.into) op++;
+      if (R.hasOrigin && b.loc === "local" && !A.info.get(b.name)!.into) mac++;
+    }
+    const since = SNAP ? days(SNAP) : 0;
+    $("glance").innerHTML =
+      `<div class="bt-gb ${mac ? "r" : ""}"><b>${mac ? plural(mac, "branch") : "Nothing"}</b><span>unmerged work only on this machine</span></div>` +
+      `<div class="bt-gb ${op ? "o" : ""}"><b>${op ? plural(op, "branch") : "Nothing"}</b><span>waiting to merge</span></div>` +
+      `<div class="bt-gb"><b>${since ? `${since} days ago` : "Today"}</b><span>last commit</span></div>`;
+    $("health").innerHTML = healthItems()
+      .map((x) => `<span class="bt-hp${x[1] ? " w" : ""}" title="${esc(x[2])}">${esc(x[0])}</span>`)
+      .join("");
+    $("z").innerHTML =
+      '<button class="bt-btn" type="button" data-k="out" aria-label="Zoom out">−</button><button class="bt-btn" type="button" data-k="full" aria-pressed="false">Full</button><button class="bt-btn" type="button" data-k="last" aria-pressed="false">Last commit</button><button class="bt-btn" type="button" data-k="in" aria-label="Zoom in">+</button>';
+  };
+
+  /* events */
+  const rowIndex = (target: EventTarget | null): number | null => {
+    const t = target as Element | null;
+    const r = t?.closest?.(".bt-row");
+    const ln = t?.closest?.(".bt-ln");
+    const i = r ? Number(r.getAttribute("data-i")) : ln ? Number(ln.getAttribute("data-i")) : null;
+    return i != null && Number.isFinite(i) ? i : null;
+  };
+  const toggleGroup = (key: string): void => {
+    state.open[key] = !state.open[key];
+    draw();
+  };
+  const onClick = (e: MouseEvent): void => {
+    const t = e.target as Element;
+    const zb = t.closest?.('[data-r="z"] .bt-btn');
+    if (zb) {
+      const k = zb.getAttribute("data-k");
+      const m = (w0 + w1) / 2;
+      const half = (w1 - w0) / 2;
+      if (k === "full") setRange(tMin, tMax);
+      else if (k === "last") setRange(SNAP - 16 * DAY, tMax);
+      else if (k === "in") setRange(m - half / 1.6, m + half / 1.6);
+      else setRange(m - half * 1.6, m + half * 1.6);
+      draw();
+      return;
+    }
+    if (t.closest?.('[data-r="clr"]')) {
+      if (state.selected != null) pickKey(state.selected);
+      return;
+    }
+    const i = rowIndex(t);
+    if (i != null && rows[i]) {
+      if (rows[i].kind === "mg") return toggleGroup(rows[i].key);
+      if (selectable(rows[i])) pickKey(rows[i].key);
+      return;
+    }
+    // Clicking empty space (not a control, the strip or the detail bar) closes the focused view.
+    if (!t.closest?.(".bt-btn, .bt-ov, .bt-bar2, .bt-hl, .bt-glance") && state.selected != null) pickKey(state.selected);
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === "Escape" && state.selected) {
-      const k = state.selected;
-      choose(null);
-      T!.byKey[k]?.el?.focus({ preventScroll: true });
+    if (e.key === "Escape" && state.selected != null) {
+      pickKey(state.selected);
       return;
     }
-    const t = e.target as HTMLElement;
-    if ((e.key === "Enter" || e.key === " ") && t.matches?.(".bt-node,.bt-rel")) {
+    const t = e.target as HTMLElement | null;
+    if ((e.key === "Enter" || e.key === " ") && t?.classList?.contains("bt-row") && root.contains(t)) {
       e.preventDefault();
-      choose(keyOf(t));
+      const rw = rows[Number(t.getAttribute("data-i"))];
+      if (!rw) return;
+      if (rw.kind === "mg") toggleGroup(rw.key);
+      else if (selectable(rw)) pickKey(rw.key);
     }
   };
   const onOver = (e: MouseEvent): void => {
-    const k = keyOf(e.target as Element);
-    if (k !== hov) {
-      hov = k;
-      applySel();
+    const i = rowIndex(e.target);
+    const k = i != null && selectable(rows[i]) ? rows[i].key : null;
+    if (k !== hovKey) {
+      hovKey = k;
+      paint();
     }
   };
+  const onMove = (e: MouseEvent): void => {
+    if (!geo) return;
+    const rect = svgEl.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const guide = svgEl.querySelector('[data-r="guide"]');
+    if (!guide) return;
+    if (x < geo.PL || x > geo.PL + geo.PW) {
+      guide.setAttribute("visibility", "hidden");
+      return;
+    }
+    const t = geo.w0 + ((x - geo.PL) / geo.PW) * (geo.w1 - geo.w0);
+    guide.setAttribute("visibility", "visible");
+    const gl = guide.querySelector('[data-r="gl"]')!;
+    gl.setAttribute("x1", String(x));
+    gl.setAttribute("x2", String(x));
+    const gt = guide.querySelector('[data-r="gt"]')!;
+    gt.setAttribute("x", String(Math.min(Math.max(x, 24), geo.PL + geo.PW)));
+    gt.textContent = fmt(t);
+  };
   const onLeave = (): void => {
-    hov = null;
-    applySel();
+    svgEl.querySelector('[data-r="guide"]')?.setAttribute("visibility", "hidden");
+    hovKey = null;
+    paint();
   };
-  const onFocusIn = (e: FocusEvent): void => {
-    hov = keyOf(e.target as Element);
-    applySel();
+  let drag: { m: string; x: number; a: number; b: number } | null = null;
+  const onDown = (e: PointerEvent): void => {
+    const t = (e.target as Element).getAttribute("data-r");
+    const rect = ovs.getBoundingClientRect();
+    if (t !== "bb" && t !== "bl" && t !== "br") {
+      const tt = tMin + ((e.clientX - rect.left) / OW) * (tMax - tMin);
+      const half = (w1 - w0) / 2;
+      setRange(tt - half, tt + half);
+      draw();
+      return;
+    }
+    drag = { m: t, x: e.clientX, a: w0, b: w1 };
+    ovs.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
   };
-  const onFold = (): void => {
-    state.folded = !state.folded;
-    r("fold").setAttribute("aria-pressed", String(state.folded));
-    render();
+  const onDrag = (e: PointerEvent): void => {
+    if (!drag) return;
+    const dt = ((e.clientX - drag.x) / OW) * (tMax - tMin);
+    if (drag.m === "bb") setRange(drag.a + dt, drag.b + dt);
+    else if (drag.m === "bl") setRange(Math.min(drag.a + dt, drag.b - 3 * DAY), drag.b);
+    else setRange(drag.a, Math.max(drag.b + dt, drag.a + 3 * DAY));
+    draw();
   };
-  const onFit = (): void => {
-    state.fit = !state.fit;
-    r("fit").setAttribute("aria-pressed", String(state.fit));
-    applyFit();
+  const onUp = (): void => {
+    drag = null;
   };
-  let timer: number | undefined;
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   const onResize = (): void => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(applyFit, 120);
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      drawOverview();
+      draw();
+    }, 120);
   };
 
-  host.addEventListener("click", onClick);
-  host.addEventListener("keydown", onKey);
-  cv.addEventListener("mouseover", onOver);
-  cv.addEventListener("mouseleave", onLeave);
-  cv.addEventListener("focusin", onFocusIn);
-  cv.addEventListener("focusout", onLeave);
-  r("fold").addEventListener("click", onFold);
-  r("fit").addEventListener("click", onFit);
+  // A click anywhere on the page outside the tree closes the focused view too.
+  const onOutside = (e: MouseEvent): void => {
+    if (state.selected != null && !root.contains(e.target as Node)) pickKey(state.selected);
+  };
+  root.addEventListener("click", onClick);
+  document.addEventListener("click", onOutside);
+  root.addEventListener("mouseover", onOver);
+  lanesEl.addEventListener("mousemove", onMove);
+  lanesEl.addEventListener("mouseleave", onLeave);
+  ovs.addEventListener("pointerdown", onDown);
+  ovs.addEventListener("pointermove", onDrag);
+  ovs.addEventListener("pointerup", onUp);
+  ovs.addEventListener("pointercancel", onUp);
+  document.addEventListener("keydown", onKey);
   window.addEventListener("resize", onResize);
-  r("fold").setAttribute("aria-pressed", String(state.folded));
-  r("fit").setAttribute("aria-pressed", String(state.fit));
-  render();
+
+  header();
+  load();
+  drawOverview();
+  draw();
 
   return () => {
-    host.removeEventListener("click", onClick);
-    host.removeEventListener("keydown", onKey);
+    clearTimeout(resizeTimer);
+    document.removeEventListener("keydown", onKey);
+    document.removeEventListener("click", onOutside);
     window.removeEventListener("resize", onResize);
-    window.clearTimeout(timer);
+    host.innerHTML = "";
   };
 }

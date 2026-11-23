@@ -18,8 +18,9 @@ const model = buildBranchTreeModel({
 });
 
 let host: HTMLElement;
-const side = () => host.querySelector<HTMLElement>(".bt-side")!;
-const card = (name: string) => host.querySelector<HTMLElement>(`.bt-node[data-key="${name}"]`)!;
+const bar = () => host.querySelector<HTMLElement>('[data-r="bar"]')!;
+const row = (name: string) => host.querySelector<HTMLElement>(`.bt-row[data-i="${indexOf(name)}"]`)!;
+const indexOf = (name: string) => [...host.querySelectorAll<HTMLElement>(".bt-row")].findIndex((r) => r.textContent?.includes(name));
 const click = (el: Element) => el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
 beforeEach(() => {
@@ -28,71 +29,117 @@ beforeEach(() => {
   document.body.append(host);
 });
 
-describe("mountBranchTree: selecting a card", () => {
-  it("draws a card per branch and keeps the panel closed at first", () => {
-    mountBranchTree(host, model, createBranchTreeState());
-    expect(host.querySelectorAll(".bt-node")).toHaveLength(3);
-    expect(side().hidden).toBe(true);
+describe("mountBranchTree: the Branch Dashboard", () => {
+  it("draws the tiles, the health pills, the zoom controls, the overview strip, the board and the detail bar", () => {
+    mountBranchTree(host, model, createBranchTreeState(), { now: Date.parse(day(9)) });
+    expect(host.querySelectorAll(".bt-gb")).toHaveLength(3);
+    expect(host.querySelector(".bt-hl")).not.toBeNull();
+    expect([...host.querySelectorAll(".bt-z .bt-btn")].map((b) => b.textContent)).toEqual(["−", "Full", "Last commit", "+"]);
+    expect(host.querySelector(".bt-ov svg")).not.toBeNull();
+    expect(host.querySelectorAll(".bt-oc")).toHaveLength(2);
+    expect(bar().textContent).toContain("2 open, 0 merged.");
   });
 
-  it("opens the panel on the right when a card is clicked", () => {
+  it("shows the open branches as cards with their commit count", () => {
     mountBranchTree(host, model, createBranchTreeState());
-    click(card("feat/open"));
-    expect(side().hidden).toBe(false);
-    expect(side().textContent).toContain("feat/open");
-    expect(host.querySelector(".bt-layout")!.classList.contains("bt-has-side")).toBe(true);
+    expect(host.textContent).toContain("OPEN · 1 commit");
+    expect(host.textContent).toContain("feat/open");
   });
 
-  it("switches to another card without closing the panel", () => {
+  it("opens the detail bar when a row is clicked and switches when another is", () => {
     mountBranchTree(host, model, createBranchTreeState());
-    click(card("feat/open"));
-    click(card("feat/other"));
-    expect(side().hidden).toBe(false);
-    expect(side().textContent).toContain("feat/other");
+    click(row("feat/open"));
+    expect(bar().textContent).toContain("feat/open");
+    expect(bar().textContent).toContain("open");
+    expect(host.querySelector('[data-r="clr"]')).not.toBeNull();
+    click(row("feat/other"));
+    expect(bar().textContent).toContain("feat/other");
   });
 
-  it("closes on a second click of the same card, the Close button, or Escape", () => {
+  it("closes on a second click of the same row, the Clear button, Escape, or a click on empty space", () => {
     mountBranchTree(host, model, createBranchTreeState());
-    click(card("feat/open"));
-    click(card("feat/open"));
-    expect(side().hidden).toBe(true);
+    click(row("feat/open"));
+    click(row("feat/open"));
+    expect(host.querySelector('[data-r="clr"]')).toBeNull();
 
-    click(card("feat/open"));
+    click(row("feat/open"));
     click(host.querySelector('[data-r="clr"]')!);
-    expect(side().hidden).toBe(true);
+    expect(host.querySelector('[data-r="clr"]')).toBeNull();
 
-    click(card("feat/open"));
-    host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(side().hidden).toBe(true);
+    click(row("feat/open"));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(host.querySelector('[data-r="clr"]')).toBeNull();
+
+    click(row("feat/open"));
+    click(host.querySelector(".bt")!);
+    expect(host.querySelector('[data-r="clr"]')).toBeNull();
+
+    click(row("feat/open"));
+    click(document.body);
+    expect(host.querySelector('[data-r="clr"]')).toBeNull();
   });
 
-  it("closes when you click anywhere else, but not inside the panel", () => {
-    mountBranchTree(host, model, createBranchTreeState());
-    click(card("feat/open"));
-    click(side().querySelector("h2")!);
-    expect(side().hidden).toBe(false);
-    click(host.querySelector(".bt-canvas")!);
-    expect(side().hidden).toBe(true);
-    click(card("feat/open"));
-    click(host.querySelector(".bt-key")!);
-    expect(side().hidden).toBe(true);
-  });
-
-  it("keeps the selection across a redraw, and stops listening once unmounted", () => {
+  it("keeps the selection and the zoom across a redraw, and stops listening once unmounted", () => {
     const state = createBranchTreeState();
     const unmount = mountBranchTree(host, model, state);
-    click(card("feat/open"));
+    click(row("feat/open"));
+    click(host.querySelector('[data-k="in"]')!);
+    const range = state.range;
     unmount();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(state.selected).toBe("feat/open");
     mountBranchTree(host, model, state);
-    expect(side().hidden).toBe(false);
-    expect(side().textContent).toContain("feat/open");
+    expect(state.range).toEqual(range);
+    expect(host.querySelector('[data-r="clr"]')).not.toBeNull();
+  });
+
+  it("says what is wrong: deleted on GitHub, uncommitted files, stashes, never pushed", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("a", ["m1"], 5), c("b", ["m1"], 6), c("m1", [], 1)],
+      localTips: [tip("main", "m1"), tip("feat/gone", "a"), tip("feat/dirty", "b")],
+      remoteTips: [tip("main", "m1")],
+      trunkName: "main",
+      mergeTarget: "main",
+      gone: ["feat/gone"],
+      dirty: { "feat/dirty": 4 },
+      stashes: 2,
+      checkedOut: ["feat/dirty"],
+      hasOrigin: true,
+    });
+    mountBranchTree(host, m, createBranchTreeState());
+    const text = host.textContent ?? "";
+    expect(text).toContain("deleted on GitHub, unmerged");
+    expect(text).toContain("4 files uncommitted");
+    expect(text).toContain("4 uncommitted files");
+    expect(text).toContain("2 stashes");
+  });
+
+  it("calls the remote by its own name", () => {
+    mountBranchTree(host, model, createBranchTreeState(), { remoteName: "GitLab" });
+    expect(host.textContent).not.toContain("GitHub");
+  });
+
+  it("shows a merged branch as a slim row with where it went", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("mg", ["m1", "f1"], 9, "Merge feat/done"), c("f1", ["m1"], 5), c("m1", [], 1)],
+      localTips: [tip("main", "mg"), tip("feat/done", "f1")],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "main",
+      hasOrigin: false,
+    });
+    mountBranchTree(host, m, createBranchTreeState());
+    expect(host.textContent).toContain("✓ merged into main");
+    expect(host.querySelectorAll(".bt-mk").length).toBe(1);
   });
 
   it("escapes branch names", () => {
     const evil = buildBranchTreeModel({
       repoName: "app",
       commits: [c("a", ["m1"], 3), c("m1", [], 1)],
-      localTips: [tip("main", "m1"), tip('<img src=x onerror=alert(1)>', "a")],
+      localTips: [tip("main", "m1"), tip("<img src=x onerror=alert(1)>", "a")],
       remoteTips: [],
       trunkName: "main",
       mergeTarget: "main",

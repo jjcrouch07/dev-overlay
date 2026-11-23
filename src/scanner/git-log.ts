@@ -426,3 +426,25 @@ export async function getTags(worktreePath: string): Promise<{ name: string; ms:
     return name && Number.isFinite(t) ? [{ name, ms: t * 1000 }] : [];
   });
 }
+
+/** Local branches whose upstream on the remote was deleted (git marks them `[gone]` after a fetch with prune). */
+export async function getGoneBranches(worktreePath: string): Promise<string[]> {
+  const out = await gitOutput(worktreePath, ["for-each-ref", "--format=%(refname:short)%09%(upstream:track)", "refs/heads"]);
+  if (!out) return [];
+  return out.split("\n").flatMap((line) => {
+    const [name, track] = line.split("\t");
+    return name && track?.includes("gone") ? [name] : [];
+  });
+}
+
+/** How many stashes the repo holds. Stashed work sits on no branch. */
+export async function getStashCount(worktreePath: string): Promise<number> {
+  const out = await gitOutput(worktreePath, ["stash", "list"]);
+  return out ? out.split("\n").filter(Boolean).length : 0;
+}
+
+/** Files changed but not committed in one worktree (modified, staged or new). */
+export async function getDirtyCount(worktreePath: string): Promise<number> {
+  const out = await gitOutput(worktreePath, ["status", "--porcelain"]);
+  return out ? out.split("\n").filter(Boolean).length : 0;
+}
