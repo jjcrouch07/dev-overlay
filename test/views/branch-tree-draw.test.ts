@@ -324,4 +324,21 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(cn.length).toBeGreaterThan(0);
     expect(cn.some((p) => p.getAttribute("stroke") === "#4a7bd0")).toBe(true);
   });
+
+  it("hangs a merged card off the line it merged into with a connector, like an open card", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("mg", ["m1", "f1"], 9, "Merge feat/done"), c("f1", ["m1"], 5), c("m1", [], 1)],
+      localTips: [tip("main", "mg"), tip("feat/done", "f1")],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "main",
+      hasOrigin: false,
+    });
+    mountBranchTree(host, m, createBranchTreeState());
+    expect(host.querySelectorAll(".bt-oc.mgd")).toHaveLength(1);
+    const cn = host.querySelectorAll(".bt-cn");
+    expect(cn).toHaveLength(1);
+    expect(cn[0].getAttribute("data-bk")).toBe("feat/done");
+  });
 });
