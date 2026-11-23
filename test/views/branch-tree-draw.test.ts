@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { buildBranchTreeModel } from "../../src/graph/branch-tree-model";
 import { createBranchTreeState, mountBranchTree } from "../../src/views/branch-tree-draw";
 import type { BranchTip, CommitInfo } from "../../src/types";
+import type { GhostBranch } from "../../src/graph/ghost-branches";
 
 const day = (n: number) => `2026-10-${String(n).padStart(2, "0")}T12:00:00Z`;
 const c = (hash: string, parents: string[], d: number, message = hash): CommitInfo => ({ hash, parents, refs: [], message, authorDate: day(d) });
@@ -18,7 +19,7 @@ const model = buildBranchTreeModel({
 });
 
 let host: HTMLElement;
-const bar = () => host.querySelector<HTMLElement>('[data-r="bar"]')!;
+const side = () => host.querySelector<HTMLElement>('[data-r="side"]')!;
 const row = (name: string) => host.querySelector<HTMLElement>(`.bt-row[data-i="${indexOf(name)}"]`)!;
 const indexOf = (name: string) => [...host.querySelectorAll<HTMLElement>(".bt-row")].findIndex((r) => r.textContent?.includes(name));
 const click = (el: Element) => el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -37,7 +38,7 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect([...host.querySelectorAll(".bt-z .bt-btn")].map((b) => b.textContent)).toEqual(["−", "Full", "Last commit", "+"]);
     expect(host.querySelector(".bt-ov svg")).not.toBeNull();
     expect(host.querySelectorAll(".bt-oc")).toHaveLength(2);
-    expect(bar().textContent).toContain("2 open, 0 merged.");
+    expect(side().textContent).toContain("2 open, 0 merged.");
   });
 
   it("shows the open branches as cards with their commit count", () => {
@@ -49,11 +50,11 @@ describe("mountBranchTree: the Branch Dashboard", () => {
   it("opens the detail bar when a row is clicked and switches when another is", () => {
     mountBranchTree(host, model, createBranchTreeState());
     click(row("feat/open"));
-    expect(bar().textContent).toContain("feat/open");
-    expect(bar().textContent).toContain("open");
+    expect(side().textContent).toContain("feat/open");
+    expect(side().textContent).toContain("open");
     expect(host.querySelector('[data-r="clr"]')).not.toBeNull();
     click(row("feat/other"));
-    expect(bar().textContent).toContain("feat/other");
+    expect(side().textContent).toContain("feat/other");
   });
 
   it("closes on a second click of the same row, the Clear button, Escape, or a click on empty space", () => {
@@ -120,7 +121,7 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(host.textContent).not.toContain("GitHub");
   });
 
-  it("shows a merged branch as a slim row with where it went", () => {
+  it("shows a merged branch that still exists as a card with where it went", () => {
     const m = buildBranchTreeModel({
       repoName: "app",
       commits: [c("mg", ["m1", "f1"], 9, "Merge feat/done"), c("f1", ["m1"], 5), c("m1", [], 1)],
@@ -131,7 +132,9 @@ describe("mountBranchTree: the Branch Dashboard", () => {
       hasOrigin: false,
     });
     mountBranchTree(host, m, createBranchTreeState());
-    expect(host.textContent).toContain("✓ merged into main");
+    expect(host.querySelectorAll(".bt-oc.mgd")).toHaveLength(1);
+    expect(host.textContent).toContain("✓ MERGED");
+    expect(host.textContent).toContain("into main");
     expect(host.querySelectorAll(".bt-mk").length).toBe(1);
   });
 
@@ -147,5 +150,134 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     });
     mountBranchTree(host, evil, createBranchTreeState());
     expect(host.querySelector("img")).toBeNull();
+  });
+
+  it("keeps cards grey until one is selected, then turns only that card's row blue", () => {
+    mountBranchTree(host, model, createBranchTreeState());
+    expect(host.querySelectorAll(".bt-row.sel")).toHaveLength(0);
+    click(row("feat/open"));
+    expect(host.querySelectorAll(".bt-row.sel")).toHaveLength(1);
+    expect(row("feat/open").classList.contains("sel")).toBe(true);
+    expect(row("feat/other").classList.contains("dim")).toBe(true);
+  });
+
+  it("hover highlights the pointed-at row and lane without dimming anything", () => {
+    mountBranchTree(host, model, createBranchTreeState());
+    row("feat/open").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    expect(host.querySelectorAll(".hv").length).toBeGreaterThan(1);
+    expect(host.querySelectorAll(".bt-row.dim")).toHaveLength(0);
+    expect([...host.querySelectorAll<SVGElement>(".bt-ln")].every((g) => g.style.opacity !== "0.25")).toBe(true);
+  });
+
+  const rich = buildBranchTreeModel({
+    repoName: "app",
+    commits: [
+      { ...c("o2", ["o1"], 9, "feat: second"), authorName: "Sam R." },
+      { ...c("o1", ["m1"], 7, "feat: first"), authorName: "Jo K." },
+      c("m1", [], 1),
+    ],
+    localTips: [tip("main", "m1"), tip("feat/open", "o2")],
+    remoteTips: [],
+    trunkName: "main",
+    mergeTarget: "main",
+    hasOrigin: false,
+  });
+
+  it("lists the selected branch's commits newest first and loads a commit's files once", async () => {
+    const calls: string[] = [];
+    const loadFiles = (h: string) => {
+      calls.push(h);
+      return Promise.resolve([{ path: "src/a.ts", add: 3, del: 1 }, { path: "img.png", add: null, del: null }]);
+    };
+    mountBranchTree(host, rich, createBranchTreeState(), { loadFiles });
+    click(row("feat/open"));
+    const rows = [...side().querySelectorAll(".bt-cm")];
+    expect(rows.map((r) => r.querySelector(".m")!.textContent)).toEqual(["feat: second", "feat: first"]);
+    click(rows[0]);
+    click(side().querySelector(".bt-cm")!);
+    click(side().querySelector(".bt-cm")!);
+    expect(calls).toEqual(["o2"]);
+    expect(side().textContent).toContain("Loading files");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(side().textContent).toContain("src/a.ts");
+    expect(side().textContent).toContain("binary");
+    expect(side().textContent).toContain("Sam R.");
+  });
+
+  it("says when a commit's files could not be loaded", async () => {
+    mountBranchTree(host, rich, createBranchTreeState(), { loadFiles: () => Promise.reject(new Error("no")) });
+    click(row("feat/open"));
+    click(side().querySelector(".bt-cm")!);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(side().textContent).toContain("Could not load the files");
+  });
+
+  it("selects the branch and opens the commit when a commit tick is clicked", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, rich, state);
+    const tick = host.querySelector<SVGElement>('.bt-tkh[data-commit="o2"]');
+    expect(tick).not.toBeNull();
+    click(tick!);
+    expect(state.selected).toBe("feat/open");
+    expect(state.commit).toBe("o2");
+    expect(side().querySelector(".bt-cm.on")).not.toBeNull();
+  });
+
+  it("zooms on Ctrl + scroll only, never on plain scroll", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, rich, state);
+    const lanes = host.querySelector<HTMLElement>(".bt-lanes")!;
+    const before = state.range![1] - state.range![0];
+    lanes.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));
+    expect(state.range![1] - state.range![0]).toBe(before);
+    const ev = new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+    // jsdom's WheelEvent drops the mouse fields, so set them by hand.
+    Object.defineProperties(ev, { ctrlKey: { value: true }, clientX: { value: 200 } });
+    lanes.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(state.range![1] - state.range![0]).toBeLessThan(before);
+    expect(host.querySelector('[data-r="zl"]')!.textContent).not.toBe("×1.0");
+  });
+
+  const ghost = (name: string, hash: string, d: number, n: number): GhostBranch => ({
+    mergeHash: hash,
+    mergedAt: day(d),
+    mergeMessage: `Merge pull request #1 from x/${name}`,
+    name,
+    commits: Array.from({ length: n }, (_, i) => ({ hash: `${hash}${i}`, authorDate: day(d - 1), message: `${name} part ${i + 1}`, authorName: "Sam R." })),
+    tipHash: `${hash}0`,
+    fork: null,
+    nested: [],
+  });
+  const withGhosts = buildBranchTreeModel({
+    repoName: "app",
+    commits: [c("o1", ["m1"], 7), c("m1", [], 1)],
+    localTips: [tip("main", "m1"), tip("feat/open", "o1")],
+    remoteTips: [],
+    trunkName: "main",
+    mergeTarget: "main",
+    hasOrigin: false,
+    ghosts: [ghost("fix/old", "aaaaaaa1", 4, 2), ghost("feat/older", "bbbbbbb1", 3, 1)],
+  });
+
+  it("puts merged-and-deleted branches in one group: squares on the group row, plain rows once opened", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, withGhosts, state);
+    expect(host.textContent).toContain("2 merged and deleted");
+    expect(host.querySelectorAll(".bt-gk")).toHaveLength(2);
+    const group = [...host.querySelectorAll<HTMLElement>(".bt-row")].find((r) => r.textContent?.includes("merged and deleted"))!;
+    click(group);
+    expect(host.querySelectorAll(".bt-gk")).toHaveLength(0);
+    expect(host.textContent).toContain("fix/old");
+    expect(host.querySelectorAll(".bt-oc")).toHaveLength(1);
+  });
+
+  it("opens a ghost's commits in the details panel when its square is clicked", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, withGhosts, state);
+    click(host.querySelector(".bt-gk")!);
+    expect(state.selected?.startsWith("g:")).toBe(true);
+    expect(side().textContent).toContain("merged and deleted");
+    expect(side().querySelectorAll(".bt-cm").length).toBeGreaterThan(0);
   });
 });

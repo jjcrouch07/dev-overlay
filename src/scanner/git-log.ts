@@ -448,3 +448,26 @@ export async function getDirtyCount(worktreePath: string): Promise<number> {
   const out = await gitOutput(worktreePath, ["status", "--porcelain"]);
   return out ? out.split("\n").filter(Boolean).length : 0;
 }
+
+export interface CommitFile {
+  path: string;
+  /** Lines added and removed. Null for a binary file. */
+  add: number | null;
+  del: number | null;
+}
+
+const MAX_COMMIT_FILES = 80;
+
+/** The files one commit changed, with line counts. A merge commit changes none of its own, so it answers []. */
+export async function getCommitFiles(repoPath: string, hash: string): Promise<CommitFile[]> {
+  if (!/^[0-9a-f]{7,40}$/.test(hash)) throw new Error("Not a commit hash.");
+  const { stdout } = await execFileAsync("git", ["show", "--numstat", "--format=", "--no-renames", "--no-diff-merges", hash], { cwd: repoPath, maxBuffer: 8 * 1024 * 1024 });
+  const files: CommitFile[] = [];
+  for (const line of stdout.split("\n")) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
+    if (!m) continue;
+    files.push({ path: m[3], add: m[1] === "-" ? null : Number(m[1]), del: m[2] === "-" ? null : Number(m[2]) });
+    if (files.length >= MAX_COMMIT_FILES) break;
+  }
+  return files;
+}
