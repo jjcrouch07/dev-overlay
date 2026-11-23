@@ -279,12 +279,17 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const local = merged.filter((b) => b.loc !== "github");
     const remoteOnly = merged.filter((b) => b.loc === "github");
     if (merged.length) rows.push({ ...blank, kind: "mh", key: "mh", h: 30, label: "History: merged branches" });
-    for (const b of local) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 0, h: 74 });
+    /** A merged card hangs off the line it merged into, so it gets the same elbow connector an open card has. */
+    const hangsOff = (b: TreeBranch): string => {
+      const into = A.info.get(b.name)!.into;
+      return into && A.info.get(into)?.trunkish ? into : R.trunk;
+    };
+    for (const b of local) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: 74 });
     if (remoteOnly.length) {
       const gk = `mg:${R.name}`;
       rows.push({ ...blank, kind: "mg", key: gk, h: 40, n: remoteOnly.length, open: !!state.open[gk] });
       if (state.open[gk]) {
-        for (const b of remoteOnly.slice(0, 60)) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 0, h: 74 });
+        for (const b of remoteOnly.slice(0, 60)) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: 74 });
         if (remoteOnly.length > 60) rows.push({ ...blank, kind: "note", key: "more", h: 30, label: `+ ${remoteOnly.length - 60} more, oldest first hidden` });
       }
     }
@@ -345,7 +350,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const I = b && A.info.get(b.name);
           if (r.kind === "mg") return `<div class="bt-row bt-mg" tabindex="0" role="button" aria-expanded="${r.open}" data-i="${i}" style="height:${r.h}px">✓ ${r.n} merged, only on ${esc(remote)} <span style="margin-left:auto">${r.open ? "▾" : "▸"}</span></div>`;
           if (r.kind === "note") return `<div class="bt-row bt-note" data-i="${i}" style="height:${r.h}px">${esc(r.label)}</div>`;
-          if (r.kind === "mh") return `<div class="bt-row bt-mh" style="height:${r.h}px" data-i="${i}">${esc(r.label)}</div>`;
+          if (r.kind === "mh") return `<div class="bt-row bt-mh" style="height:${r.h}px;padding-left:40px" data-i="${i}">${esc(r.label)}</div>`;
           if (r.kind === "gg") return `<div class="bt-row bt-mg" tabindex="0" role="button" aria-expanded="${r.open}" data-i="${i}" style="height:${r.h}px">✓ ${r.n} merged and deleted <span style="margin-left:auto">${r.open ? "▾" : "▸"}</span></div>`;
           if (r.kind === "ghost" && r.g) return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-sl"><div><span class="n"><i style="background:${COLOR[r.key]}"></i>${esc(r.g.name)}</span><small>✓ merged into ${esc(r.g.into)} · ${fmt(r.g.ms)} · ${plural(r.g.n, "commit")}</small></div></div></div>`;
           if (!b || !I) return "";
@@ -380,7 +385,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       if (pi == null) return;
       const p = rows[pi];
       const openB = r.kind === "open";
-      const base = openB ? "#4a7bd0" : "#55555c";
+      const base = openB ? "#4a7bd0" : "#7d7d86";
       const col = state.selected === r.key ? "#4a7bd0" : base;
       const topP = p.kind === "trunk" || p.kind === "rel";
       const left = r.kind === "trunk" || r.kind === "rel" ? 12 : 14 + Math.min(r.depth ?? 0, 5) * 18;
@@ -391,7 +396,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         if (topP) el(rs, "line", { x1: 22, x2: 22, y1: p.y + p.h - 4, y2: r.y + 4, stroke: "#6a6a72", "stroke-width": 2 });
         return;
       }
-      el(rs, "path", { d: `M${px} ${y1}V${y2 - 10}Q${px} ${y2} ${px + 10} ${y2}H${left}`, fill: "none", stroke: col, "stroke-width": openB ? 2 : 1.4, "stroke-linecap": "round", class: "bt-cn", "data-bk": r.key, "data-col": base });
+      el(rs, "path", { d: `M${px} ${y1}V${y2 - 10}Q${px} ${y2} ${px + 10} ${y2}H${left}`, fill: "none", stroke: col, "stroke-width": 2, "stroke-linecap": "round", class: "bt-cn", "data-bk": r.key, "data-col": base });
     });
 
     /* lanes */
@@ -620,7 +625,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       e.classList.toggle("sel", si === i);
       e.classList.toggle("dim", act != null && i !== act && !isT(r));
     });
-    railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#4a7bd0" : (p.getAttribute("data-col") ?? "#55555c")));
+    railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#4a7bd0" : (p.getAttribute("data-col") ?? "#7d7d86")));
     lanesEl.querySelectorAll<SVGElement>(".bt-ln").forEach((g) => {
       const i = Number(g.getAttribute("data-i"));
       g.style.opacity = act != null && i !== act && !isT(rows[i]) ? "0.25" : "1";
