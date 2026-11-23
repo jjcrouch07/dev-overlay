@@ -22,6 +22,8 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_PORT = 47321;
 const CMUX_BIN = process.env.CMUX_BIN ?? "/Applications/cmux.app/Contents/Resources/bin/cmux";
 const SCAN_CACHE_MS = 5_000;
+/** A repo page loaded this recently is served again as is (switching back and forth, two tabs, the 15s poll). */
+const DETAIL_CACHE_MS = 3_000;
 
 function argValue(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -66,23 +68,30 @@ async function main(): Promise<void> {
     return cache.repos;
   };
 
+  const detailCache = new Map<string, { at: number; detail: ReturnType<typeof loadRepoDetail> }>();
   let pushedFocus: { cwd: string | null } | null = null;
 
   const server = createServer(
     createHandler({
       getRepos,
       startClaude: (path) => startClaudeCode(path, execFileAsync),
-      getRepoDetail: async (repo, worktreePath) =>
-        loadRepoDetail({
-          repoName: repo.name,
-          repoPath: repo.path,
-          worktreePath,
-          chosenTrunk: (await store.read()).trunkOf[repo.path],
-          withTrunkPicker: true,
-        }),
+      getRepoDetail: async (repo, worktreePath, opts) => {
+        const chosenTrunk = (await store.read()).trunkOf[repo.path];
+        const key = `${repo.path}\n${worktreePath}\n${chosenTrunk ?? ""}`;
+        const hit = detailCache.get(key);
+        if (hit && !opts?.fresh && Date.now() - hit.at < DETAIL_CACHE_MS) return hit.detail; // also joins a load already in flight
+        const detail = loadRepoDetail({ repoName: repo.name, repoPath: repo.path, worktreePath, chosenTrunk, withTrunkPicker: true });
+        detailCache.set(key, { at: Date.now(), detail });
+        detail.catch(() => {
+          if (detailCache.get(key)?.detail === detail) detailCache.delete(key); // don't keep a failure
+        });
+        if (detailCache.size > 64) detailCache.delete(detailCache.keys().next().value as string);
+        return detail;
+      },
       services,
       onReposChanged: () => {
         cache = null;
+        detailCache.clear();
       },
       // A folder pushed by a cmux automation rule wins. Until one arrives, ask cmux directly, which only works
       // when this server was started from inside cmux (cmux refuses everything else).

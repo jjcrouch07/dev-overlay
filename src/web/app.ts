@@ -261,6 +261,9 @@ function setView(view: DetailView): void {
   drawDetail();
 }
 let lastDetail: RepoDetailData | null = null;
+/** The last local data seen for each repo and worktree, so switching back to one draws at once while a fresh copy loads. */
+const detailCache = new Map<string, RepoDetailData>();
+const detailCacheKey = (repo: string, worktree: string): string => `${repo}\n${worktree}`;
 let pendingScrollToHash: string | undefined;
 let refreshingDetail = false;
 let refreshAgain = false; // a forced refresh (Refresh button, new trunk) asked while one was running
@@ -383,9 +386,10 @@ function showDetail(repoPath: string, worktree: string | null): void {
   detailRepo = repoPath;
   detailWorktree = worktree ?? repoPath;
   detailKey = null;
-  lastDetail = null;
+  lastDetail = detailCache.get(detailCacheKey(detailRepo, detailWorktree)) ?? null;
   pendingScrollToHash = undefined;
   resetExtras();
+  if (lastDetail) drawDetail(); // stale-while-revalidate: show what we had, then refresh behind it
   void refreshDetail();
 }
 
@@ -443,7 +447,7 @@ async function refreshDetail(force = false): Promise<boolean> {
   busy(1);
   try {
     const query = `path=${encodeURIComponent(repoPath)}&worktree=${encodeURIComponent(detailWorktree)}`;
-    const res = await fetch(`/api/repo?${query}`);
+    const res = await fetch(`/api/repo?${query}${force ? "&fresh=1" : ""}`);
     if (!res.ok) {
       const message = `Couldn't load ${repoPath}: ${await errorOf(res)}`;
       showNotice(message);
@@ -453,6 +457,7 @@ async function refreshDetail(force = false): Promise<boolean> {
     const { detail } = (await res.json()) as { detail: RepoDetailData };
     if (target !== detailEl) return false; // the page changed while it loaded
     lastDetail = detail;
+    detailCache.set(detailCacheKey(repoPath, detailWorktree), detail);
     const drew = drawDetail();
     if (detail.graph.commits.length > 0) refreshExtras(repoPath);
     return drew;
@@ -563,7 +568,7 @@ function route(): void {
 
 // ---- follow mode ("#follow", for the cmux Dock): shows the repo of the workspace you're focused on ----
 
-const FOLLOW_MS = 2_000;
+const FOLLOW_MS = 750; // /api/focused is a 1ms in-memory read when cmux pushes the folder, so this is cheap
 let followKey: string | null = null;
 let followTimer: number | undefined;
 
