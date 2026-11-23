@@ -311,9 +311,9 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
 
   const draw = (): void => {
     const all = buildRows();
-    const W = Math.max(520, lanesEl.clientWidth || 800);
+    const W = Math.max(240, lanesEl.clientWidth || 800);
     const PL = 10;
-    const PR = 110;
+    const PR = W > 640 ? 110 : 36;
     const PW = W - PL - PR;
     const X = (t: number): number => PL + ((t - w0) / (w1 - w0)) * PW;
     let hiddenAfter = 0;
@@ -341,7 +341,6 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       if (r.b) COLOR[r.key] = r.b.trunk ? "#dcddde" : r.b.target ? "#4cc9e0" : PAL[ci++ % PAL.length];
       else if (r.g) COLOR[r.key] = "#a78bfa";
     }
-    root.style.setProperty("--rail", `${RAIL_W}px`);
 
     /* rail */
     railEl.innerHTML =
@@ -358,7 +357,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           if (!b || !I) return "";
           if (r.kind === "rel") {
             const f = relFacts(b);
-            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-rel"><div class="a">RELEASE PATH</div><b>${esc(b.name)} → ${esc(b.parent)}</b> <span style="color:var(--bt-mu);font-size:12px">· ${f.last ? `last release ${fmt(f.last.ms)}` : "never released"}${R.tags.n ? ` · ${plural(R.tags.n, "tag")}` : ""} · </span><span class="${f.waiting ? "bt-warnt" : "bt-okt"}" style="font-size:12px">${f.waiting ? `${plural(f.waiting, "commit")} waiting` : "nothing waiting"}</span></div></div>`;
+            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-rel"><div class="a">RELEASE PATH</div><b>${esc(b.name)} → ${esc(b.parent)}</b><div class="rs">${f.last ? `last copied ${fmt(f.last.ms)}` : "never copied"}${R.tags.n ? ` · ${plural(R.tags.n, "tag")}` : ""} · <span class="${f.waiting ? "bt-warnt" : "bt-okt"}">${f.waiting ? `${plural(f.waiting, "commit")} not in ${esc(b.parent)} yet` : `all in ${esc(b.parent)}`}</span></div></div></div>`;
           }
           if (r.kind === "trunk") {
             const dir = R.direct.direct || R.direct.merges ? ` · ${plural(R.direct.direct, "direct commit")}, ${plural(R.direct.merges, "merge")}` : "";
@@ -369,8 +368,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const ind = 14 + Math.min(r.depth ?? 0, 5) * 18;
           const isMerged = r.kind === "ancestor" || r.kind === "merged";
           const st = isMerged ? `<span class="m">${I.sq ? "≈ LIKELY SQUASH-MERGED" : "✓ MERGED"}${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
-          const idle = isMerged ? `into ${esc(I.into ?? "")}${I.at ? ` · ${fmt(I.at)}` : ""}` : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : days(b.tipMs) ? `${days(b.tipMs)}d ago` : "today") : "";
-          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}"><div class="a">${st}<span>${idle}</span></div><span class="n" title="${esc(b.name)}">${esc(b.name)}</span><div class="bt-w">${chips(b)}${b.sync && b.sync.ahead ? `<span class="bt-chip warn">↑${b.sync.ahead}</span>` : ""}</div></div></div>`;
+          const idle = isMerged ? (I.at ? fmt(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : days(b.tipMs) ? `${days(b.tipMs)}d ago` : "today") : "";
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}"><div class="a">${st}<span>${idle}</span></div><span class="n" title="${esc(b.name)}">${esc(b.name)}</span><div class="bt-w">${isMerged ? `<span class="bt-into">→ ${esc(I.into ?? "")}</span>` : ""}${chips(b)}${b.sync && b.sync.ahead ? `<span class="bt-chip warn">↑${b.sync.ahead}</span>` : ""}</div></div></div>`;
         })
         .join("");
     railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {
@@ -428,14 +427,14 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const pick = step === 30 ? dd.getDate() === 1 : step === 7 ? dd.getDay() === 1 : Math.round((t2 - d0.getTime()) / DAY) % step === 0;
       if (!pick) continue;
       const x = X(t2);
-      if (x < PL + 14 || x > PL + PW - 14 || Math.abs(x - X(SNAP)) < 36) continue;
+      if (x < PL + 14 || x > PL + PW - 14 || Math.abs(x - X(SNAP)) < 36 || (W <= 640 && x > W - 170)) continue;
       el(gG, "line", { x1: x, x2: x, y1: 26, y2: H, stroke: "#2a2a2a" });
       el(gG, "text", { x, y: 23, "text-anchor": "middle", fill: "#7c7f85", "font-size": 11 }, fmt(t2));
     }
     if (SNAP >= w0 && SNAP <= w1) {
       const xn = X(SNAP);
       el(gG, "line", { x1: xn, x2: xn, y1: 22, y2: H, stroke: "#6a6a70", "stroke-dasharray": "3 4" });
-      el(gG, "text", { x: xn - 6, y: 9, "text-anchor": "end", fill: "#dcddde", "font-size": 10.5, "font-weight": 600 }, `newest commit ${fmt(SNAP)} ▸`);
+            if (W > 640) el(gG, "text", { x: xn - 6, y: 9, "text-anchor": "end", fill: "#dcddde", "font-size": 10.5, "font-weight": 600 }, `newest commit ${fmt(SNAP)} ▸`);
     }
     for (const r of rows) el(gG, "line", { x1: 0, x2: W, y1: r.y + r.h, y2: r.y + r.h, stroke: "#2c2c2c" });
 
@@ -517,7 +516,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const xw0 = Math.max(xs0, PL);
           const xw1 = X(SNAP);
           el(g, "line", { x1: xw0, x2: xw1, y1: yy, y2: yy, stroke: "#f59f45", "stroke-width": 4, "stroke-linecap": "round", "stroke-dasharray": "1 7" });
-          el(g, "text", { x: xw1, y: yy - 9, "text-anchor": "end", fill: "#f59f45", "font-size": 11, "font-weight": 600 }, `${plural(f.waiting, "commit")} waiting for release`);
+          el(g, "text", { x: xw1, y: yy - 9, "text-anchor": "end", fill: "#f59f45", "font-size": 11, "font-weight": 600 }, `${plural(f.waiting, "commit")} not in ${b.parent} yet`);
         }
         return;
       }
@@ -571,13 +570,16 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       else if (cutL) el(g, "text", { x: PL + 4, y: yy - 8, fill: "#7c7f85", "font-size": 10.5 }, `◂ started ${fmt(b.forkMs ?? SNAP)}`);
     });
     merges.sort((a, b) => a.x - b.x);
-    const lastM: Record<number, number> = {};
+    /* A merge square sits at the merge's true time. When squares crowd (zoomed out), they step up and down, never sideways. */
+    const OFF = [0, -12, 12];
+    const lastAt: Record<number, number[]> = {};
     for (const m of merges) {
-      let nx = m.x;
-      if (lastM[m.tr] != null && nx - lastM[m.tr] < 15) nx = lastM[m.tr] + 15;
-      lastM[m.tr] = nx;
-      m.nx = nx;
-      el(gM, "rect", { x: nx - 6, y: rows[m.tr].cy - 6, width: 12, height: 12, rx: 2.5, fill: m.col, stroke: "#262626", "stroke-width": 2, class: "bt-mk", "data-i": m.i, "data-bk": m.k, "data-tip": tipText(m.k) });
+      const lv = (lastAt[m.tr] = lastAt[m.tr] ?? OFF.map(() => -1e9));
+      let pick = lv.findIndex((x) => m.x - x >= 14);
+      if (pick < 0) pick = lv.indexOf(Math.min(...lv));
+      lv[pick] = m.x;
+      m.nx = m.x;
+      el(gM, "rect", { x: m.x - 6, y: rows[m.tr].cy + OFF[pick] - 6, width: 12, height: 12, rx: 2.5, fill: m.col, stroke: "#262626", "stroke-width": 2, class: "bt-mk", "data-i": m.i, "data-bk": m.k, "data-tip": tipText(m.k) });
     }
     const byH: Record<string, Mk[]> = {};
     for (const m of merges) if (m.h) (byH[m.h] = byH[m.h] || []).push(m);
@@ -587,7 +589,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const xs = ms.map((m) => m.nx ?? m.x);
       const x0 = Math.min(...xs) - 6;
       const x1 = Math.max(...xs) + 6;
-      const yb = rows[ms[0].tr].cy + 11;
+      const yb = rows[ms[0].tr].cy + 22;
       el(gM, "path", { d: `M${x0} ${yb - 3}V${yb}H${x1}V${yb - 3}`, fill: "none", stroke: "#dcddde", "stroke-width": 1.4 });
       el(gM, "text", { x: (x0 + x1) / 2, y: yb + 11, "text-anchor": "middle", fill: "#a0a3a8", "font-size": 10 }, `one merge of ${ms.length}`);
     }
@@ -679,7 +681,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const d = A.by.get(k.slice(4));
       if (!d) return null;
       const f = relFacts(d);
-      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last release ${fmt(f.last.ms)}, ${plural(f.rels.length, "release")} in all` : "never released", f.waiting ? `<b>${plural(f.waiting, "commit")}</b> waiting in ${esc(d.name)}` : "nothing waiting"], commits: [], fit: false };
+      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last copied to ${esc(d.parent)} ${fmt(f.last.ms)}, ${plural(f.rels.length, "time")} in all` : `never copied to ${esc(d.parent)}`, f.waiting ? `<b>${plural(f.waiting, "commit")}</b> in ${esc(d.name)} that ${esc(d.parent)} does not have yet` : `everything in ${esc(d.name)} is in ${esc(d.parent)}`], commits: [], fit: false };
     }
     if (k.startsWith("g:")) {
       const g = R.ghosts.find((x) => `g:${x.hash}` === k);

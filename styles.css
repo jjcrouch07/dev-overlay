@@ -1265,8 +1265,8 @@
 .bt-ov{background:var(--bt-bg2);border:1px solid var(--bt-bd);border-radius:6px;padding:4px 8px;margin-bottom:10px;user-select:none;touch-action:none}
 .bt-ov svg{display:block}
 .bt-bar2{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;background:var(--bt-bg3);border:1px solid var(--bt-bd);border-radius:6px;padding:9px 14px;color:var(--bt-mu);font-size:13px;min-height:42px;margin-top:10px}.bt-bar2 b{color:var(--bt-tx)}.bt-bar2 .x{margin-left:auto}
-.bt-main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;align-items:start}
-.bt-board{position:relative;display:grid;grid-template-columns:var(--rail,380px) minmax(0,1fr);min-width:0;background:var(--bt-bg2);border:1px solid var(--bt-bd);border-radius:8px;overflow:hidden}
+.bt-main{display:grid;grid-template-columns:minmax(0,1fr) clamp(250px,30%,360px);gap:12px;align-items:start}
+.bt-board{position:relative;display:grid;grid-template-columns:clamp(270px,36%,380px) minmax(0,1fr);min-width:0;background:var(--bt-bg2);border:1px solid var(--bt-bd);border-radius:8px;overflow:hidden}
 .bt-rail{position:relative;border-right:1px solid var(--bt-bd)}
 .bt-rail>svg{position:absolute;left:0;top:0;pointer-events:none;z-index:2}
 .bt-rh{display:flex;justify-content:space-between;height:34px;align-items:center;padding:0 12px;font:600 11px var(--bt-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--bt-mu);border-bottom:1px solid var(--bt-bd)}
@@ -1282,7 +1282,7 @@
 .bt-sl .n{font:500 12px var(--bt-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:7px;align-items:center}.bt-sl .n i{width:8px;height:8px;border-radius:2px;flex:none}
 .bt-sl small{display:block;font:11px var(--bt-ui);color:var(--bt-fa)}
 .bt-tr{display:flex;gap:10px;align-items:center;width:100%}.bt-tr b{font:500 12.5px var(--bt-mono)}.bt-tr small{color:var(--bt-mu);font-size:11.5px}
-.bt-rel{width:100%;border:1px dashed #6a6a72;border-radius:8px;padding:5px 11px}.bt-rel .a{font:600 11px var(--bt-ui);letter-spacing:.05em;color:var(--bt-mu)}.bt-rel b{font:600 12.5px var(--bt-ui)}
+.bt-rel{width:100%;border:1px dashed #6a6a72;border-radius:8px;padding:5px 11px}.bt-rel .a{font:600 11px var(--bt-ui);letter-spacing:.05em;color:var(--bt-mu)}.bt-rel b{font:600 12.5px var(--bt-ui);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bt-rel .rs{font-size:11.5px;color:var(--bt-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bt-into{color:var(--bt-mu);font-size:11px;font-weight:600;align-self:center}
 .bt-w{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:11px}
 .bt-chip{display:inline-block;border:1px solid var(--bt-bd);border-radius:999px;padding:0 7px;font-weight:600;white-space:nowrap}
 .bt-chip.gh{color:var(--bt-pur);border-color:#5a4d8f}.bt-chip.warn{color:var(--bt-red);border-color:#7a3a3a}.bt-chip.unk{color:var(--bt-fa);border-style:dashed}
@@ -1302,6 +1302,5 @@
 .bt-empty{padding:14px;color:var(--bt-mu);font-size:13px;display:flex;flex-direction:column;gap:8px}.bt-empty b{color:var(--bt-tx)}
 .bt-tip{position:fixed;z-index:20;pointer-events:none;background:#111;border:1px solid var(--bt-bd);border-radius:6px;padding:6px 9px;font-size:12px;max-width:300px;box-shadow:0 4px 14px #0008;opacity:0;transition:opacity .08s}.bt-tip.on{opacity:1}.bt-tip b{display:block;font:600 12px var(--bt-mono)}.bt-tip span{display:block;color:var(--bt-mu)}
 .bt-row.bt-mg{color:var(--bt-mu);font:600 12.5px var(--bt-ui)}.bt-row.bt-note{cursor:default;color:var(--bt-fa);font:12.5px var(--bt-ui);background:#232325}.bt-row.bt-note:hover{background:#232325}
-@media (max-width:1180px){.bt-main{grid-template-columns:minmax(0,1fr)}.bt-side{position:static;max-height:none}}
-@media (max-width:980px){.bt-board{grid-template-columns:minmax(0,1fr)}.bt-lanes,.bt-zc{display:none}.bt-glance{grid-template-columns:1fr}}
+@media (max-width:640px){.bt-main{grid-template-columns:minmax(0,1fr)}.bt-side{position:static;max-height:none}.bt-board{grid-template-columns:minmax(0,1fr)}.bt-lanes,.bt-zc{display:none}.bt-glance{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.bt *{transition:none!important;animation:none!important}}

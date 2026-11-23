@@ -134,7 +134,7 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     mountBranchTree(host, m, createBranchTreeState());
     expect(host.querySelectorAll(".bt-oc.mgd")).toHaveLength(1);
     expect(host.textContent).toContain("✓ MERGED");
-    expect(host.textContent).toContain("into main");
+    expect(host.textContent).toContain("→ main");
     expect(host.querySelectorAll(".bt-mk").length).toBe(1);
   });
 
@@ -279,5 +279,29 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(state.selected?.startsWith("g:")).toBe(true);
     expect(side().textContent).toContain("merged and deleted");
     expect(side().querySelectorAll(".bt-cm").length).toBeGreaterThan(0);
+  });
+
+  it("keeps merge squares at the merge's true time and steps crowded ones up or down", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [
+        c("g2", ["g1", "b2"], 20, "Merge branch 'b2'"),
+        c("g1", ["m1", "b1"], 20, "Merge branch 'b1'"),
+        c("b2", ["m1"], 19),
+        c("b1", ["m1"], 19),
+        c("m1", [], 1),
+      ],
+      localTips: [tip("main", "g2"), tip("b1", "b1"), tip("b2", "b2")],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "main",
+      hasOrigin: false,
+    });
+    mountBranchTree(host, m, createBranchTreeState());
+    const marks = [...host.querySelectorAll<SVGElement>(".bt-mk")];
+    expect(marks).toHaveLength(2);
+    const xs = marks.map((k) => Number(k.getAttribute("x")));
+    expect(Math.abs(xs[0] - xs[1])).toBeLessThan(2);
+    expect(marks[0].getAttribute("y")).not.toBe(marks[1].getAttribute("y"));
   });
 });
