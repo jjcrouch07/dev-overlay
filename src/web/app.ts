@@ -1,6 +1,7 @@
 import hljs from "highlight.js/lib/common";
 import { renderDashboard } from "../views/dashboard-render";
 import { renderRepoDetail, repoDetailRenderKey, type RepoDetailData } from "../views/repo-detail-render";
+import { createBranchTreeState, mountBranchTree, type BranchTreeState } from "../views/branch-tree-draw";
 import { createLoadingBar } from "../views/loading-bar";
 import { createManualRefresh } from "../views/manual-refresh";
 import { mountDeleteRepoForm } from "../views/delete-repo-form";
@@ -71,7 +72,15 @@ let hiddenEl: HTMLElement | null = null;
 let lastListSnapshot: string | null = null;
 let refreshingList = false;
 
+function leaveTree(): void {
+  unmountTree?.();
+  unmountTree = null;
+  treeEl = null;
+  viewButtons = null;
+}
+
 function showList(): void {
+  leaveTree();
   page.classList.remove("cd-web-wide");
   root.replaceChildren();
   listEl = document.createElement("div");
@@ -223,6 +232,34 @@ let detailEl: HTMLElement | null = null;
 let detailRepo = "";
 let detailWorktree = "";
 let detailKey: string | null = null;
+// The page has two views of a repo: the timeline and the branch tree. Only the shown one is drawn (the tree measures its cards, which needs them on screen).
+type DetailView = "timeline" | "tree";
+let detailView: DetailView = readView();
+let treeEl: HTMLElement | null = null;
+let treeKey: string | null = null;
+let treeState: BranchTreeState = createBranchTreeState();
+let unmountTree: (() => void) | null = null;
+let viewButtons: Record<DetailView, HTMLButtonElement> | null = null;
+
+function readView(): DetailView {
+  try {
+    return window.localStorage.getItem("cd-view") === "tree" ? "tree" : "timeline";
+  } catch {
+    return "timeline";
+  }
+}
+
+function setView(view: DetailView): void {
+  detailView = view;
+  try {
+    window.localStorage.setItem("cd-view", view);
+  } catch {
+    /* the choice just isn't remembered */
+  }
+  detailKey = null;
+  treeKey = null;
+  drawDetail();
+}
 let lastDetail: RepoDetailData | null = null;
 let pendingScrollToHash: string | undefined;
 let refreshingDetail = false;
@@ -320,10 +357,29 @@ function showDetail(repoPath: string, worktree: string | null): void {
   back.textContent = "← All repos";
   const title = document.createElement("b");
   title.textContent = repoPath.split("/").pop() ?? repoPath;
-  nav.append(back, title);
+  const views = document.createElement("span");
+  views.className = "cd-web-views";
+  views.setAttribute("role", "group");
+  views.setAttribute("aria-label", "View");
+  const mkView = (view: DetailView, label: string): HTMLButtonElement => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => setView(view));
+    return button;
+  };
+  viewButtons = { timeline: mkView("timeline", "Timeline"), tree: mkView("tree", "Branch tree") };
+  views.append(viewButtons.timeline, viewButtons.tree);
+  nav.append(back, title, views);
   detailEl = document.createElement("div");
   detailEl.className = "cd-web-detail";
-  root.append(nav, detailEl);
+  treeEl = document.createElement("div");
+  treeEl.className = "cd-web-tree";
+  unmountTree?.();
+  unmountTree = null;
+  treeState = createBranchTreeState();
+  treeKey = null;
+  root.append(nav, detailEl, treeEl);
   detailRepo = repoPath;
   detailWorktree = worktree ?? repoPath;
   detailKey = null;
@@ -348,10 +404,28 @@ function drawDetail(): boolean {
     glance: true,
   };
   pendingScrollToHash = undefined;
+  if (viewButtons) {
+    for (const view of ["timeline", "tree"] as const) viewButtons[view].setAttribute("aria-pressed", String(detailView === view));
+  }
+  const showTree = detailView === "tree" && !!payload.branchTree && !!treeEl;
+  detailEl.hidden = showTree;
+  if (treeEl) treeEl.hidden = !showTree;
+  if (showTree) return drawTree(payload);
   const key = repoDetailRenderKey(payload);
   if (key === detailKey) return false; // nothing changed: keep the open file, zoom and scroll
   detailKey = key;
   renderRepoDetail(detailEl, payload, detailCallbacks);
+  return true;
+}
+
+/** Draws the branch tree, unless it is already showing this data. Resolves true when it drew. */
+function drawTree(payload: RepoDetailData): boolean {
+  if (!treeEl || !payload.branchTree) return false;
+  const key = JSON.stringify([payload.branchTree, payload.remoteName]);
+  if (key === treeKey) return false;
+  treeKey = key;
+  unmountTree?.();
+  unmountTree = mountBranchTree(treeEl, payload.branchTree, treeState, { remoteName: payload.remoteName });
   return true;
 }
 
@@ -513,6 +587,7 @@ async function follow(): Promise<void> {
 
 function showFollowIdle(): void {
   detailEl = null;
+  leaveTree();
   page.classList.remove("cd-web-wide");
   root.replaceChildren();
   const p = document.createElement("p");
