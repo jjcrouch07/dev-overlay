@@ -15,6 +15,9 @@ import {
   getAheadCount,
   getGithubRemote,
   isSquashMerged,
+  getGoneBranches,
+  getStashCount,
+  getDirtyCount,
 } from "../../src/scanner/git-log";
 
 const execFileAsync = promisify(execFile);
@@ -274,6 +277,44 @@ describe("git-log: squash merges", () => {
       expect(await isSquashMerged(root, "main", "feature/open")).toBe(false);
       expect(await isSquashMerged(root, "main", "main")).toBe(false);
       expect(await isSquashMerged(root, "main", "no-such-branch")).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("git-log: what is not on any branch or on GitHub", () => {
+  it("finds branches whose copy on the remote was deleted, counts stashes and uncommitted files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-gone-"));
+    try {
+      const origin = join(root, "origin.git");
+      const repo = join(root, "repo");
+      await execFileAsync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      await mkdir(repo);
+      const git = (...args: string[]) => execFileAsync("git", args, { cwd: repo });
+      await git("init", "-q", "-b", "main");
+      await git("config", "user.email", "test@example.com");
+      await git("config", "user.name", "Test");
+      await git("remote", "add", "origin", origin);
+      await writeFile(join(repo, "a.txt"), "one");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "first");
+      await git("push", "-q", "-u", "origin", "main");
+      await git("checkout", "-q", "-b", "feat/x");
+      await git("push", "-q", "-u", "origin", "feat/x");
+      await git("checkout", "-q", "main");
+      expect(await getGoneBranches(repo)).toEqual([]);
+      await execFileAsync("git", ["branch", "-D", "feat/x"], { cwd: origin });
+      await git("fetch", "-q", "--prune");
+      expect(await getGoneBranches(repo)).toEqual(["feat/x"]);
+
+      expect(await getStashCount(repo)).toBe(0);
+      expect(await getDirtyCount(repo)).toBe(0);
+      await writeFile(join(repo, "a.txt"), "two");
+      await writeFile(join(repo, "new.txt"), "n");
+      expect(await getDirtyCount(repo)).toBe(2);
+      await git("stash", "push", "-q", "-m", "scratch");
+      expect(await getStashCount(repo)).toBe(1);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

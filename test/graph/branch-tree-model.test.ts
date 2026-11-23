@@ -146,4 +146,36 @@ describe("buildBranchTreeModel: ghosts, pulls, stashes", () => {
     expect(m.pulls).toBe(1);
     expect(m.hops).toEqual([]);
   });
+
+  it("gives an octopus merge as one hop from every branch it brought in", () => {
+    const octo: CommitInfo[] = [
+      c("O", ["m1", "a1", "b1"], 9, "Merge branches 'feat/a' and 'feat/b'"),
+      c("a1", ["m1"], 4),
+      c("b1", ["m1"], 5),
+      c("m1", [], 1),
+    ];
+    const m = buildBranchTreeModel({ repoName: "app", commits: octo, localTips: [tip("main", "O"), tip("feat/a", "a1"), tip("feat/b", "b1")], remoteTips: [], trunkName: "main", mergeTarget: "main", hasOrigin: false });
+    expect(m.hops).toHaveLength(1);
+    expect(m.hops[0]).toMatchObject({ into: "main", kind: "merge", from: ["feat/a", "feat/b"] });
+  });
+
+  it("carries deleted-on-GitHub, uncommitted files and stashes", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("a1", ["m1"], 4), c("m1", [], 1)],
+      localTips: [tip("main", "m1"), tip("feat/a", "a1")],
+      remoteTips: [tip("main", "m1")],
+      trunkName: "main",
+      mergeTarget: "main",
+      gone: ["feat/a", "not-a-branch"],
+      dirty: { "feat/a": 3 },
+      stashes: 2,
+      hasOrigin: true,
+    });
+    const a = m.branches.find((b) => b.name === "feat/a")!;
+    expect(a.gone).toBe(true);
+    expect(a.dirty).toBe(3);
+    expect(m.branches.find((b) => b.name === "main")!.gone).toBeUndefined();
+    expect(m.stashes).toBe(2);
+  });
 });

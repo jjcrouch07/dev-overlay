@@ -12,6 +12,9 @@ import {
   getHeadCommit,
   isSquashMerged,
   getTags,
+  getGoneBranches,
+  getStashCount,
+  getDirtyCount,
 } from "./git-log";
 import { remoteLabel } from "../remote-label";
 import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
@@ -90,12 +93,19 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
   // different branch than trunk entirely.
   const originHash = await getOriginTipHash(repoPath, trunkName);
   const ghosts = findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName });
-  const [ahead, branchSync, remoteHost, tags] = await Promise.all([
+  const [ahead, branchSync, remoteHost, tags, goneBranches, stashes, dirtyCounts] = await Promise.all([
     originHash && trunkTip ? getAheadCount(repoPath, originHash, trunkTip.tipHash) : 0,
     getBranchSync(repoPath, branchTips),
     getRemoteHost(repoPath),
     getTags(repoPath),
+    getGoneBranches(repoPath),
+    getStashCount(repoPath),
+    Promise.all(rawWorktrees.map((wt) => getDirtyCount(wt.path))),
   ]);
+  const dirty: Record<string, number> = {};
+  rawWorktrees.forEach((wt, i) => {
+    if (wt.branch && dirtyCounts[i]) dirty[wt.branch] = dirtyCounts[i];
+  });
 
   // A squash merge leaves the branch looking unmerged (its commits are not in the target's history), so ask git.
   const unmerged = branchTips.filter((t) => t.name !== mergeTarget && graph.lanes.some((l) => l.branchName === t.name && !l.merged));
@@ -134,6 +144,9 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
       squashMerged,
       ghosts,
       checkedOut: rawWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
+      gone: goneBranches,
+      dirty,
+      stashes,
       hasOrigin: remoteHost !== null || remoteTips.length > 0,
       tags,
     }),

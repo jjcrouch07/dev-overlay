@@ -37,10 +37,15 @@ export interface TreeBranch {
   noUp?: boolean;
   /** Not merged by any commit, but its whole change is on this branch as one new commit. The branch it went into. */
   squash?: string;
+  /** Git deleted the branch's copy on GitHub (its upstream is gone). */
+  gone?: boolean;
+  /** Files changed but not committed in the worktree this branch is checked out in. */
+  dirty?: number;
 }
 
 export interface TreeHop {
-  from: string;
+  /** One branch, or several for an octopus merge that brought them in together. */
+  from: string | string[];
   into: string;
   ms: number;
   hash: string;
@@ -71,6 +76,8 @@ export interface BranchTreeModel {
   direct: { direct: number; merges: number };
   /** Merges of origin into the local branch, left out of the tree. */
   pulls: number;
+  /** Stashed work, which sits on no branch. */
+  stashes: number;
   remoteState: "ok" | "none";
 }
 
@@ -87,6 +94,11 @@ export interface BranchTreeInput {
   ghosts?: GhostBranch[];
   /** Names of the branches checked out in a worktree. */
   checkedOut?: string[];
+  /** Branches whose upstream on GitHub was deleted. */
+  gone?: string[];
+  /** Uncommitted file counts by the branch checked out where they are. */
+  dirty?: Record<string, number>;
+  stashes?: number;
   hasOrigin: boolean;
   tags?: { name: string; ms: number }[];
 }
@@ -163,6 +175,7 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
   const syncByName = new Map((input.branchSync ?? []).map((s) => [s.name, s]));
   const squash = new Set(input.squashMerged ?? []);
   const checkedOut = new Set(input.checkedOut ?? []);
+  const gone = new Set(input.gone ?? []);
 
   const branches: TreeBranch[] = names.map((name) => {
     const mine = own.get(name)!;
@@ -204,6 +217,8 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
       ...(checkedOut.has(name) ? { wt: true } : {}),
       ...(input.hasOrigin && onLocal && !onRemote ? { noUp: true } : {}),
       ...(squash.has(name) ? { squash: target ?? trunkName } : {}),
+      ...(gone.has(name) && onLocal ? { gone: true } : {}),
+      ...(input.dirty?.[name] ? { dirty: input.dirty[name] } : {}),
     };
   });
   branches.sort((a, b) => rank(a.name) - rank(b.name) || (b.tipMs ?? 0) - (a.tipMs ?? 0));
@@ -230,12 +245,18 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
       continue;
     }
     if (!into) continue;
+    const together: string[] = [];
     for (const side of merge.parents.slice(1)) {
       const from = owner.get(side);
       if (!from || from === into) continue;
       const kind: TreeHop["kind"] = from === target && into === trunkName ? "release" : isTrunkish(from) && !isTrunkish(into) ? "sync" : isTrunkish(from) && into === target ? "sync" : "merge";
+      if (kind === "merge") {
+        if (!together.includes(from)) together.push(from);
+        continue;
+      }
       hops.push({ from, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind });
     }
+    if (together.length > 0) hops.push({ from: together.length === 1 ? together[0] : together, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind: "merge" });
   }
 
   const ghosts: TreeGhost[] = (input.ghosts ?? []).map((g) => ({
@@ -260,6 +281,7 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
     tags: { n: tags.length, last: tags[0] ?? null },
     direct: { direct: directCommits, merges: directMerges },
     pulls,
+    stashes: input.stashes ?? 0,
     remoteState: input.hasOrigin ? "ok" : "none",
   };
 }
