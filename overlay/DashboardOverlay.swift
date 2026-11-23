@@ -60,6 +60,9 @@ final class Overlay: NSObject, WKNavigationDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
+        // A non-key panel only gets hover (mouse-moved) events when it asks for them; without this the page's :hover and
+        // mouseenter handlers stall until something else wakes the window.
+        panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         load()
     }
@@ -148,6 +151,9 @@ final class Overlay: NSObject, WKNavigationDelegate {
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory) // no Dock icon, no menu bar
 let overlay = Overlay()
+// An accessory app with no key window is a prime App Nap candidate: macOS coalesces its timers and delays event delivery
+// to the web view for seconds at a time, which looks like hover freezing. Opt out for the life of the process.
+let noNap = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Dashboard overlay needs prompt hover and animation")
 
 Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in overlay.tick() }
 
