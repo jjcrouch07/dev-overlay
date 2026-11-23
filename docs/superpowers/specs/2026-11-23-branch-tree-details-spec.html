@@ -1,0 +1,257 @@
+<title>Branch Tree Spec</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: glance tiles, zoom controls, overview strip, then board (cards + lanes) with a details panel on the right. Sample data only. */
+:root{--bg:#1e1e1e;--bg2:#262626;--bg3:#2e2e2e;--bd:#3a3a3a;--tx:#dcddde;--mu:#a0a3a8;--fa:#7c7f85;--ac:#a78bfa;--red:#ff6b6b;--ora:#f59f45;--grn:#4cc38a;--blu:#6ea8fe;--pur:#a78bfa;color-scheme:dark;--mono:ui-monospace,"SF Mono",Menlo,monospace;--ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.4 var(--ui);padding:12px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
+.page{max-width:1500px;margin:0 auto}
+h1{font:600 20px/1.2 var(--ui);margin:4px 0 4px}
+.lead{color:var(--mu);margin:0 0 12px;max-width:90ch;font-size:13px}
+.btn{font:500 13px var(--ui);color:var(--tx);background:var(--bg2);border:1px solid var(--bd);border-radius:6px;padding:5px 11px;cursor:pointer;transition:background-color .15s,transform .12s}
+.btn:hover{background:var(--bg3)}.btn:active{transform:scale(.97)}.btn[aria-pressed=true]{background:#3a3550;border-color:#6a5bb0}
+.btn:focus-visible,.row:focus-visible,.cm:focus-visible{outline:2px solid var(--blu);outline-offset:-2px}
+.glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.gb{background:var(--bg2);border:1px solid var(--bd);border-radius:6px;padding:8px 12px}.gb b{font-size:15px;display:block}.gb span{color:var(--mu);font-size:12.5px}.gb.o b{color:var(--ora)}.gb.p b{color:var(--pur)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 8px;align-items:center;margin-bottom:6px}.ctl .rng{color:var(--mu);font-size:12.5px;margin-left:auto}.ctl .hint{color:var(--fa);font-size:12px}
+.ov{background:var(--bg2);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;margin-bottom:10px;user-select:none;touch-action:none}
+.ov svg{display:block;width:100%}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;align-items:start}
+.board{position:relative;display:grid;grid-template-columns:340px minmax(0,1fr);background:var(--bg2);border:1px solid var(--bd);border-radius:8px;overflow:hidden;min-width:0}
+.rail{border-right:1px solid var(--bd);position:relative}.rail>svg{position:absolute;left:0;top:0;pointer-events:none;z-index:2}
+.lanes{min-width:0;position:relative;cursor:grab;touch-action:pan-y;user-select:none}.lanes.drag{cursor:grabbing}.lanes svg{display:block}
+.rh{display:flex;justify-content:space-between;height:34px;align-items:center;padding:0 12px;font:600 11px var(--ui);letter-spacing:.06em;text-transform:uppercase;color:var(--mu);border-bottom:1px solid var(--bd)}
+.row{display:flex;align-items:center;padding:0 12px;border-bottom:1px solid #2c2c2c;cursor:pointer;transition:background-color .12s,opacity .16s}
+.row:hover,.row.hl{background:#2f2f33}.row.sel{background:#262a35}.row.dim{opacity:.4}
+.row.trunk{background:#2a2a2d}.row.mh{height:30px}.row.mh{cursor:default;background:#232325;color:var(--mu);font:600 11px var(--ui);letter-spacing:.06em;text-transform:uppercase}.row.mh:hover{background:#232325}
+.row.mg{color:var(--mu);font:600 12.5px var(--ui)}.row.mg b{color:var(--pur)}
+.oc{width:100%;border:1.5px solid #4a4a52;background:#2b2b2e;border-radius:8px;padding:6px 11px;min-width:0;transition:border-color .12s,background-color .12s}.row:hover .oc,.row.hl .oc{border-color:#6a6a72}.oc.mgd{opacity:.85}
+.row.sel .oc{border-color:#4a7bd0;background:#222c3f}
+.oc .a{display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:var(--mu);gap:8px}.oc .a .o{color:var(--mu)}.oc .a .m{color:var(--grn)}.row.sel .oc .a .o{color:var(--blu)}
+.oc .n{display:block;font:600 13px var(--mono);margin:1px 0 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;width:100%}
+.sl .n{font:500 12px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:7px;align-items:center}.sl .n i{width:8px;height:8px;border-radius:2px;flex:none}
+.sl small{font:11px var(--ui);color:var(--fa)}
+.tr{display:flex;gap:10px;align-items:center;width:100%}.tr b{font:500 12.5px var(--mono)}.tr small{color:var(--mu);font-size:11.5px}
+.w{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:11px}
+.chip{display:inline-block;border:1px solid var(--bd);border-radius:999px;padding:0 7px;font-weight:600;white-space:nowrap;font-size:11px}
+.chip.gh{color:var(--pur);border-color:#5a4d8f}.chip.warn{color:var(--red);border-color:#7a3a3a}.chip.ok{color:var(--grn);border-color:#2f6a4f}
+.ln .lp{transition:stroke-width .12s}.ln.hv .lp,.ln.sel .lp{stroke-width:6}.mk{transition:stroke .12s}.mk.hv,.mk.sel{stroke:#fff}
+
+svg text{font:10.5px var(--ui);fill:var(--fa)}
+.side{position:sticky;top:12px;background:var(--bg2);border:1px solid var(--bd);border-radius:8px;overflow:hidden;max-height:calc(100vh - 24px);display:flex;flex-direction:column;min-width:0}
+.side.has{border-color:#6a5bb0}
+.sh{padding:12px 14px;border-bottom:1px solid var(--bd);display:flex;flex-direction:column;gap:6px}
+.sh .t{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.sh h3{font:600 14px var(--mono);margin:0;word-break:break-all}
+.sh .f{color:var(--mu);font-size:12.5px;display:flex;flex-direction:column;gap:2px}.sh .f b{color:var(--tx)}
+.sh .acts{display:flex;gap:6px;flex-wrap:wrap}
+.sb{overflow:auto;min-height:0}
+.sb h4{font:600 11px var(--ui);letter-spacing:.06em;text-transform:uppercase;color:var(--mu);margin:0;padding:10px 14px 6px}
+.cm{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:8px;padding:7px 14px;border-top:1px solid #2c2c2c;font-size:12.5px;align-items:baseline;cursor:pointer}
+.cm:hover{background:#2f2f33}.cm.on{background:#2d2d38;box-shadow:inset 3px 0 0 var(--pur)}
+.cm code{font:11.5px var(--mono);color:var(--ora)}.cm .m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cm.on .m{white-space:normal}
+.cm .w2{color:var(--fa);font-size:11.5px;white-space:nowrap}
+.cm .fl{grid-column:2/-1;font:11.5px var(--mono);color:var(--mu);display:flex;flex-direction:column;gap:2px;padding-top:2px}.cm .fl b{color:var(--grn);font-weight:500}.cm .fl s{color:var(--red);text-decoration:none}.cm .by{font:11.5px var(--ui);color:var(--fa)}
+.gl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:7px 14px;border-top:1px solid #2c2c2c;font-size:12.5px;cursor:pointer;align-items:center}.gl:hover{background:#2b2738}
+.gl .n{font:500 12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gl small{color:var(--fa)}
+.empty{padding:14px;color:var(--mu);font-size:13px;display:flex;flex-direction:column;gap:8px}.empty b{color:var(--tx)}
+.zc{position:absolute;right:8px;top:2px;z-index:3;display:flex;align-items:center;gap:3px;background:#262626;padding:2px}.zc .btn{padding:1px 8px;font-size:12px}.zc span{font:600 11.5px var(--ui);color:var(--mu);min-width:40px;text-align:center}
+.tip{position:fixed;z-index:20;pointer-events:none;background:#111;border:1px solid var(--bd);border-radius:6px;padding:6px 9px;font-size:12px;max-width:300px;box-shadow:0 4px 14px #0008;opacity:0;transition:opacity .08s}
+.tip.on{opacity:1}.tip b{display:block;font:600 12px var(--mono)}.tip span{color:var(--mu)}
+.spec{margin-top:18px;border-top:1px solid var(--bd);padding-top:12px;color:var(--mu);font-size:13px;max-width:100ch}
+.spec h2{font:600 14px var(--ui);color:var(--tx);margin:0 0 6px}.spec li{margin:2px 0}
+@media (max-width:1180px){.main{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none}}
+@media (max-width:760px){.board{grid-template-columns:minmax(0,1fr)}.lanes{display:none}.glance{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<div class="page">
+<h1>Branch tree</h1>
+<p class="lead">Interactive spec on invented sample data. Cards and lanes match the current Branch tree. Click a card, a commit tick or a merge square, expand the ghost group at the bottom, drag the lanes, Ctrl + scroll to zoom. Details live on the right.</p>
+<div class="glance" id="glance"></div>
+<div class="ctl">
+<button class="btn" type="button" data-z="full" aria-pressed="true">Full</button>
+<button class="btn" type="button" data-z="last" aria-pressed="false">Last 10 days</button>
+<span class="hint">Ctrl + scroll to zoom · drag to pan</span>
+<span class="rng" id="rng"></span>
+</div>
+<div class="ov"><svg id="ov" height="40" role="img" aria-label="Commit activity over time. Drag the highlighted window to change the visible range."></svg></div>
+<div class="main">
+<div class="board" id="board"><div class="rail" id="rail"></div><div class="lanes" id="lanes"></div><div class="zc" role="group" aria-label="Zoom"><button class="btn" type="button" data-z="out" aria-label="Zoom out">−</button><span id="zl">×1.0</span><button class="btn" type="button" data-z="in" aria-label="Zoom in">+</button><button class="btn" type="button" data-z="full">Fit all</button></div></div>
+<aside class="side" id="side" aria-live="polite"></aside>
+</div>
+<div class="spec">
+<h2>What gets built</h2>
+<ul>
+<li><b>Cards:</b> every branch that still exists is a card, open or merged. Cards are grey and turn blue only when selected. Open cards sit in the tree; merged ones sit under History, with a green "✓ MERGED".</li>
+<li><b>Same look as today:</b> cards indented as a tree. Its lane is the bar on the same row: a short stub up at the fork, ticks for commits, a hollow circle at the tip if open, a filled square at the end if merged. A filled square on main marks where it merged. No curved merge lines.</li>
+<li><b>Ghosts (merged and deleted):</b> one group row at the bottom, "✓ 14 merged and deleted ▸", the same pattern as today's "merged, only on GitHub" group. Only branches that no longer exist are ghosts. Collapsed, small hollow purple squares at the merge dates. Expanded, each ghost is a plain row (no card, nothing left to open) with its own lane and a merge square on main.</li>
+<li><b>Details on the right:</b> click a card, lane, commit tick, merge square or ghost. Facts, then commits newest first; click a commit for its files. "Fit to branch" zooms to its life. Esc, Clear or a click outside closes. Selecting never changes the zoom.</li>
+<li><b>Zoom:</b> −/+/Full/Last 10 days, the overview strip window (drag, resize, click), Ctrl + scroll zooms at the pointer. Plain scroll never zooms and still scrolls the page. Drag lanes to pan, sideways scroll pans, floating −/+/Fit all on the board. Minimum 3 days, level shown as ×N.</li>
+<li><b>Hover:</b> row highlight, thicker lane, date guide, tooltip on ticks and squares. Nothing dims. Only the clicked selection dims the others.</li>
+<li>Selection, window, expanded group survive a refresh. Keyboard: Tab to cards, Enter/Space to select, Esc to close.</li>
+</ul></div>
+<div class="tip" id="tip" role="tooltip"></div>
+<script>
+(function(){
+var D=30,SNAP=29.2,BASE=Date.UTC(2026,9,24),MIN=3,TOP=44;
+var PAL=["#f783ac","#4cc38a","#f59f45","#e6c84f","#6ea8fe","#4cc9e0","#a78bfa","#ff6b6b"];
+var NAMES=['Sam R.','Jo K.','Maya T.'];
+var $=function(id){return document.getElementById(id)};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function fmt(d){return new Date(BASE+d*864e5).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})}
+function ago(d){var n=Math.round(D-d);return n<1?'today':n+'d ago'}
+var seed=7;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647}
+var POOL=[['src/views/%.ts',[8,60]],['styles.css',[2,30]],['src/model.ts',[3,40]],['test/%.test.ts',[10,70]],['README.md',[1,12]]];
+function hash(){var s='';for(var i=0;i<7;i++)s+='0123456789abcdef'[Math.floor(rnd()*16)];return s}
+function mkc(msg,d,slug){var nf=1+Math.floor(rnd()*3),f=[];for(var i=0;i<nf;i++){var p=POOL[Math.floor(rnd()*POOL.length)];f.push([p[0].replace('%',slug),Math.round(p[1][0]+rnd()*p[1][1]),Math.round(rnd()*8)])}return{h:hash(),msg:msg,who:NAMES[Math.floor(rnd()*3)],d:d,files:f}}
+function mkb(name,days,msgs){var slug=name.split('/').pop();return msgs.map(function(m,i){return mkc(m,days[i],slug)})}
+var B=[
+{k:'main',kind:'trunk',name:'main',commits:mkb('main',[2,5,9,13,17,22,25,27,29],['chore: scaffold','feat: task list','fix: sort order','feat: course totals','docs: setup notes','feat: filters','fix: empty state','chore: bump deps','feat: dark mode'])},
+{k:'feat/export',kind:'open',name:'feat/export',fork:19,tip:28,parent:'main',commits:mkb('feat/export',[24,26,28],['feat: export route','test: export edge cases','feat: CSV export button']),notPushed:2},
+{k:'feat/filters',kind:'open',name:'feat/filters',fork:12,tip:29,parent:'main',commits:mkb('feat/filters',[15,18,21,25,29],['feat: filter model','feat: filter bar','fix: filter reset','test: filter combos','style: filter chips']),wt:true},
+{k:'feat/filters-ui',kind:'open',name:'feat/filters-ui',fork:22,tip:29.2,parent:'feat/filters',commits:mkb('feat/filters-ui',[24,27,29.2],['feat: chip editor','fix: chip overflow','style: chip spacing'])},
+{k:'docs/readme',kind:'open',name:'docs/readme',fork:26,tip:27,parent:'main',commits:mkb('docs/readme',[27],['docs: usage section']),dirty:2},
+{k:'chore/deps',kind:'m',name:'chore/deps',fork:8,end:16,parent:'main',goneRemote:true,commits:mkb('chore/deps',[9,12,14],['chore: bump esbuild','chore: bump vitest','chore: lockfile'])},
+{k:'fix/typo',kind:'m',name:'fix/typo',fork:21,end:23,parent:'main',wt:true,commits:mkb('fix/typo',[22],['fix: typo in empty state'])}
+];
+var GN=[['feat/login',2,3],['fix/nav',1,5],['feat/search',6,8],['docs/api',1,10],['fix/auth-loop',3,14],['chore/lint',2,15],['feat/tags',4,17],['fix/date-parse',1,18],['feat/import',5,20],['fix/toast',1,22],['docs/contrib',2,23],['feat/undo',3,25],['fix/focus-ring',1,27],['feat/shortcuts',4,29]];
+var G=GN.map(function(g,i){var n=g[1],cs=[],slug=g[0].split('/').pop(),pre=g[0].split('/')[0];for(var j=0;j<n;j++){cs.push(mkc((pre==='fix'?'fix: ':pre==='docs'?'docs: ':pre==='chore'?'chore: ':'feat: ')+slug+(n>1?' part '+(j+1):''),g[2]-(n-j)*0.45-0.3,slug))}
+return{k:'g:'+i,kind:'ghost',name:g[0],n:n,end:g[2],fork:cs[0].d-0.4,mh:hash(),parent:'main',commits:cs}});
+var byKey={};B.forEach(function(b){byKey[b.k]=b});G.forEach(function(g){byKey[g.k]=g});
+var ST={sel:null,commit:null,w:[0,D],open:{}};
+try{var s0=JSON.parse(sessionStorage.getItem('bt-spec2')||'null');if(s0&&(s0.sel==null||byKey[s0.sel])){ST=s0}}catch(e){}
+function save(){try{sessionStorage.setItem('bt-spec2',JSON.stringify(ST))}catch(e){}}
+var hov=null,ROWS=[],TOT=0,COLOR={};
+var railEl=$('rail'),lanesEl=$('lanes'),sideEl=$('side'),tipEl=$('tip'),ovEl=$('ov');
+var kidsOf=function(p){return B.filter(function(b){return b.kind==='open'&&b.parent===p})};
+/* rows */
+function buildRows(){var r=[];r.push({k:'main',t:'trunk',h:58,depth:0,b:byKey.main});
+(function walk(p,depth){kidsOf(p).forEach(function(b){r.push({k:b.k,t:'open',h:74,depth:depth,parent:p,b:b});walk(b.k,depth+1)})})('main',1);
+r.push({k:'mh',t:'mh',h:30,depth:0});
+B.filter(function(b){return b.kind==='m'}).forEach(function(b){r.push({k:b.k,t:'m',h:74,depth:0,parent:'main',b:b})});
+var gk='mg';r.push({k:gk,t:'mg',h:40,depth:0,open:!!ST.open[gk]});
+if(ST.open[gk])G.slice().sort(function(a,c){return c.end-a.end}).forEach(function(g){r.push({k:g.k,t:'g',h:42,depth:0,parent:'main',b:g})});
+var y=TOP,ci=0;COLOR={};r.forEach(function(x){x.y=y;x.cy=y+x.h/2;y+=x.h;if(x.t==='trunk')COLOR[x.k]='#dcddde';else if(x.t==='open'||x.t==='m')COLOR[x.k]=PAL[ci++%PAL.length];else if(x.t==='g')COLOR[x.k]='#a78bfa'});
+ROWS=r;TOT=y+6}
+function chips(b){var c='';if(b.notPushed)c+='<span class="chip warn">↑'+b.notPushed+' not pushed</span>';if(b.wt)c+='<span class="chip">checked out here</span>';if(b.dirty)c+='<span class="chip warn">'+b.dirty+' files uncommitted</span>';if(b.goneRemote)c+='<span class="chip" style="color:var(--grn);border-color:#2f6a4f">deleted on GitHub · safe to delete here</span>';return c}
+function idx(k){for(var i=0;i<ROWS.length;i++)if(ROWS[i].k===k)return i;return -1}
+/* rail */
+function buildRail(){var h='<div class="rh"><span>Branch</span><span>Where it lives</span></div><div style="height:10px"></div>';
+ROWS.forEach(function(r,i){var b=r.b,ind=14+Math.min(r.depth,5)*18,sel=ST.sel===r.k;
+var cls='row'+(r.t==='trunk'?' trunk':r.t==='mh'?' mh':r.t==='mg'?' mg':'')+(sel?' sel':'');
+if(r.t==='mg'){h+='<div class="'+cls+'" data-key="mg" tabindex="0" role="button" aria-expanded="'+r.open+'" style="height:'+r.h+'px">✓ <b style="margin:0 4px">'+G.length+'</b> merged and deleted<span style="margin-left:auto">'+(r.open?'▾':'▸')+'</span></div>';return}
+if(r.t==='mh'){h+='<div class="'+cls+'" style="height:'+r.h+'px">History: merged branches</div>';return}
+if(r.t==='trunk'){h+='<div class="'+cls+'" data-key="main" tabindex="0" role="button" style="height:'+r.h+'px"><div class="tr"><b>main</b><small>Main line · '+b.commits.length+' recent commits</small></div></div>';return}
+if(r.t==='g'){h+='<div class="'+cls+'" data-key="'+esc(r.k)+'" tabindex="0" role="button" style="height:'+r.h+'px"><div class="sl"><div><span class="n"><i style="background:'+COLOR[r.k]+'"></i>'+esc(b.name)+'</span><small style="display:block">✓ merged into main · '+fmt(b.end)+(r.t==='g'?' · '+b.n+' commit'+(b.n>1?'s':''):'')+'</small></div></div></div>';return}
+var merged=r.t==='m',idle=merged?'merged '+fmt(b.end):ago(b.tip);
+h+='<div class="'+cls+'" data-key="'+esc(r.k)+'" tabindex="0" role="button" style="height:'+r.h+'px;padding-left:'+ind+'px"><div class="oc'+(merged?' mgd':'')+'"><div class="a">'+(merged?'<span class="m">✓ MERGED · '+b.commits.length+' commit'+(b.commits.length>1?'s':'')+'</span>':'<span class="o">OPEN · '+b.commits.length+' commit'+(b.commits.length>1?'s':'')+'</span>')+'<span>'+idle+'</span></div><span class="n" title="'+esc(b.name)+'">'+esc(b.name)+'</span><div class="w">'+chips(b)+'</div></div></div>'});
+railEl.innerHTML=h;
+var RW=railEl.clientWidth||340,s='<svg width="'+RW+'" height="'+TOT+'" aria-hidden="true">';
+ROWS.forEach(function(r){if(r.t!=='open')return;var pi=idx(r.parent),p=ROWS[pi],topP=p.t==='trunk',left=14+Math.min(r.depth,5)*18,px=topP?22:14+Math.min(p.depth,5)*18+12,y1=topP?p.y+p.h-10:p.y+p.h-8,y2=r.cy;
+s+='<path d="M'+px+' '+y1+'V'+(y2-10)+'Q'+px+' '+y2+' '+(px+10)+' '+y2+'H'+left+'" fill="none" stroke="'+(ST.sel===r.k?'#4a7bd0':'#55555c')+'" stroke-width="2" stroke-linecap="round"/>'});
+railEl.insertAdjacentHTML('beforeend',s+'</svg>');applyHov()}
+/* glance */
+function buildGlance(){var np=B.filter(function(b){return b.notPushed}).length;
+$('glance').innerHTML='<div class="gb"><b>3 open + 1 nested, 2 merged</b><span>Each card is a branch; click one and it turns blue</span></div><div class="gb o"><b>'+np+' branch not pushed</b><span>Work that only exists on this Mac</span></div><div class="gb p"><b>'+G.length+' merged and deleted</b><span>Expand the group at the bottom · '+G.reduce(function(a,g){return a+g.n},0)+' commits</span></div>'}
+/* lanes */
+var geo={PL:10,PW:600,W:700};
+function step(span){return span<=10?1:span<=24?2:span<=50?5:10}
+function tipA(a){return ' data-tip="'+esc(a)+'"'}
+function drawLanes(){
+var W=Math.max(lanesEl.clientWidth,520),PL=10,PR=40,PW=W-PL-PR,w0=ST.w[0],w1=ST.w[1],sp=w1-w0;geo={PL:PL,PW:PW,W:W};
+var X=function(d){return PL+(d-w0)/sp*PW};
+var s='<svg width="'+W+'" height="'+TOT+'" role="img" aria-label="Branch timeline"><defs><clipPath id="cp"><rect x="'+(PL-2)+'" y="0" width="'+(PW+4)+'" height="'+TOT+'"/></clipPath></defs><g>';
+for(var d=Math.floor(w0);d<=w1;d++){if(d%7===0||d%7===1){var xa=Math.max(PL,X(d)),xb=Math.min(PL+PW,X(d+1));if(xb>xa)s+='<rect x="'+xa+'" y="26" width="'+(xb-xa)+'" height="'+(TOT-26)+'" fill="#212123"/>'}}
+var st=step(sp);for(var t=Math.ceil(w0/st)*st;t<=w1;t+=st){var x=X(t);if(x<PL+14||x>PL+PW-14||Math.abs(x-X(SNAP))<36)continue;s+='<line x1="'+x+'" x2="'+x+'" y1="26" y2="'+TOT+'" stroke="#2a2a2a"/><text x="'+x+'" y="23" text-anchor="middle">'+fmt(t)+'</text>'}
+var xn=X(SNAP);if(SNAP>=w0&&SNAP<=w1)s+='<line x1="'+xn+'" x2="'+xn+'" y1="22" y2="'+TOT+'" stroke="#6a6a70" stroke-dasharray="3 4"/><text x="'+(xn-6)+'" y="9" text-anchor="end" style="fill:#dcddde;font-weight:600">newest commit '+fmt(SNAP)+' ▸</text>';
+ROWS.forEach(function(r){s+='<line x1="0" x2="'+W+'" y1="'+(r.y+r.h)+'" y2="'+(r.y+r.h)+'" stroke="#2c2c2c"/>'});
+s+='</g><g clip-path="url(#cp)">';
+var merges=[],pick=ST.sel;
+ROWS.forEach(function(r){var yy=r.cy,k=r.k,b=r.b,col=COLOR[k],dim=pick&&pick!==k&&(r.t==='open'||r.t==='m'||r.t==='g')?.25:1;
+s+='<g class="ln'+(pick===k?' sel':'')+'" data-key="'+(r.t==='mh'?'':esc(k))+'" opacity="'+dim+'"><rect x="0" y="'+r.y+'" width="'+W+'" height="'+r.h+'" fill="transparent"/>';
+if(r.t==='mh'){s+='<text x="'+(PL+6)+'" y="'+(yy+4)+'">squares on main mark where each one merged</text></g>';return}
+if(r.t==='trunk'){s+='<line class="lp" x1="'+PL+'" x2="'+(PL+PW)+'" y1="'+yy+'" y2="'+yy+'" stroke="'+col+'" stroke-width="2" stroke-linecap="round"/>';
+ b.commits.forEach(function(c){var xm=X(c.d);if(xm<PL||xm>PL+PW)return;s+='<line data-commit="'+c.h+'"'+tipA(c.h+'|'+c.msg+' · '+c.who+' · '+fmt(c.d))+' x1="'+xm+'" x2="'+xm+'" y1="'+(yy-9)+'" y2="'+(yy+9)+'" stroke="'+col+'" stroke-width="1.6" opacity=".8"/><rect data-commit="'+c.h+'" x="'+(xm-4)+'" y="'+(yy-10)+'" width="8" height="20" fill="transparent"/>'});
+ s+='</g>';return}
+if(r.t==='mg'){
+ if(!r.open)G.forEach(function(g){var xm=X(g.end);if(xm<PL||xm>PL+PW)return;s+='<rect data-key="'+g.k+'" class="mk'+(pick===g.k?' sel':'')+'"'+tipA(g.name+'|merged and deleted · '+g.n+' commit'+(g.n>1?'s':'')+' · into main '+fmt(g.end))+' x="'+(xm-5)+'" y="'+(yy-5)+'" width="10" height="10" rx="2" fill="#262626" stroke="#a78bfa" stroke-width="1.8" style="cursor:pointer"/>'});
+ s+='</g>';return}
+var open=r.t==='open',strong=open,sw=strong?4:2,xf=X(b.fork),xe=X(open?b.tip:b.end),cutL=xf<PL,xs=Math.max(xf,PL),xe2=Math.max(xe,xs+8);
+if(!cutL)s+='<path d="M'+xf+' '+(yy-(strong?16:11))+'V'+yy+'" stroke="'+col+'" stroke-width="2" fill="none"/>';
+if(cutL&&xe<PL&&open)s+='<line x1="'+PL+'" x2="'+X(SNAP)+'" y1="'+yy+'" y2="'+yy+'" stroke="'+col+'" stroke-width="1.2" stroke-dasharray="1 5" opacity=".55" stroke-linecap="round"/>';
+if(!(cutL&&xe<PL))s+='<line class="lp" x1="'+xs+'" x2="'+xe2+'" y1="'+yy+'" y2="'+yy+'" stroke="'+col+'" stroke-width="'+sw+'" stroke-linecap="round"/>';
+b.commits.forEach(function(c){var xm=X(c.d);if(xm<PL||xm>PL+PW)return;var a=ST.commit===c.h&&pick===k,hh=open?9:7;s+='<line data-commit="'+c.h+'" data-key="'+esc(k)+'"'+tipA(c.h+'|'+c.msg+' · '+c.who+' · '+fmt(c.d))+' x1="'+xm+'" x2="'+xm+'" y1="'+(yy-hh-2)+'" y2="'+(yy-2)+'" stroke="'+(a?'#fff':col)+'" stroke-width="'+(a?3:1.8)+'" opacity="'+(a?1:.9)+'"/><rect data-commit="'+c.h+'" data-key="'+esc(k)+'" x="'+(xm-4)+'" y="'+(yy-hh-4)+'" width="8" height="'+(hh+4)+'" fill="transparent" style="cursor:pointer"/>'});
+if(open){var xn2=X(SNAP);if(xn2-xe2>12)s+='<line x1="'+(xe2+9)+'" x2="'+xn2+'" y1="'+yy+'" y2="'+yy+'" stroke="'+col+'" stroke-width="1.2" stroke-dasharray="1 5" opacity=".55" stroke-linecap="round"/>';s+='<circle cx="'+xe2+'" cy="'+yy+'" r="6.5" fill="#262626" stroke="'+col+'" stroke-width="2.4"/>'}
+else{if(xe>=PL){s+='<rect x="'+(xe2-5)+'" y="'+(yy-5)+'" width="10" height="10" rx="2" fill="'+col+'"/>';merges.push({k:k,x:xe2,col:col,tr:0,tip:b.name+'|merged into main '+fmt(b.end)})}}
+if(cutL&&xe<PL)s+='<text x="'+(PL+4)+'" y="'+(yy-8)+'">◂ '+(open?'last commit '+fmt(b.tip)+', idle since':'merged '+fmt(b.end))+'</text>';else if(cutL)s+='<text x="'+(PL+4)+'" y="'+(yy-8)+'">◂ started '+fmt(b.fork)+'</text>';
+s+='</g>'});
+merges.sort(function(a,c){return a.x-c.x});var lastX=-99;
+merges.forEach(function(m){var nx=m.x;if(nx-lastX<15)nx=lastX+15;lastX=nx;s+='<rect data-key="'+esc(m.k)+'" class="mk'+(pick===m.k?' sel':'')+'"'+tipA(m.tip)+' x="'+(nx-6)+'" y="'+(ROWS[0].cy-6)+'" width="12" height="12" rx="2.5" fill="'+m.col+'" stroke="#262626" stroke-width="2" style="cursor:pointer"/>'});
+s+='</g><g id="guide" visibility="hidden"><line id="gl" y1="26" y2="'+TOT+'" stroke="#8a8a92" stroke-dasharray="2 3"/><text id="gt" y="'+(TOT-6)+'" text-anchor="middle" style="fill:#dcddde;font-weight:600"></text></g></svg>';
+lanesEl.innerHTML=s;applyHov();
+$('rng').textContent=fmt(w0)+' to '+fmt(w1)+' · '+Math.round(sp)+' days';$('zl').textContent='×'+(D/sp).toFixed(1)}
+/* overview */
+var act=[];for(var i=0;i<=D;i++)act[i]=0;
+[].concat(B.reduce(function(a,b){return a.concat(b.commits)},[]),G.reduce(function(a,g){return a.concat(g.commits)},[])).forEach(function(c){act[Math.max(0,Math.min(D,Math.round(c.d)))]++});
+function drawOv(){var W=Math.max(ovEl.clientWidth,300),mx=Math.max.apply(null,act),bw=W/(D+1),s='';
+act.forEach(function(n,i){var h=n?4+n/mx*28:1.5;s+='<rect x="'+(i*bw+1)+'" y="'+(40-h)+'" width="'+(bw-2)+'" height="'+h+'" rx="1" fill="#4a4a52"/>'});
+var x0=ST.w[0]/D*W,x1=ST.w[1]/D*W;
+s+='<rect data-r="bb" x="'+x0+'" y="1" width="'+(x1-x0)+'" height="38" rx="4" fill="#a78bfa" fill-opacity=".14" stroke="#a78bfa" style="cursor:grab"/><rect data-r="bl" x="'+(x0-3)+'" y="8" width="6" height="24" rx="3" fill="#a78bfa" style="cursor:ew-resize"/><rect data-r="br" x="'+(x1-3)+'" y="8" width="6" height="24" rx="3" fill="#a78bfa" style="cursor:ew-resize"/>';
+ovEl.setAttribute('viewBox','0 0 '+W+' 40');ovEl.innerHTML=s}
+function setWin(a,b,noSave){var sp=b-a;if(sp<MIN){var m=(a+b)/2;a=m-MIN/2;b=m+MIN/2;sp=MIN}if(sp>D){a=0;b=D}if(a<0){b-=a;a=0}if(b>D){a-=b-D;b=D}ST.w=[Math.max(0,a),Math.min(D,b)];
+document.querySelector('[data-z=full]').setAttribute('aria-pressed',ST.w[0]<=0.01&&ST.w[1]>=D-0.01);
+document.querySelector('[data-z=last]').setAttribute('aria-pressed',Math.abs(ST.w[0]-(D-10))<0.05&&ST.w[1]>=D-0.01);
+drawLanes();drawOv();if(!noSave)save()}
+/* side panel */
+function commitRow(c,on,key){var f=on?'<div class="fl">'+c.files.map(function(x){return '<span><b>+'+x[1]+'</b> <s>−'+x[2]+'</s> '+esc(x[0])+'</span>'}).join('')+'<span class="by">'+esc(c.who)+' · '+fmt(c.d)+' · '+c.files.length+' file'+(c.files.length>1?'s':'')+' changed</span></div>':'';
+return '<div class="cm'+(on?' on':'')+'" data-commit="'+c.h+'" tabindex="0" role="button" aria-expanded="'+on+'"><code>'+c.h+'</code><span class="m">'+esc(c.msg)+'</span><span class="w2">'+ago(c.d)+'</span>'+f+'</div>'}
+function drawSide(){var k=ST.sel,b=k&&byKey[k];sideEl.classList.toggle('has',!!b);
+if(!b){sideEl.innerHTML='<div class="empty"><b>Nothing selected</b><span>Click a card, a commit tick or a merge square to see its commits here.</span><span>Each card is one branch. Its lane is the bar on the same row. A filled square on main marks where it merged.</span></div>';return}
+var f=[],ch='',cs=b.commits.slice().sort(function(a,c){return c.d-a.d});
+if(b.kind==='trunk')f.push('<span><b>Main line</b> · recent commits shown</span>');
+if(b.kind==='open'){ch='<span class="chip" style="color:var(--blu);border-color:#4a7bd0">open</span>'+chips(b);f.push('<span>forked from <b>'+esc(b.parent)+'</b> on '+fmt(b.fork)+'</span>','<span><b>'+b.commits.length+' commits</b>, last '+fmt(b.tip)+'</span>');if(b.notPushed)f.push('<span style="color:var(--ora)"><b>'+b.notPushed+' commits not pushed</b></span>')}
+if(b.kind==='m'){ch='<span class="chip ok">✓ merged</span>';f.push('<span>merged into <b>main</b> on '+fmt(b.end)+' (the square on that line)</span>','<span>forked '+fmt(b.fork)+' · '+b.commits.length+' commits</span>')}
+if(b.kind==='ghost'){ch='<span class="chip gh">merged and deleted</span>';f.push('<span>merged into <b>main</b> on '+fmt(b.end)+'</span>','<span>merge commit <b style="font-family:var(--mono)">'+b.mh+'</b></span>','<span>'+b.n+' commit'+(b.n>1?'s':'')+' came in with it; the branch itself is gone</span>')}
+sideEl.innerHTML='<div class="sh"><div class="t"><h3>'+esc(b.name)+'</h3><button class="btn" data-a="clr" type="button">Clear</button></div><div class="w">'+ch+'</div><div class="f">'+f.join('')+'</div>'+(b.kind!=='trunk'?'<div class="acts"><button class="btn" data-a="fit" type="button">Fit to branch</button></div>':'')+'</div><div class="sb"><h4>Commits · newest first</h4>'+cs.map(function(c){return commitRow(c,ST.commit===c.h)}).join('')+'</div>'}
+/* selection */
+function select(k,commit){ST.sel=k;ST.commit=commit||null;buildRows();buildRail();drawLanes();drawSide();save()}
+function clear(){if(ST.sel!=null)select(null)}
+/* hover */
+function applyHov(){document.querySelectorAll('.hv').forEach(function(e){e.classList.remove('hv')});if(!hov)return;document.querySelectorAll('[data-key="'+hov+'"]').forEach(function(e){if(e.classList&&(e.classList.contains('ln')||e.classList.contains('mk')))e.classList.add('hv')});railEl.querySelectorAll('.row').forEach(function(r){r.classList.toggle('hl',r.getAttribute('data-key')===hov)})}
+function setHov(k){if(k===hov)return;hov=k;applyHov()}
+function keyOf(t){var e=t.closest&&t.closest('[data-key]');var k=e&&e.getAttribute('data-key');return k||null}
+function showTip(e){var t=e.target.closest&&e.target.closest('[data-tip]');if(!t){tipEl.classList.remove('on');return}var p=t.getAttribute('data-tip').split('|');tipEl.innerHTML='<b>'+esc(p[0])+'</b><span>'+esc(p.slice(1).join('|'))+'</span>';tipEl.style.left=Math.min(e.clientX+14,innerWidth-310)+'px';tipEl.style.top=(e.clientY+14)+'px';tipEl.classList.add('on')}
+/* events */
+var board=$('board'),moved=false,pan=null;
+board.addEventListener('mouseover',function(e){setHov(keyOf(e.target))});
+board.addEventListener('mouseleave',function(){setHov(null);tipEl.classList.remove('on')});
+lanesEl.addEventListener('mousemove',function(e){showTip(e);var g=$('guide');if(!g||pan)return;var r=lanesEl.getBoundingClientRect(),x=e.clientX-r.left;if(x<geo.PL||x>geo.PL+geo.PW){g.setAttribute('visibility','hidden');return}var t=ST.w[0]+(x-geo.PL)/geo.PW*(ST.w[1]-ST.w[0]);g.setAttribute('visibility','visible');$('gl').setAttribute('x1',x);$('gl').setAttribute('x2',x);var gt=$('gt');gt.setAttribute('x',Math.min(Math.max(x,24),geo.W-24));gt.textContent=fmt(t)});
+lanesEl.addEventListener('mouseleave',function(){var g=$('guide');if(g)g.setAttribute('visibility','hidden')});
+lanesEl.addEventListener('pointerdown',function(e){if(e.button!==0)return;pan={x:e.clientX,a:ST.w[0],b:ST.w[1]};moved=false;lanesEl.setPointerCapture&&lanesEl.setPointerCapture(e.pointerId)});
+lanesEl.addEventListener('pointermove',function(e){if(!pan)return;var dx=e.clientX-pan.x;if(Math.abs(dx)>3){moved=true;lanesEl.classList.add('drag');tipEl.classList.remove('on')}if(!moved)return;var dd=-dx/geo.PW*(pan.b-pan.a);setWin(pan.a+dd,pan.b+dd,true)});
+lanesEl.addEventListener('pointerup',function(){if(pan&&moved)save();pan=null;lanesEl.classList.remove('drag')});
+lanesEl.addEventListener('pointercancel',function(){pan=null;lanesEl.classList.remove('drag')});
+function zoomAt(clientX,factor,w0,w1){var r=lanesEl.getBoundingClientRect(),sp=w1-w0,t=w0+Math.max(0,Math.min(1,(clientX-r.left-geo.PL)/geo.PW))*sp,k=(t-w0)/sp,ns=Math.max(MIN,Math.min(D,sp*factor));setWin(t-k*ns,t-k*ns+ns)}
+/* Ctrl + scroll zooms at the pointer. Plain scroll never zooms; sideways scroll pans. */
+lanesEl.addEventListener('wheel',function(e){var w0=ST.w[0],w1=ST.w[1],sp=w1-w0;
+if(e.ctrlKey){e.preventDefault();zoomAt(e.clientX,Math.exp(Math.max(-30,Math.min(30,e.deltaY))*0.045),w0,w1);return}
+if(Math.abs(e.deltaX)>Math.abs(e.deltaY)){e.preventDefault();var dd=e.deltaX/geo.PW*sp;setWin(w0+dd,w1+dd)}},{passive:false});
+lanesEl.addEventListener('click',function(e){if(moved){moved=false;return}var c=e.target.closest&&e.target.closest('[data-commit]'),k=keyOf(e.target);
+if(k==='mg'){ST.open.mg=!ST.open.mg;buildRows();buildRail();drawLanes();save();return}
+if(k){var sk=k;if(c&&!e.target.closest('[data-key]')){sk=c.getAttribute('data-key')||k}select(sk,c?c.getAttribute('data-commit'):null);return}
+if(c){select('main',c.getAttribute('data-commit'));return}clear()});
+railEl.addEventListener('click',function(e){var k=keyOf(e.target);if(!k)return;if(k==='mg'){ST.open.mg=!ST.open.mg;buildRows();buildRail();drawLanes();save();return}select(ST.sel===k?null:k)});
+sideEl.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-a]');if(a){if(a.getAttribute('data-a')==='clr')clear();else{var b=byKey[ST.sel],hi=b.kind==='open'?b.tip:b.end;setWin(b.fork-1.5,hi+1.5)}return}
+var c=e.target.closest&&e.target.closest('.cm');if(c){var h=c.getAttribute('data-commit');ST.commit=ST.commit===h?null:h;drawSide();drawLanes();save()}});
+document.addEventListener('click',function(e){var path=e.composedPath();if(ST.sel!=null&&path.indexOf(board)<0&&path.indexOf(sideEl)<0&&!e.target.closest('.ctl,.ov'))clear()});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){clear();return}var t=e.target;if((e.key==='Enter'||e.key===' ')&&t.getAttribute&&t.getAttribute('role')==='button'&&(railEl.contains(t)||sideEl.contains(t))){e.preventDefault();t.click()}});
+document.querySelectorAll('[data-z]').forEach(function(b){b.addEventListener('click',function(){var z=b.getAttribute('data-z'),a=ST.w[0],c=ST.w[1],m=(a+c)/2,h=(c-a)/2;if(z==='full')setWin(0,D);else if(z==='last')setWin(D-10,D);else if(z==='in')setWin(m-h/1.6,m+h/1.6);else setWin(m-h*1.6,m+h*1.6)})});
+var od=null;
+ovEl.addEventListener('pointerdown',function(e){var t=e.target.getAttribute('data-r'),r=ovEl.getBoundingClientRect(),W=r.width;if(!t){var tt=(e.clientX-r.left)/W*D,h=(ST.w[1]-ST.w[0])/2;setWin(tt-h,tt+h);return}od={m:t,x:e.clientX,a:ST.w[0],b:ST.w[1],W:W};ovEl.setPointerCapture&&ovEl.setPointerCapture(e.pointerId);e.preventDefault()});
+ovEl.addEventListener('pointermove',function(e){if(!od)return;var dt=(e.clientX-od.x)/od.W*D;if(od.m==='bb')setWin(od.a+dt,od.b+dt,true);else if(od.m==='bl')setWin(Math.min(od.a+dt,od.b-MIN),od.b,true);else setWin(od.a,Math.max(od.b+dt,od.a+MIN),true)});
+ovEl.addEventListener('pointerup',function(){if(od)save();od=null});
+var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){buildRail();drawLanes();drawOv()},100)});
+buildRows();buildRail();buildGlance();setWin(ST.w[0],ST.w[1],true);drawSide();
+})();
+</script>
