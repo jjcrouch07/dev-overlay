@@ -11,10 +11,12 @@ import {
   getRemoteHost,
   getHeadCommit,
   isSquashMerged,
+  getTags,
 } from "./git-log";
 import { remoteLabel } from "../remote-label";
 import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
 import { findGhostBranches } from "../graph/ghost-branches";
+import { buildBranchTreeModel } from "../graph/branch-tree-model";
 import { buildFileTree } from "./file-tree";
 import { listWorktrees } from "./repo-scanner";
 import type { RepoDetailData } from "../views/repo-detail-render";
@@ -87,10 +89,12 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
   // already returns null when there is no origin/<trunk> ref, and the checked-out worktree may be on a
   // different branch than trunk entirely.
   const originHash = await getOriginTipHash(repoPath, trunkName);
-  const [ahead, branchSync, remoteHost] = await Promise.all([
+  const ghosts = findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName });
+  const [ahead, branchSync, remoteHost, tags] = await Promise.all([
     originHash && trunkTip ? getAheadCount(repoPath, originHash, trunkTip.tipHash) : 0,
     getBranchSync(repoPath, branchTips),
     getRemoteHost(repoPath),
+    getTags(repoPath),
   ]);
 
   // A squash merge leaves the branch looking unmerged (its commits are not in the target's history), so ask git.
@@ -118,7 +122,21 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
           },
         }
       : {}),
-    ghosts: findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName }),
+    ghosts,
+    branchTree: buildBranchTreeModel({
+      repoName,
+      commits,
+      localTips: branchTips,
+      remoteTips,
+      trunkName,
+      mergeTarget,
+      branchSync,
+      squashMerged,
+      ghosts,
+      checkedOut: rawWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
+      hasOrigin: remoteHost !== null || remoteTips.length > 0,
+      tags,
+    }),
     fileTree,
     worktrees,
     selectedWorktreePath: worktreePath,

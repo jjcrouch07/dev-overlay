@@ -4,6 +4,7 @@ import { dayRangeFor, defaultWeek, lastCommitWeek, type WeekWindow } from "../gr
 import { computeBranchAttention } from "../graph/branch-attention";
 import { remoteWords } from "../remote-label";
 import { tracksFromGraph } from "../graph/build-tracks";
+import type { BranchTreeModel } from "../graph/branch-tree-model";
 import { buildLedger } from "../graph/ledger-model";
 import { highlightFor } from "../graph/ledger-highlight";
 import { buildLedgerScene } from "../graph/ledger-scene";
@@ -66,6 +67,8 @@ export interface RepoDetailData {
   ghosts?: GhostBranch[];
   /** Local branches that are not reachable from the merge target but whose whole change landed on it as one new commit (squash merge). */
   squashMerged?: string[];
+  /** What the Branch tree view draws: every branch, who it forked from, where it merged. */
+  branchTree?: BranchTreeModel;
   /** Open GitHub pull requests, drawn as badges on their branches' tips. */
   openPrs?: OpenPr[];
   /** The last fetch of the remote failed because it would not accept the saved sign-in (or had none). */
@@ -112,6 +115,8 @@ export function repoDetailRenderKey(data: RepoDetailData): string {
     mergeTarget: data.mergeTarget,
     gas: data.gas,
     ghosts: data.ghosts,
+    squashMerged: data.squashMerged,
+    branchTree: data.branchTree,
     openPrs: data.openPrs,
     signInFailed: data.signInFailed,
     glance: data.glance,

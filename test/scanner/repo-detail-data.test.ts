@@ -108,6 +108,11 @@ describe("loadRepoDetail: squash merges", () => {
       await git(repo, "commit", "-q", "-m", "feat: done (squashed)");
       const d = await loadRepoDetail({ repoName: "app", repoPath: repo });
       expect(d.squashMerged).toEqual(["done"]);
+      const tree = d.branchTree!;
+      expect(tree.trunk).toBe("main");
+      expect(tree.branches.map((b) => b.name).sort()).toEqual(["done", "main", "open"]);
+      expect(tree.branches.find((b) => b.name === "done")).toMatchObject({ squash: "main", parent: "main", nOwn: 1 });
+      expect(tree.hasOrigin).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

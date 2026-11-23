@@ -415,3 +415,14 @@ export async function isSquashMerged(worktreePath: string, target: string, branc
   const cherry = await gitOutput(worktreePath, ["cherry", target, squashed]);
   return (cherry ?? "").split("\n").some((line) => line.startsWith("-"));
 }
+
+/** The repo's tags, newest first, with when each was made (ms). Empty when there are none. */
+export async function getTags(worktreePath: string): Promise<{ name: string; ms: number }[]> {
+  const out = await gitOutput(worktreePath, ["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)%09%(creatordate:unix)", "refs/tags"]);
+  if (!out) return [];
+  return out.split("\n").flatMap((line) => {
+    const [name, secs] = line.split("\t");
+    const t = Number(secs);
+    return name && Number.isFinite(t) ? [{ name, ms: t * 1000 }] : [];
+  });
+}
