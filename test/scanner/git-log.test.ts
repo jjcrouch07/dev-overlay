@@ -1,6 +1,6 @@
 // test/scanner/git-log.test.ts
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -220,5 +220,26 @@ describe("pickMergeTarget", () => {
   });
   it("ignores a chosen branch that no longer exists", () => {
     expect(pickMergeTarget(tips, "gone")).toBe("Development");
+  });
+});
+
+describe("git-log: stash", () => {
+  it("leaves stash commits out of the log", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-stash-"));
+    try {
+      const git = (...args: string[]) => execFileAsync("git", args, { cwd: root });
+      await git("init", "-q");
+      await git("config", "user.email", "test@example.com");
+      await git("config", "user.name", "Test");
+      await writeFile(join(root, "a.txt"), "one");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "first");
+      await writeFile(join(root, "a.txt"), "two");
+      await git("stash", "push", "-q", "-m", "scratch");
+      const commits = await getCommitLog(root);
+      expect(commits.map((c) => c.message)).toEqual(["first"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

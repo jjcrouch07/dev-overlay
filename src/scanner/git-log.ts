@@ -9,7 +9,8 @@ export async function getCommitLog(worktreePath: string): Promise<CommitInfo[]> 
   try {
     ({ stdout } = await execFileAsync(
       "git",
-      ["log", "--all", "--topo-order", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI%x1f%an"],
+      // `git stash` parks its work as commits under refs/stash. They are not branches, so --all must not walk them.
+      ["log", "--exclude=refs/stash", "--all", "--topo-order", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI%x1f%an"],
       { cwd: worktreePath }
     ));
   } catch {
