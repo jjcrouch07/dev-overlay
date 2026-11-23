@@ -398,3 +398,20 @@ export async function getAheadCount(
     return 0;
   }
 }
+
+/**
+ * Whether `branch` was squash-merged (or cherry-picked) into `target`: its whole change is on `target` as one commit that
+ * has a different hash, so reachability says the branch is unmerged. The branch's net change is rebuilt as a single commit
+ * on top of the merge-base, and `git cherry` says whether `target` holds a commit with the same patch (a "-" line).
+ * False on any failure, and for a branch already reachable from `target` (that is an ordinary merge).
+ */
+export async function isSquashMerged(worktreePath: string, target: string, branch: string): Promise<boolean> {
+  const base = await gitOutput(worktreePath, ["merge-base", target, branch]);
+  const tree = await gitOutput(worktreePath, ["rev-parse", `${branch}^{tree}`]);
+  if (!base || !tree) return false;
+  if ((await countCommits(worktreePath, [`${target}..${branch}`])) === 0) return false;
+  const squashed = await gitOutput(worktreePath, ["commit-tree", tree, "-p", base, "-m", "squash probe"]);
+  if (!squashed) return false;
+  const cherry = await gitOutput(worktreePath, ["cherry", target, squashed]);
+  return (cherry ?? "").split("\n").some((line) => line.startsWith("-"));
+}

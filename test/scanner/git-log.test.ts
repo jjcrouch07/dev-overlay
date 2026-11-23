@@ -14,6 +14,7 @@ import {
   getHeadCommit,
   getAheadCount,
   getGithubRemote,
+  isSquashMerged,
 } from "../../src/scanner/git-log";
 
 const execFileAsync = promisify(execFile);
@@ -238,6 +239,41 @@ describe("git-log: stash", () => {
       await git("stash", "push", "-q", "-m", "scratch");
       const commits = await getCommitLog(root);
       expect(commits.map((c) => c.message)).toEqual(["first"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("git-log: squash merges", () => {
+  it("spots a branch whose change landed on the target as one new commit", async () => {
+    const root = await mkdtemp(join(tmpdir(), "coding-dashboard-squash-"));
+    try {
+      const git = (...args: string[]) => execFileAsync("git", args, { cwd: root });
+      await git("init", "-q", "-b", "main");
+      await git("config", "user.email", "test@example.com");
+      await git("config", "user.name", "Test");
+      await writeFile(join(root, "a.txt"), "base\n");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "base");
+      await git("checkout", "-q", "-b", "feature/x");
+      await writeFile(join(root, "b.txt"), "one\n");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "x1");
+      await writeFile(join(root, "c.txt"), "two\n");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "x2");
+      await git("checkout", "-q", "-b", "feature/open", "main");
+      await writeFile(join(root, "d.txt"), "unmerged\n");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "open1");
+      await git("checkout", "-q", "main");
+      await git("-c", "merge.ff=true", "merge", "--squash", "feature/x"); // a global merge.ff=false would refuse --squash
+      await git("commit", "-q", "-m", "feat: x (squashed)");
+      expect(await isSquashMerged(root, "main", "feature/x")).toBe(true);
+      expect(await isSquashMerged(root, "main", "feature/open")).toBe(false);
+      expect(await isSquashMerged(root, "main", "main")).toBe(false);
+      expect(await isSquashMerged(root, "main", "no-such-branch")).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
