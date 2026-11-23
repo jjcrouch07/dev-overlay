@@ -936,6 +936,15 @@
 .cd-graph-svg text.cd-ledger-pill-text.cd-ledger-pill-merged { fill: var(--color-green); }
 .cd-graph-svg text.cd-ledger-pill-text.cd-ledger-pill-unmerged { fill: var(--color-orange); }
 .cd-graph-svg g.cd-ledger-row-feed > rect.cd-ledger-hit { fill: var(--background-modifier-hover); fill-opacity: 0.6; }
+/* Smooth the hover focus: ticks fade between lit and stepped-back, rows tint in, and the highlight layer fades in
+   instead of popping. Ease-out, short, so it still feels immediate. Skipped for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .cd-graph-svg g.cd-tick { transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .cd-graph-svg g.cd-tick line { transition: stroke 160ms ease-out; }
+  .cd-graph-svg rect.cd-ledger-hit { transition: fill 140ms ease-out, fill-opacity 140ms ease-out; }
+  .cd-graph-svg g.cd-ledger-highlight > * { animation: cd-ledger-fade-in 160ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+  @keyframes cd-ledger-fade-in { from { opacity: 0; } to { opacity: 1; } }
+}
 .cd-route-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; padding: 4px 2px; flex-shrink: 0; font-size: 12px; }
 .cd-route-bar.cd-route-idle { color: var(--text-muted); }
 .cd-route-label { color: var(--text-muted); font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; font-weight: 600; }
