@@ -1,7 +1,7 @@
 import hljs from "highlight.js/lib/common";
 import { renderDashboard } from "../views/dashboard-render";
 import { renderRepoDetail, repoDetailRenderKey, type RepoDetailData } from "../views/repo-detail-render";
-import { createBranchTreeState, mountBranchTree, type BranchTreeState } from "../views/branch-tree-draw";
+import { createBranchTreeState, mountBranchTree, type BranchTreeState, type CommitFileLine } from "../views/branch-tree-draw";
 import { createLoadingBar } from "../views/loading-bar";
 import { createManualRefresh } from "../views/manual-refresh";
 import { mountDeleteRepoForm } from "../views/delete-repo-form";
@@ -425,7 +425,9 @@ function drawTree(payload: RepoDetailData): boolean {
   if (key === treeKey) return false;
   treeKey = key;
   unmountTree?.();
-  unmountTree = mountBranchTree(treeEl, payload.branchTree, treeState, { remoteName: payload.remoteName });
+  const repoPath = detailRepo;
+  const loadFiles = async (hash: string): Promise<CommitFileLine[]> => (await getJson<{ files: CommitFileLine[] }>(`/api/commit-files?path=${encodeURIComponent(repoPath)}&hash=${encodeURIComponent(hash)}`)).files;
+  unmountTree = mountBranchTree(treeEl, payload.branchTree, treeState, { remoteName: payload.remoteName, loadFiles });
   return true;
 }
 
