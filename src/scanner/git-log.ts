@@ -9,7 +9,8 @@ export async function getCommitLog(worktreePath: string): Promise<CommitInfo[]> 
   try {
     ({ stdout } = await execFileAsync(
       "git",
-      ["log", "--all", "--topo-order", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI%x1f%an"],
+      // `git stash` parks its work as commits under refs/stash. They are not branches, so --all must not walk them.
+      ["log", "--exclude=refs/stash", "--all", "--topo-order", "--format=%H%x1f%P%x1f%D%x1f%s%x1f%aI%x1f%an"],
       { cwd: worktreePath }
     ));
   } catch {
@@ -396,4 +397,32 @@ export async function getAheadCount(
   } catch {
     return 0;
   }
+}
+
+/**
+ * Whether `branch` was squash-merged (or cherry-picked) into `target`: its whole change is on `target` as one commit that
+ * has a different hash, so reachability says the branch is unmerged. The branch's net change is rebuilt as a single commit
+ * on top of the merge-base, and `git cherry` says whether `target` holds a commit with the same patch (a "-" line).
+ * False on any failure, and for a branch already reachable from `target` (that is an ordinary merge).
+ */
+export async function isSquashMerged(worktreePath: string, target: string, branch: string): Promise<boolean> {
+  const base = await gitOutput(worktreePath, ["merge-base", target, branch]);
+  const tree = await gitOutput(worktreePath, ["rev-parse", `${branch}^{tree}`]);
+  if (!base || !tree) return false;
+  if ((await countCommits(worktreePath, [`${target}..${branch}`])) === 0) return false;
+  const squashed = await gitOutput(worktreePath, ["commit-tree", tree, "-p", base, "-m", "squash probe"]);
+  if (!squashed) return false;
+  const cherry = await gitOutput(worktreePath, ["cherry", target, squashed]);
+  return (cherry ?? "").split("\n").some((line) => line.startsWith("-"));
+}
+
+/** The repo's tags, newest first, with when each was made (ms). Empty when there are none. */
+export async function getTags(worktreePath: string): Promise<{ name: string; ms: number }[]> {
+  const out = await gitOutput(worktreePath, ["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)%09%(creatordate:unix)", "refs/tags"]);
+  if (!out) return [];
+  return out.split("\n").flatMap((line) => {
+    const [name, secs] = line.split("\t");
+    const t = Number(secs);
+    return name && Number.isFinite(t) ? [{ name, ms: t * 1000 }] : [];
+  });
 }

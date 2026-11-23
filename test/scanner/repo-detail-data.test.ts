@@ -86,3 +86,35 @@ describe("loadRepoDetail", () => {
     expect(JSON.parse(JSON.stringify(d))).toEqual(d);
   });
 });
+
+describe("loadRepoDetail: squash merges", () => {
+  it("lists a branch squashed into the trunk, and not one that is still open", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "coding-dashboard-squashed-")));
+    try {
+      const repo = join(root, "app");
+      await mkdir(repo);
+      await git(repo, "init", "-q", "-b", "main");
+      await writeFile(join(repo, "a.txt"), "base\n");
+      await git(repo, "add", "-A");
+      await git(repo, "commit", "-q", "-m", "base");
+      for (const [branch, file] of [["done", "d.txt"], ["open", "o.txt"]]) {
+        await git(repo, "checkout", "-q", "-b", branch, "main");
+        await writeFile(join(repo, file), "x\n");
+        await git(repo, "add", "-A");
+        await git(repo, "commit", "-q", "-m", `work on ${branch}`);
+      }
+      await git(repo, "checkout", "-q", "main");
+      await git(repo, "-c", "merge.ff=true", "merge", "--squash", "done"); // global merge.ff=false would refuse --squash
+      await git(repo, "commit", "-q", "-m", "feat: done (squashed)");
+      const d = await loadRepoDetail({ repoName: "app", repoPath: repo });
+      expect(d.squashMerged).toEqual(["done"]);
+      const tree = d.branchTree!;
+      expect(tree.trunk).toBe("main");
+      expect(tree.branches.map((b) => b.name).sort()).toEqual(["done", "main", "open"]);
+      expect(tree.branches.find((b) => b.name === "done")).toMatchObject({ squash: "main", parent: "main", nOwn: 1 });
+      expect(tree.hasOrigin).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

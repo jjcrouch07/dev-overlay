@@ -122,3 +122,30 @@ body {
   opacity: 0.5;
   cursor: default;
 }
+.cd-web-views {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 6px;
+}
+.cd-web-views button {
+  font: inherit;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.cd-web-views button[aria-pressed="true"] {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+/* The branch tree scrolls inside its own card; it sits outside .cd-web-detail so that element's button styles do not reach it. */
+.cd-web-tree {
+  height: calc(100vh - 72px);
+  overflow: auto;
+}
+.cd-web-tree[hidden],
+.cd-web-detail[hidden] {
+  display: none;
+}
