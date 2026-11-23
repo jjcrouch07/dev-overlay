@@ -316,14 +316,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const PR = W > 640 ? 110 : 36;
     const PW = W - PL - PR;
     const X = (t: number): number => PL + ((t - w0) / (w1 - w0)) * PW;
-    let hiddenAfter = 0;
-    rows = all.filter((r) => {
-      if (r.b && !A.info.get(r.b.name)!.trunkish && r.b.forkMs && r.b.forkMs > w1) {
-        hiddenAfter++;
-        return false;
-      }
-      return true;
-    });
+    // Every card stays, wherever the time window is. A branch outside the window gets an arrow on its lane instead.
+    rows = all;
     let y = TOP;
     for (const r of rows) {
       r.y = y;
@@ -385,7 +379,9 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const pi = idx[r.parentKey];
       if (pi == null) return;
       const p = rows[pi];
-      const col = state.selected === r.key ? "#4a7bd0" : "#55555c";
+      const openB = r.kind === "open";
+      const base = openB ? "#4a7bd0" : "#55555c";
+      const col = state.selected === r.key ? "#4a7bd0" : base;
       const topP = p.kind === "trunk" || p.kind === "rel";
       const left = r.kind === "trunk" || r.kind === "rel" ? 12 : 14 + Math.min(r.depth ?? 0, 5) * 18;
       const px = topP ? 22 : 14 + Math.min(p.depth ?? 0, 5) * 18 + 12;
@@ -395,7 +391,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         if (topP) el(rs, "line", { x1: 22, x2: 22, y1: p.y + p.h - 4, y2: r.y + 4, stroke: "#6a6a72", "stroke-width": 2 });
         return;
       }
-      el(rs, "path", { d: `M${px} ${y1}V${y2 - 10}Q${px} ${y2} ${px + 10} ${y2}H${left}`, fill: "none", stroke: col, "stroke-width": 2, "stroke-linecap": "round", class: "bt-cn", "data-bk": r.key });
+      el(rs, "path", { d: `M${px} ${y1}V${y2 - 10}Q${px} ${y2} ${px + 10} ${y2}H${left}`, fill: "none", stroke: col, "stroke-width": openB ? 2 : 1.4, "stroke-linecap": "round", class: "bt-cn", "data-bk": r.key, "data-col": base });
     });
 
     /* lanes */
@@ -498,6 +494,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const tr = idx[gh.into];
           if (tr != null) merges.push({ i, tr, x: xe2, col: "#a78bfa", h: null, k: r.key });
         } else el(g, "text", { x: PL + 4, y: yy - 8, fill: "#7c7f85", "font-size": 10.5 }, `◂ merged ${fmt(gh.ms)}`);
+        if (xf > PL + PW) el(g, "text", { x: PL + PW - 4, y: yy - 8, "text-anchor": "end", fill: "#7c7f85", "font-size": 10.5 }, `starts ${fmt(gh.forkMs ?? first)} ▸`);
         return;
       }
       if (r.kind === "mg" || r.kind === "note" || !r.b) return;
@@ -568,6 +565,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       }
       if (cutL && xe < PL) el(g, "text", { x: PL + 4, y: yy - 8, fill: "#7c7f85", "font-size": 10.5 }, openB ? `◂ last commit ${fmt(I.end ?? SNAP)}, idle since` : `◂ merged ${fmt(I.end ?? SNAP)}`);
       else if (cutL) el(g, "text", { x: PL + 4, y: yy - 8, fill: "#7c7f85", "font-size": 10.5 }, `◂ started ${fmt(b.forkMs ?? SNAP)}`);
+      else if (xf > PL + PW) el(g, "text", { x: PL + PW - 4, y: yy - 8, "text-anchor": "end", fill: "#7c7f85", "font-size": 10.5 }, `starts ${fmt(b.forkMs ?? SNAP)} ▸`);
     });
     merges.sort((a, b) => a.x - b.x);
     /* A merge square sits at the merge's true time. When squares crowd (zoomed out), they step up and down, never sideways. */
@@ -597,7 +595,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     el(gh, "line", { "data-r": "gl", y1: 26, y2: H, stroke: "#8a8a92", "stroke-dasharray": "2 3" });
     el(gh, "text", { "data-r": "gt", y: H - 6, "text-anchor": "middle", fill: "#dcddde", "font-size": 10.5, "font-weight": 600 });
     geo = { PL, PW, w0, w1 };
-    $("rng").textContent = `${fmt(w0)} to ${fmt(w1)}${hiddenAfter ? `  ·  ${plural(hiddenAfter, "branch")} start later` : ""}`;
+    $("rng").textContent = `${fmt(w0)} to ${fmt(w1)}`;
     $("zl").textContent = `×${((tMax - tMin) / (w1 - w0)).toFixed(1)}`;
     paint();
     drawBrush();
@@ -622,7 +620,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       e.classList.toggle("sel", si === i);
       e.classList.toggle("dim", act != null && i !== act && !isT(r));
     });
-    railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#4a7bd0" : "#55555c"));
+    railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#4a7bd0" : (p.getAttribute("data-col") ?? "#55555c")));
     lanesEl.querySelectorAll<SVGElement>(".bt-ln").forEach((g) => {
       const i = Number(g.getAttribute("data-i"));
       g.style.opacity = act != null && i !== act && !isT(rows[i]) ? "0.25" : "1";
