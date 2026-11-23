@@ -12,6 +12,18 @@ export interface TreeCommitGroup {
   go: number;
 }
 
+/** One commit as the details panel lists it. `hash` is the short form. */
+export interface TreeCommit {
+  hash: string;
+  /** First line of the message. */
+  message: string;
+  author: string | null;
+  ms: number;
+}
+
+/** The newest commits kept per branch. `nOwn` still counts them all. */
+export const MAX_TREE_COMMITS = 100;
+
 export interface TreeBranch {
   name: string;
   /** Where the branch exists. */
@@ -25,6 +37,8 @@ export interface TreeBranch {
   forkMs: number | null;
   groups: TreeCommitGroup[];
   nOwn: number;
+  /** The branch's own commits, newest first, at most MAX_TREE_COMMITS. */
+  commits: TreeCommit[];
   /** The branch's tip is on the trunk / on the integration branch. Null for those branches themselves. */
   inMain: boolean | null;
   inDev: boolean | null;
@@ -61,6 +75,10 @@ export interface TreeGhost {
   hash: string;
   /** The merge commit is on GitHub. */
   gh: boolean;
+  /** The commits that came in with the merge, newest first. */
+  commits: TreeCommit[];
+  /** When the branch left its parent, or null when that cannot be told. */
+  forkMs: number | null;
 }
 
 export interface BranchTreeModel {
@@ -113,6 +131,14 @@ const ms = (iso: string | undefined): number => {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(t) ? 0 : t;
 };
+
+const treeCommit = (c: { hash: string; message: string; authorName?: string; authorDate: string }): TreeCommit => ({
+  hash: c.hash.slice(0, 7),
+  message: c.message.split("\n")[0],
+  author: c.authorName ?? null,
+  ms: ms(c.authorDate),
+});
+const newestFirst = (a: TreeCommit, b: TreeCommit): number => b.ms - a.ms;
 
 function reachFrom(byHash: Map<string, CommitInfo>, tips: string[]): Set<string> {
   const seen = new Set<string>();
@@ -210,6 +236,7 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
       forkMs: parent && forkHash ? ms(byHash.get(forkHash)?.authorDate) : null,
       groups,
       nOwn: mine.length,
+      commits: mine.map((h) => treeCommit(byHash.get(h)!)).sort(newestFirst).slice(0, MAX_TREE_COMMITS),
       inMain: name === trunkName ? null : trunkReach.has(tip),
       inDev: targetReach && name !== target ? targetReach.has(tip) : null,
       carried: carried.get(name) ?? null,
@@ -266,6 +293,8 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
     into: owner.get(g.mergeHash) ?? trunkName,
     hash: g.mergeHash.slice(0, 7),
     gh: remoteReach.has(g.mergeHash),
+    commits: g.commits.map(treeCommit).sort(newestFirst).slice(0, MAX_TREE_COMMITS),
+    forkMs: g.fork ? ms(g.fork.authorDate) || null : null,
   }));
 
   const tags = [...(input.tags ?? [])].sort((a, b) => b.ms - a.ms);

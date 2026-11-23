@@ -18,6 +18,7 @@ import {
   getGoneBranches,
   getStashCount,
   getDirtyCount,
+  getCommitFiles,
 } from "../../src/scanner/git-log";
 
 const execFileAsync = promisify(execFile);
@@ -317,6 +318,40 @@ describe("git-log: what is not on any branch or on GitHub", () => {
       expect(await getStashCount(repo)).toBe(1);
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("lists the files a commit changed, with line counts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coding-dashboard-files-"));
+    try {
+      const git = (...args: string[]) => execFileAsync("git", args, { cwd: dir });
+      await git("init", "-q", "-b", "main");
+      await git("config", "user.email", "test@example.com");
+      await git("config", "user.name", "Test");
+      await writeFile(join(dir, "a.txt"), "one\ntwo\n");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "first");
+      await writeFile(join(dir, "a.txt"), "one\nthree\nfour\n");
+      await writeFile(join(dir, "b.bin"), Buffer.from([0, 1, 2, 0, 255]));
+      await git("add", ".");
+      await git("commit", "-q", "-m", "second");
+      const head = (await git("rev-parse", "HEAD")).stdout.trim();
+      const files = await getCommitFiles(dir, head.slice(0, 7));
+      expect(files).toEqual([
+        { path: "a.txt", add: 2, del: 1 },
+        { path: "b.bin", add: null, del: null },
+      ]);
+      await git("checkout", "-q", "-b", "side");
+      await writeFile(join(dir, "c.txt"), "c");
+      await git("add", ".");
+      await git("commit", "-q", "-m", "side");
+      await git("checkout", "-q", "main");
+      await git("merge", "--no-ff", "-q", "-m", "merge side", "side");
+      expect(await getCommitFiles(dir, (await git("rev-parse", "HEAD")).stdout.trim())).toEqual([]);
+      await expect(getCommitFiles(dir, "--output=x")).rejects.toThrow();
+      await expect(getCommitFiles(dir, "ABCDEF1")).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

@@ -11,6 +11,7 @@ import { filterHidden } from "../hidden-repos";
 import { startClaudeCode } from "../actions/claude-launcher";
 import { loadRepoDetail } from "../scanner/repo-detail-data";
 import { readFileForViewer, readFullTextForCopy } from "../scanner/file-content";
+import { getCommitFiles } from "../scanner/git-log";
 import { readFocusedCwd } from "./focus";
 import { createSettingsStore } from "./settings-store";
 import { createRepoServices } from "./repo-services";
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
       },
       readFile: readFileForViewer,
       readFullText: readFullTextForCopy,
+      getCommitFiles,
       assets,
       allowedHosts: () => [`127.0.0.1:${port}`, `localhost:${port}`],
     })

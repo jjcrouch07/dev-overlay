@@ -60,6 +60,10 @@ describe("server", () => {
       },
       readFile: async (path) => ({ isBinary: false, content: `read ${path}` }),
       readFullText: async (path) => `full ${path}`,
+      getCommitFiles: async (path, hash) => {
+        if (hash === "deadbee") throw new Error("unknown");
+        return [{ path: `${path}:${hash}`, add: 3, del: null }];
+      },
       startClaude: async (path) => {
         started.push(path);
       },
@@ -238,6 +242,31 @@ describe("server", () => {
       const res = await get("path=" + encodeURIComponent("/v/HCS/forms"));
       expect(res.status).toBe(500);
       expect(((await res.json()) as { error: string }).error).toBe("git is not installed");
+    });
+  });
+
+  describe("commit files", () => {
+    const get = (path: string, hash: string) => fetch(`${base}/api/commit-files?path=${encodeURIComponent(path)}&hash=${encodeURIComponent(hash)}`);
+
+    it("lists a commit's files for a scanned repo", async () => {
+      const res = await get("/v/HCS/forms", "abc1234");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ files: [{ path: "/v/HCS/forms:abc1234", add: 3, del: null }] });
+    });
+
+    it("refuses a repo the dashboard does not list, and a hash that is not hex", async () => {
+      expect((await get("/etc", "abc1234")).status).toBe(400);
+      expect((await get("/v/HCS/forms", "--output=/tmp/x")).status).toBe(400);
+      expect((await get("/v/HCS/forms", "ABC1234")).status).toBe(400);
+      expect((await get("/v/HCS/forms", "abc")).status).toBe(400);
+    });
+
+    it("answers 404 when git does not know the commit", async () => {
+      expect((await get("/v/HCS/forms", "deadbee")).status).toBe(404);
+    });
+
+    it("only answers GET", async () => {
+      expect((await fetch(`${base}/api/commit-files?path=x&hash=abc1234`, { method: "POST" })).status).toBe(405);
     });
   });
 

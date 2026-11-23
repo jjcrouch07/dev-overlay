@@ -5,6 +5,7 @@ import type { RepoSummary } from "../types";
 import type { LocalRepoDetail } from "../scanner/repo-detail-data";
 import { findFocusedRepo } from "./focus";
 import type { RepoServices } from "./repo-services";
+import type { CommitFile } from "../scanner/git-log";
 
 export interface Asset {
   type: string;
@@ -20,6 +21,8 @@ export interface ServerDeps {
   /** A file's preview, and its whole text for Copy all. Only called with real paths inside a scanned folder. */
   readFile(path: string): Promise<{ isBinary: boolean; content: string; truncated?: boolean }>;
   readFullText(path: string): Promise<string>;
+  /** The files one commit changed. Only called with a scanned repo's path and a hex hash. */
+  getCommitFiles(repoPath: string, hash: string): Promise<CommitFile[]>;
   /** The folder the focused cmux workspace is in, or null when not running under cmux. */
   getFocusedCwd(): Promise<string | null>;
   /** Remembers the folder cmux says is focused (null when it is outside every scanned repo). Pushed by `POST /api/focus`. */
@@ -200,6 +203,19 @@ export function createHandler(deps: ServerDeps): RequestListener {
         if (!real) return sendJson(res, 400, { error: "Not a file on the dashboard." });
         if (url.searchParams.get("full") === "1") return sendJson(res, 200, { text: await deps.readFullText(real) });
         return sendJson(res, 200, await deps.readFile(real));
+      }
+
+      if (path === "/api/commit-files") {
+        if (method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+        const repo = await repoAt(url.searchParams.get("path"));
+        if (!repo) return sendJson(res, 400, { error: "Not a repo on the dashboard." });
+        const hash = url.searchParams.get("hash") ?? "";
+        if (!/^[0-9a-f]{7,40}$/.test(hash)) return sendJson(res, 400, { error: "Not a commit hash." });
+        try {
+          return sendJson(res, 200, { files: await deps.getCommitFiles(repo.path, hash) });
+        } catch {
+          return sendJson(res, 404, { error: "That commit is not in this repo." });
+        }
       }
 
       if (path === "/api/focus") {

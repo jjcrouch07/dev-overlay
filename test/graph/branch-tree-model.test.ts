@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildBranchTreeModel } from "../../src/graph/branch-tree-model";
+import { buildBranchTreeModel, MAX_TREE_COMMITS } from "../../src/graph/branch-tree-model";
 import type { BranchTip, CommitInfo } from "../../src/types";
 
 const day = (n: number) => `2026-10-${String(n).padStart(2, "0")}T12:00:00Z`;
@@ -45,6 +45,28 @@ describe("buildBranchTreeModel", () => {
     expect(named(m, "feat/open").parent).toBe("feat/a");
     expect(named(m, "feat/open").nOwn).toBe(1);
     expect(named(m, "feat/a").nOwn).toBe(2);
+  });
+
+  it("lists each branch's own commits newest first with short hashes, first line only and the author", () => {
+    const withAuthor = commits.map((x) => (x.hash === "a2" ? { ...x, hash: "a2abcdef0123", message: "second\nbody", authorName: "Sam R." } : x.hash === "D" ? { ...x, parents: ["d1", "a2abcdef0123"] } : x.hash === "o1" ? { ...x, parents: ["a2abcdef0123"] } : x.hash === "a1" ? x : x));
+    const withHash = buildBranchTreeModel({ ...base, commits: withAuthor.map((x) => (x.hash === "a2abcdef0123" ? x : x)), localTips: [tip("main", "R"), tip("dev", "d2"), tip("feat/a", "a2abcdef0123"), tip("feat/open", "o1")] });
+    const own = named(withHash, "feat/a").commits;
+    expect(own.map((x) => x.hash)).toEqual(["a2abcde", "a1"]);
+    expect(own[0]).toEqual({ hash: "a2abcde", message: "second", author: "Sam R.", ms: Date.parse(day(16)) });
+    expect(own[1].author).toBeNull();
+    expect(named(m, "feat/a").commits.map((x) => x.ms)).toEqual([Date.parse(day(16)), Date.parse(day(15))]);
+  });
+
+  it("keeps only the newest MAX_TREE_COMMITS commits but still counts them all in nOwn", () => {
+    const n = MAX_TREE_COMMITS + 20;
+    const long: CommitInfo[] = [];
+    for (let i = n; i >= 1; i--) long.push({ hash: `x${i}`, parents: [i === 1 ? "m" : `x${i - 1}`], refs: [], message: `c${i}`, authorDate: new Date(Date.UTC(2026, 0, 1) + i * 3_600_000).toISOString() });
+    long.push(c("m", [], 1));
+    const lm = buildBranchTreeModel({ repoName: "app", commits: long, localTips: [tip("main", "m"), tip("feat/long", `x${n}`)], remoteTips: [], trunkName: "main", mergeTarget: "main", hasOrigin: false });
+    const b = named(lm, "feat/long");
+    expect(b.nOwn).toBe(n);
+    expect(b.commits).toHaveLength(MAX_TREE_COMMITS);
+    expect(b.commits[0].message).toBe(`c${n}`);
   });
 
   it("reads merges from parents: a branch into dev, dev into main as a release", () => {
@@ -129,7 +151,9 @@ describe("buildBranchTreeModel: ghosts, pulls, stashes", () => {
       hasOrigin: true,
       ghosts: [{ mergeHash: "M", mergedAt: day(5), mergeMessage: "Merge feat/gone: x", name: "feat/gone", commits: [{ hash: "g1", authorDate: day(3), message: "g1" }], tipHash: "g1", fork: null, nested: [] }],
     });
-    expect(m.ghosts).toEqual([{ ms: Date.parse(day(5)), n: 1, name: "feat/gone", into: "main", hash: "M", gh: true }]);
+    expect(m.ghosts).toEqual([
+      { ms: Date.parse(day(5)), n: 1, name: "feat/gone", into: "main", hash: "M", gh: true, commits: [{ hash: "g1", message: "g1", author: null, ms: Date.parse(day(3)) }], forkMs: null },
+    ]);
     expect(m.hops).toEqual([]);
   });
 
