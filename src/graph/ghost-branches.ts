@@ -90,6 +90,13 @@ function reachFrom(byHash: Map<string, CommitInfo>, starts: string[]): Set<strin
   return seen;
 }
 
+/** The branch names an octopus merge ("Merge branches 'a', 'b' and 'c'") lists, one per merged-in parent, or null when the message does not list that many. */
+function octopusNames(message: string, extraParents: number): string[] | null {
+  if (extraParents < 2 || !/^Merge branches /.test(message)) return null;
+  const names = [...message.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  return names.length === extraParents ? names : null;
+}
+
 /** A pull ("Merge branch 'x' of github.com:…") joins two copies of one branch; it is not a branch being merged in. */
 const PULL_MERGE = /^Merge branch '[^']+' of /;
 
@@ -147,43 +154,48 @@ export function findGhostBranches(input: FindGhostsInput): GhostBranch[] {
   const liveNames = new Set([...localTips, ...remoteTips].map((t) => t.name).filter((name) => name !== trunkName));
 
   const found: Array<{ ghost: GhostBranch; inside: Set<string> }> = [];
-  for (const merge of commits.filter((commit) => commit.parents.length === 2).slice(0, maxMerges)) {
-    const [first, second] = merge.parents;
+  // Merges are told apart by their parents, not their subject: a second parent means a branch came in, and an octopus has several.
+  for (const merge of commits.filter((commit) => commit.parents.length >= 2).slice(0, maxMerges)) {
+    const [first, ...sides] = merge.parents;
     const firstLine = merge.message.split("\n")[0];
     if (PULL_MERGE.test(firstLine) || STASH_COMMIT.test(firstLine) || bringsTrunkIn(firstLine, trunkName)) continue;
-    if (liveNames.has(parseBranchName(firstLine).replace(/^origin\//, ""))) continue;
-    if (liveReach.some((reach) => reach.has(second) && !reach.has(merge.hash))) continue;
-    const branch = branchCommits(byHash, logIndex, first, second);
-    if (branch.length === 0) continue;
-    branch.sort((a, b) => (logIndex.get(b) ?? 0) - (logIndex.get(a) ?? 0)); // oldest first
-    const inside = new Set(branch);
+    const listed = octopusNames(firstLine, sides.length);
+    sides.forEach((second, i) => {
+      const named = listed ? listed[i] : parseBranchName(firstLine);
+      if (liveNames.has(named.replace(/^origin\//, ""))) return;
+      if (liveReach.some((reach) => reach.has(second) && !reach.has(merge.hash))) return;
+      const branch = branchCommits(byHash, logIndex, first, second);
+      if (branch.length === 0) return;
+      branch.sort((a, b) => (logIndex.get(b) ?? 0) - (logIndex.get(a) ?? 0)); // oldest first
+      const inside = new Set(branch);
 
-    // The commit the branch grew from: follow its first parents until they leave the branch. A later
-    // merge of the trunk into the branch is a side parent, so it does not move the start.
-    let fork: GhostCommit | null = null;
-    for (let cursor = byHash.get(second); cursor; ) {
-      const parentHash: string | undefined = cursor.parents[0];
-      if (parentHash && inside.has(parentHash)) {
-        cursor = byHash.get(parentHash);
-        continue;
+      // The commit the branch grew from: follow its first parents until they leave the branch. A later
+      // merge of the trunk into the branch is a side parent, so it does not move the start.
+      let fork: GhostCommit | null = null;
+      for (let cursor = byHash.get(second); cursor; ) {
+        const parentHash: string | undefined = cursor.parents[0];
+        if (parentHash && inside.has(parentHash)) {
+          cursor = byHash.get(parentHash);
+          continue;
+        }
+        const parent = parentHash ? byHash.get(parentHash) : undefined;
+        if (parent) fork = ghostCommit(parent);
+        break;
       }
-      const parent = parentHash ? byHash.get(parentHash) : undefined;
-      if (parent) fork = ghostCommit(parent);
-      break;
-    }
 
-    found.push({
-      ghost: {
-        mergeHash: merge.hash,
-        mergedAt: merge.authorDate,
-        mergeMessage: firstLine,
-        name: labelOf(firstLine),
-        commits: branch.map((hash) => ghostCommit(byHash.get(hash)!)),
-        tipHash: second,
-        fork,
-        nested: [],
-      },
-      inside,
+      found.push({
+        ghost: {
+          mergeHash: merge.hash,
+          mergedAt: merge.authorDate,
+          mergeMessage: firstLine,
+          name: listed ? named : labelOf(firstLine),
+          commits: branch.map((hash) => ghostCommit(byHash.get(hash)!)),
+          tipHash: second,
+          fork,
+          nested: [],
+        },
+        inside,
+      });
     });
   }
 

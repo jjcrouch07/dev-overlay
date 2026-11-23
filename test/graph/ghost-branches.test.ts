@@ -84,9 +84,8 @@ describe("findGhostBranches", () => {
     expect(find(golive, [tip("main", "G")]).map((g) => g.name)).toEqual(["dev"]);
   });
 
-  it("ignores octopus merges, root commits, and a second parent already in the first parent's history", () => {
+  it("ignores root commits and a second parent already in the first parent's history", () => {
     const odd: CommitInfo[] = [
-      c("O", ["a", "b", "d"], "2026-10-05T00:00:00Z", "Merge feature/o: octopus"),
       c("S", ["a2", "a1"], "2026-10-04T00:00:00Z", "Merge feature/s: nothing new"),
       c("a2", ["a1"], "2026-10-03T00:00:00Z"),
       c("d", ["a"], "2026-10-02T00:00:00Z"),
@@ -94,7 +93,7 @@ describe("findGhostBranches", () => {
       c("a1", ["a"], "2026-10-01T12:00:00Z"),
       c("a", [], "2026-10-01T00:00:00Z"),
     ];
-    expect(find(odd, [tip("main", "O")])).toEqual([]);
+    expect(find(odd, [tip("main", "S")])).toEqual([]);
   });
 
   it("nests a merge of a deleted branch inside the deleted branch that carried it", () => {
@@ -241,5 +240,32 @@ describe("findGhostBranches", () => {
     expect(g.commits[0]).toEqual({ hash: "f1", authorDate: "2026-10-02T00:00:00Z", message: "first change", authorName: "Pat" });
     expect(g.commits[1].authorName).toBe("Sam");
     expect(g.fork).toMatchObject({ hash: "m1", message: "m1" });
+  });
+});
+
+describe("octopus merges", () => {
+  // O merged three branches at once: a (a1), b (b1) and c (c1). All three were deleted afterwards.
+  const octopus: CommitInfo[] = [
+    c("O", ["m2", "a1", "b1", "c1"], "2026-10-05T00:00:00Z", "Merge branches 'feature/a', 'feature/b' and 'feature/c'"),
+    c("m2", ["m1"], "2026-10-04T00:00:00Z"),
+    c("c1", ["m1"], "2026-10-03T00:00:00Z"),
+    c("b1", ["m1"], "2026-10-02T00:00:00Z"),
+    c("a1", ["m1"], "2026-10-02T00:00:00Z"),
+    c("m1", [], "2026-10-01T00:00:00Z"),
+  ];
+
+  it("finds one ghost per merged-in parent, each named from the message", () => {
+    const ghosts = find(octopus, [tip("main", "O")]);
+    expect(ghosts.map((g) => [g.name, g.tipHash, g.mergeHash])).toEqual([
+      ["feature/a", "a1", "O"],
+      ["feature/b", "b1", "O"],
+      ["feature/c", "c1", "O"],
+    ]);
+    expect(ghosts.map((g) => g.commits.map((x) => x.hash))).toEqual([["a1"], ["b1"], ["c1"]]);
+  });
+
+  it("keeps a parent whose branch still exists out of the ghosts", () => {
+    const ghosts = find(octopus, [tip("main", "O"), tip("feature/b", "b1")]);
+    expect(ghosts.map((g) => g.name)).toEqual(["feature/a", "feature/c"]);
   });
 });
