@@ -304,4 +304,24 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(Math.abs(xs[0] - xs[1])).toBeLessThan(2);
     expect(marks[0].getAttribute("y")).not.toBe(marks[1].getAttribute("y"));
   });
+
+  it("never removes a card when the time window moves past it, and shows an arrow on its lane instead", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, model, state);
+    const cards = () => host.querySelectorAll(".bt-oc").length;
+    const before = cards();
+    // Pan the window to the very start of the history, before either open branch exists.
+    const first = state.range![0];
+    state.range = [first, first + 3 * 864e5];
+    mountBranchTree(host, model, state);
+    expect(cards()).toBe(before);
+    expect(host.textContent).toContain("starts");
+  });
+
+  it("draws the blue tree connectors in the rail for open cards, as the Branch Dashboard did", () => {
+    mountBranchTree(host, model, createBranchTreeState());
+    const cn = [...host.querySelectorAll<SVGElement>(".bt-cn")];
+    expect(cn.length).toBeGreaterThan(0);
+    expect(cn.some((p) => p.getAttribute("stroke") === "#4a7bd0")).toBe(true);
+  });
 });
