@@ -17,7 +17,7 @@ export interface ServerDeps {
   /** Starts Claude Code in a folder. Only ever called with a path from getRepos(). */
   startClaude(path: string): Promise<void>;
   /** One repo's detail page data, for a repo and worktree the server already knows. */
-  getRepoDetail(repo: RepoSummary, worktreePath: string): Promise<LocalRepoDetail>;
+  getRepoDetail(repo: RepoSummary, worktreePath: string, opts?: { fresh?: boolean }): Promise<LocalRepoDetail>;
   /** A file's preview, and its whole text for Copy all. Only called with real paths inside a scanned folder. */
   readFile(path: string): Promise<{ isBinary: boolean; content: string; truncated?: boolean }>;
   readFullText(path: string): Promise<string>;
@@ -194,7 +194,7 @@ export function createHandler(deps: ServerDeps): RequestListener {
         if (worktree !== repo.path && !repo.worktrees.some((w) => w.path === worktree)) {
           return sendJson(res, 400, { error: "Not a worktree of that repo." });
         }
-        return sendJson(res, 200, { detail: await deps.getRepoDetail(repo, worktree) });
+        return sendJson(res, 200, { detail: await deps.getRepoDetail(repo, worktree, { fresh: url.searchParams.get("fresh") === "1" }) });
       }
 
       if (path === "/api/file") {
