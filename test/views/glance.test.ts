@@ -118,6 +118,13 @@ describe("glance summary boxes", () => {
     expect(render({ glance: true, graph: busy }).querySelectorAll(".cd-summary button")).toHaveLength(0);
   });
 
+  it("every toned box carries its own icon, including the all-clear ones", () => {
+    const c = render({ glance: true, graph: busy });
+    const toned = [...c.querySelectorAll(".cd-summary-box")].filter((b) => /cd-summary-(bad|warn|ok)/.test(b.className));
+    expect(toned.length).toBeGreaterThan(0);
+    for (const b of toned) expect(b.querySelector("svg.cd-summary-icon")).not.toBeNull();
+  });
+
   it("without glance the attention banner is unchanged and no boxes render", () => {
     const c = render({ graph: busy, branchSync: [sync("feat/a", 2)] });
     expect(c.querySelector(".cd-summary")).toBeNull();

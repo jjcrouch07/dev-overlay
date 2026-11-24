@@ -210,9 +210,11 @@
   border-radius: 50%;
   background: var(--text-faint);
 }
+/* Shape as well as color: active is solid, recent half full, idle an empty ring, error a diamond. */
 .cd-row-dot-active { background: var(--color-green); }
-.cd-row-dot-recent { background: var(--color-orange); }
-.cd-row-dot-error { background: var(--color-red); }
+.cd-row-dot-recent { background: conic-gradient(var(--color-orange) 0 50%, transparent 50% 100%); box-shadow: inset 0 0 0 1.5px var(--color-orange); }
+.cd-row-dot-idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
+.cd-row-dot-error { background: var(--color-red); border-radius: 2px; transform: rotate(45deg) scale(0.85); }
 /* Fixed column widths keep the branch, message and time lined up from row to row. */
 .cd-row-name {
   flex: 0 1 280px;
@@ -623,8 +625,16 @@
   color: var(--text-muted);
 }
 .cd-summary-n { display: block; font-size: 15px; font-weight: 650; color: var(--text-normal); }
-.cd-summary-bad .cd-summary-n { color: var(--color-red); }
+.cd-summary-box { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px; }
+.cd-summary-icon { width: 14px; height: 14px; align-self: center; flex: none; }
+.cd-summary-n { display: inline; }
+/* work at risk: solid red block. Needs a decision: orange outline. Nothing to do: green outline. */
+.cd-summary-bad { background: var(--color-red); border-color: var(--color-red); color: #1a0d0d; }
+.cd-summary-bad .cd-summary-n { color: #1a0d0d; }
+.cd-summary-warn { border: 1.5px solid var(--color-orange); color: var(--color-orange); }
 .cd-summary-warn .cd-summary-n { color: var(--color-orange); }
+.cd-summary-ok { border-color: var(--color-green); color: var(--color-green); }
+.cd-summary-ok .cd-summary-n { color: var(--color-green); }
 
 /* Magnified drawing (Cmd + scroll) */
 .cd-graph-canvas.cd-magnified { scroll-behavior: auto; }
@@ -902,9 +912,10 @@
 .cd-graph-svg path.cd-ledger-worktree { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
 .cd-graph-svg g.cd-ledger-side-tag rect { stroke-width: 1; }
 .cd-graph-svg g.cd-ledger-side-tag text.cd-ledger-side-tag-text { font-size: 9px; font-family: var(--font-interface); }
-.cd-graph-svg g.cd-ledger-side-tag-local rect { fill: var(--background-primary); stroke: var(--text-error); }
-.cd-graph-svg g.cd-ledger-side-tag-local text.cd-ledger-side-tag-text { fill: var(--text-error); }
-.cd-graph-svg g.cd-ledger-side-tag-remote rect { fill: var(--background-secondary); stroke: var(--background-modifier-border); }
+/* local only = work could be lost: solid red. GitHub only = a plain fact: dashed grey. */
+.cd-graph-svg g.cd-ledger-side-tag-local rect { fill: var(--color-red); stroke: var(--color-red); }
+.cd-graph-svg g.cd-ledger-side-tag-local text.cd-ledger-side-tag-text { fill: #1a0d0d; font-weight: 700; }
+.cd-graph-svg g.cd-ledger-side-tag-remote rect { fill: var(--background-secondary); stroke: var(--text-faint); stroke-dasharray: 3 2; }
 .cd-graph-svg g.cd-ledger-side-tag-remote text.cd-ledger-side-tag-text { fill: var(--text-muted); }
 .cd-graph-svg line.cd-ledger-baseline { stroke: var(--background-modifier-border); stroke-width: 1; pointer-events: none; }
 .cd-graph-svg line.cd-ledger-strand { stroke: var(--cd-lane-color, var(--text-normal)); stroke-opacity: 0.7; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
