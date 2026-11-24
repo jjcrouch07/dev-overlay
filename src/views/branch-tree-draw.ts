@@ -287,7 +287,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     return lines;
   };
   const withFlags = (base: number, lines: number): number => base + (lines ? 26 + (lines - 1) * 22 : 0);
-  const cardH = (b: TreeBranch, depth: number): number => withFlags(88, flagLines(b, 240 - Math.min(depth, 5) * 18));
+  const cardH = (b: TreeBranch, depth: number): number => withFlags(88 + (A.info.get(b.name)?.into ? 20 : 0), flagLines(b, 240 - Math.min(depth, 5) * 18));
   const trunkH = (b: TreeBranch): number => withFlags(72, flagLines(b, 176));
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
   const healthItems = (): [string, boolean, string][] => {
@@ -443,12 +443,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           }
           const ind = 14 + Math.min(r.depth ?? 0, 5) * 18;
           const isMerged = r.kind === "ancestor" || r.kind === "merged";
-          const into = I.into ? ` <span class="bt-into">→ ${esc(I.into)}</span>` : "";
-          const st = isMerged ? `<span class="m" title="${esc(`${b.nOwn ? plural(b.nOwn, "commit") + ", " : ""}merged${I.into ? ` into ${I.into}` : ""}`)}">${I.sq ? "≈ SQUASH-MERGED" : "✓ MERGED"}${into}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
+          const intoLine = isMerged && I.into ? `<div class="bt-into2" title="${esc(`Merged into ${I.into}`)}"><span class="ar">→</span> merged into <b>${esc(I.into)}</b></div>` : "";
+          const st = isMerged ? `<span class="m" title="${esc(`${b.nOwn ? plural(b.nOwn, "commit") + ", " : ""}merged${I.into ? ` into ${I.into}` : ""}`)}">${I.sq ? "≈ SQUASH-MERGED" : "✓ MERGED"}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
           const idle = isMerged ? (I.at ? when(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : (days(b.tipMs) < 1 ? `${rel(b.tipMs)} · ${when(b.tipMs)}` : fmtT(b.tipMs))) : "";
           const idleTitle = isMerged ? (I.at ? `Merged ${fmtT(I.at)}` : "") : b.tipMs ? `Last commit ${fmtT(b.tipMs)}` : "";
           const fl = flagsHtml(b);
-          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div><div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div>${intoLine}<div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
         })
         .join("");
     railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {
