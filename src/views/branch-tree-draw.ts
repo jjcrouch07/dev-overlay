@@ -223,19 +223,19 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     let ghSlot: string;
     if (!R.hasOrigin) ghSlot = '<span class="bt-slot none"></span>';
     else if (gh) ghSlot = `<span class="bt-slot on gh" title="On ${esc(remote)}${behind ? `, ${plural(behind, "commit")} to pull` : ""}">${ico("cloud")}<span class="t">${esc(remote)}</span>${arrow("↓", behind)}</span>`;
-    else ghSlot = `<span class="bt-slot off" title="Not on ${esc(remote)}">${b.gone ? "deleted" : "no copy"}</span>`;
+    else ghSlot = `<span class="bt-slot off" title="Not on ${esc(remote)}${b.gone ? "" : ". The work exists only on this Mac."}">${b.gone ? "deleted" : "no copy"}</span>`;
     const macSlot = mac
       ? `<span class="bt-slot on mac" title="On this Mac${ahead ? `, ${plural(ahead, "commit")} to push` : ""}">${ico("mac")}<span class="t">Mac</span>${arrow("↑", ahead)}</span>`
       : '<span class="bt-slot off" title="Not checked out on this Mac">not here</span>';
     return ghSlot + macSlot;
   };
-  type Flag = { tone: "risk" | "act" | "dirty" | "ok" | "info"; icon: keyof typeof ICONS | null; text: string; title: string };
+  type Flag = { tone: "risk" | "act" | "dirty" | "ok" | "info"; icon: keyof typeof ICONS | null; text: string; title: string; /** Colors the card edge but draws no flag of its own. */ quiet?: boolean };
   /* What needs attention. risk = work could be lost, act = needs a decision, dirty = uncommitted, ok = safe, info = a plain fact. */
   const flagList = (b: TreeBranch): Flag[] => {
     const o: Flag[] = [];
     if (R.hasOrigin) {
       if (b.loc === "local") {
-        if (!b.gone) o.push({ tone: "risk", icon: "warn", text: "not backed up", title: `Not on ${remote}. The work exists only on this Mac.` });
+        if (!b.gone) o.push({ tone: "risk", icon: "warn", text: "not backed up", title: `Not on ${remote}. The work exists only on this Mac.`, quiet: true });
         else if (A.info.get(b.name)?.via) o.push({ tone: "ok", icon: "check", text: "merged · safe to delete", title: `Merged, and ${remote} deleted its copy. Safe to delete here.` });
         else o.push({ tone: "risk", icon: "warn", text: `removed on ${remote}, never merged`, title: `${remote} deleted its copy before it merged. The work is only on this Mac.` });
       }
@@ -251,6 +251,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   };
   const flagsHtml = (b: TreeBranch): string =>
     flagList(b)
+      .filter((f) => !f.quiet)
       .map((f) => `<span class="bt-flag ${f.tone}" title="${esc(f.title)}">${f.icon ? ico(f.icon) : ""}${esc(f.text)}</span>`)
       .join("");
   /* The card's left edge: the most urgent thing on it. */
@@ -259,7 +260,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     return t.includes("risk") ? "risk" : t.includes("act") ? "act" : t.includes("dirty") ? "dirty" : t.includes("ok") ? "done" : "";
   };
   const cardH = (b: TreeBranch): number => {
-    const n = flagList(b).length;
+    const n = flagList(b).filter((f) => !f.quiet).length;
     return 80 + (n ? 24 : 0) + (n > 2 ? 22 : 0);
   };
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
