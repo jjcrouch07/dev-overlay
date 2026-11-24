@@ -168,7 +168,7 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     mountBranchTree(host, m, createBranchTreeState());
     expect(host.querySelectorAll(".bt-oc.mgd")).toHaveLength(1);
     expect(host.textContent).toContain("✓ MERGED");
-    expect(host.textContent).toContain("→ main");
+    expect(host.textContent).toContain("merged into main");
     expect(host.querySelectorAll(".bt-mk").length).toBe(1);
   });
 

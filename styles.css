@@ -1352,3 +1352,5 @@
 .bt-oc .a>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .bt-oc .a>span:last-child{flex:none}
 .bt-oc{overflow:hidden}
+.bt-into2{font-size:11.5px;color:var(--bt-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:-2px}
+.bt-into2 .ar{color:var(--bt-grn);font-weight:700}.bt-into2 b{color:var(--bt-tx);font-weight:600}
