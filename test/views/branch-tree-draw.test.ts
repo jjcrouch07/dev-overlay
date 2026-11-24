@@ -195,6 +195,18 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(row("feat/other").classList.contains("dim")).toBe(true);
   });
 
+  it("shows the time of day on commits and branch cards, with the exact moment on hover", () => {
+    mountBranchTree(host, model, createBranchTreeState());
+    const timeOfDay = /\d{1,2}:\d{2}\s?[AP]M/;
+    const stamp = row("feat/open").querySelector<HTMLElement>(".bt-oc .a span:last-child")!;
+    expect(stamp.title).toMatch(/^Last commit Oct \d+, /);
+    expect(stamp.title).toMatch(timeOfDay);
+    click(row("feat/open"));
+    const when = side().querySelector<HTMLElement>(".bt-cm .w2")!;
+    expect(when.textContent).toMatch(timeOfDay);
+    expect(when.title).toMatch(/ago$/);
+  });
+
   it("hover highlights the pointed-at row and lane without dimming anything", () => {
     mountBranchTree(host, model, createBranchTreeState());
     row("feat/open").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
