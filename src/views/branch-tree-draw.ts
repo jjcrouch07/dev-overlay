@@ -274,7 +274,11 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   };
   const cardH = (b: TreeBranch): number => {
     const n = flagList(b).filter((f) => !f.quiet).length;
-    return 80 + (n ? 24 : 0) + (n > 2 ? 22 : 0);
+    return 88 + (n ? 26 : 0) + (n > 2 ? 22 : 0);
+  };
+  const trunkH = (b: TreeBranch): number => {
+    const n = flagList(b).filter((f) => !f.quiet).length;
+    return 72 + (n ? 26 : 0) + (n > 2 ? 22 : 0);
   };
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
   const healthItems = (): [string, boolean, string][] => {
@@ -333,7 +337,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const kind: Kind = I.trunkish ? "trunk" : I.into ? "ancestor" : "open";
       const fromTrunk = !!(b.target && b.parent && A.by.get(b.parent)?.trunk);
       if (fromTrunk) rows.push({ ...blank, kind: "rel", key: `rel:${b.name}`, b, depth: 0, parentKey: b.parent, h: 56 });
-      rows.push({ ...blank, kind, key: b.name, b, depth, parentKey: fromTrunk ? `rel:${b.name}` : parentKey, h: kind === "trunk" ? 58 : cardH(b) });
+      rows.push({ ...blank, kind, key: b.name, b, depth, parentKey: fromTrunk ? `rel:${b.name}` : parentKey, h: kind === "trunk" ? trunkH(b) : cardH(b) });
       for (const k of (A.kids.get(b.name) ?? []).filter((x) => keep.has(x.name)).sort(openFirst)) walk(k, I.trunkish ? 1 : depth + 1, b.name);
     };
     for (const r of A.roots) walk(r, 0, null);
@@ -426,13 +430,13 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
             const dir = R.direct.direct || R.direct.merges ? ` · ${plural(R.direct.direct, "direct commit")}, ${plural(R.direct.merges, "merge")}` : "";
             const tags = R.tags.n && !R.target ? ` · ${plural(R.tags.n, "tag")}` : "";
             const behind = b.trunk && b.sync && b.sync.behind ? ` · <span class="bt-warnt">${b.sync.behind} behind ${esc(remote)}</span>` : "";
-            return `<div class="bt-row bt-trunk" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-tr"><b>${esc(b.name)}</b><small>${b.trunk ? `Main line${dir}${tags}` : "Integration"}${behind}</small><span class="bt-w" style="margin-left:auto">${chips(b)}</span></div></div>`;
+            return `<div class="bt-row bt-trunk" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-tr"><div class="tl"><b>${esc(b.name)}</b><small>${b.trunk ? `Main line${dir}${tags}` : "Integration"}${behind}</small></div><div class="tw"><div class="bt-slots">${slotsHtml(b)}</div>${flagsHtml(b) ? `<div class="bt-flags">${flagsHtml(b)}</div>` : ""}</div></div></div>`;
           }
           const ind = 14 + Math.min(r.depth ?? 0, 5) * 18;
           const isMerged = r.kind === "ancestor" || r.kind === "merged";
           const into = I.into ? ` <span class="bt-into">→ ${esc(I.into)}</span>` : "";
-          const st = isMerged ? `<span class="m">${I.sq ? "≈ LIKELY SQUASH-MERGED" : "✓ MERGED"}${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}${into}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
-          const idle = isMerged ? (I.at ? fmtT(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : `${rel(b.tipMs)} · ${when(b.tipMs)}`) : "";
+          const st = isMerged ? `<span class="m" title="${esc(b.nOwn ? plural(b.nOwn, "commit") : "")}">${I.sq ? "≈ SQUASH-MERGED" : "✓ MERGED"}${into}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
+          const idle = isMerged ? (I.at ? when(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : `${rel(b.tipMs)} · ${when(b.tipMs)}`) : "";
           const idleTitle = isMerged ? (I.at ? `Merged ${fmtT(I.at)}` : "") : b.tipMs ? `Last commit ${fmtT(b.tipMs)}` : "";
           const fl = flagsHtml(b);
           return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div><div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
