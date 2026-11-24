@@ -47,7 +47,7 @@ const ICONS = {
 const BRANCH_ICON =
   '<svg class="bt-bi" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="4.5" cy="12.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="11.5" cy="5.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 5.3v5.4M11.5 7.3c0 2.2-3 2.2-7 3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const PAL = ["#f783ac", "#4cc38a", "#f59f45", "#e6c84f", "#6ea8fe", "#4cc9e0", "#a78bfa", "#ff6b6b"];
-const RAIL_W = 380;
+const RAIL_W = 400;
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -248,7 +248,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const o: Flag[] = [];
     if (R.hasOrigin) {
       if (b.loc === "local") {
-        if (!b.gone) o.push({ tone: "risk", icon: "warn", text: "not backed up", title: `Not on ${remote}. The work exists only on this Mac.`, quiet: true });
+        if (!b.gone && A.info.get(b.name)?.into) o.push({ tone: "ok", icon: "check", text: "merged", title: `Merged into ${A.info.get(b.name)!.into}, so the work is not only on this Mac.`, quiet: true });
+        else if (!b.gone) o.push({ tone: "risk", icon: "warn", text: "not backed up", title: `Not on ${remote}. The work exists only on this Mac.`, quiet: true });
         else if (A.info.get(b.name)?.via) o.push({ tone: "ok", icon: "check", text: "merged · safe to delete", title: `Merged, and ${remote} deleted its copy. Safe to delete here.` });
         else o.push({ tone: "risk", icon: "warn", text: `removed on ${remote}, never merged`, title: `${remote} deleted its copy before it merged. The work is only on this Mac.`, quiet: true });
       }
@@ -272,14 +273,22 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const t = flagList(b).map((f) => f.tone);
     return t.includes("risk") ? "risk" : t.includes("act") ? "act" : t.includes("dirty") ? "dirty" : t.includes("ok") ? "done" : "";
   };
-  const cardH = (b: TreeBranch): number => {
-    const n = flagList(b).filter((f) => !f.quiet).length;
-    return 88 + (n ? 26 : 0) + (n > 2 ? 22 : 0);
+  /* How many lines the flags take in a box `avail` px wide (a rough text-width estimate, so row heights can be set before layout). */
+  const flagLines = (b: TreeBranch, avail: number): number => {
+    let lines = 0;
+    let used = 0;
+    for (const f of flagList(b).filter((x) => !x.quiet)) {
+      const w = f.text.length * 6.1 + (f.icon ? 15 : 0) + (f.tone === "ok" ? 0 : 14);
+      if (lines === 0 || used + 4 + w > avail) {
+        lines += 1;
+        used = w;
+      } else used += 4 + w;
+    }
+    return lines;
   };
-  const trunkH = (b: TreeBranch): number => {
-    const n = flagList(b).filter((f) => !f.quiet).length;
-    return 72 + (n ? 26 : 0) + (n > 2 ? 22 : 0);
-  };
+  const withFlags = (base: number, lines: number): number => base + (lines ? 26 + (lines - 1) * 22 : 0);
+  const cardH = (b: TreeBranch, depth: number): number => withFlags(88, flagLines(b, 240 - Math.min(depth, 5) * 18));
+  const trunkH = (b: TreeBranch): number => withFlags(72, flagLines(b, 176));
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
   const healthItems = (): [string, boolean, string][] => {
     const br = R.branches.filter((b) => !b.carried);
@@ -337,7 +346,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const kind: Kind = I.trunkish ? "trunk" : I.into ? "ancestor" : "open";
       const fromTrunk = !!(b.target && b.parent && A.by.get(b.parent)?.trunk);
       if (fromTrunk) rows.push({ ...blank, kind: "rel", key: `rel:${b.name}`, b, depth: 0, parentKey: b.parent, h: 56 });
-      rows.push({ ...blank, kind, key: b.name, b, depth, parentKey: fromTrunk ? `rel:${b.name}` : parentKey, h: kind === "trunk" ? trunkH(b) : cardH(b) });
+      rows.push({ ...blank, kind, key: b.name, b, depth, parentKey: fromTrunk ? `rel:${b.name}` : parentKey, h: kind === "trunk" ? trunkH(b) : cardH(b, depth) });
       for (const k of (A.kids.get(b.name) ?? []).filter((x) => keep.has(x.name)).sort(openFirst)) walk(k, I.trunkish ? 1 : depth + 1, b.name);
     };
     for (const r of A.roots) walk(r, 0, null);
@@ -352,12 +361,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const into = A.info.get(b.name)!.into;
       return into && A.info.get(into)?.trunkish ? into : R.trunk;
     };
-    for (const b of local) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: cardH(b) });
+    for (const b of local) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: cardH(b, 1) });
     if (remoteOnly.length) {
       const gk = `mg:${R.name}`;
       rows.push({ ...blank, kind: "mg", key: gk, h: 40, n: remoteOnly.length, open: !!state.open[gk] });
       if (state.open[gk]) {
-        for (const b of remoteOnly.slice(0, 60)) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: cardH(b) });
+        for (const b of remoteOnly.slice(0, 60)) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: cardH(b, 1) });
         if (remoteOnly.length > 60) rows.push({ ...blank, kind: "note", key: "more", h: 30, label: `+ ${remoteOnly.length - 60} more, oldest first hidden` });
       }
     }
@@ -435,8 +444,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const ind = 14 + Math.min(r.depth ?? 0, 5) * 18;
           const isMerged = r.kind === "ancestor" || r.kind === "merged";
           const into = I.into ? ` <span class="bt-into">→ ${esc(I.into)}</span>` : "";
-          const st = isMerged ? `<span class="m" title="${esc(b.nOwn ? plural(b.nOwn, "commit") : "")}">${I.sq ? "≈ SQUASH-MERGED" : "✓ MERGED"}${into}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
-          const idle = isMerged ? (I.at ? when(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : `${rel(b.tipMs)} · ${when(b.tipMs)}`) : "";
+          const st = isMerged ? `<span class="m" title="${esc(`${b.nOwn ? plural(b.nOwn, "commit") + ", " : ""}merged${I.into ? ` into ${I.into}` : ""}`)}">${I.sq ? "≈ SQUASH-MERGED" : "✓ MERGED"}${into}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
+          const idle = isMerged ? (I.at ? when(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : (days(b.tipMs) < 1 ? `${rel(b.tipMs)} · ${when(b.tipMs)}` : fmtT(b.tipMs))) : "";
           const idleTitle = isMerged ? (I.at ? `Merged ${fmtT(I.at)}` : "") : b.tipMs ? `Last commit ${fmtT(b.tipMs)}` : "";
           const fl = flagsHtml(b);
           return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div><div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
