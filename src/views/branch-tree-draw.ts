@@ -34,6 +34,18 @@ export interface BranchTreeOptions {
 const NS = "http://www.w3.org/2000/svg";
 const DAY = 864e5;
 const TOP = 44;
+const ICONS = {
+  cloud: '<path d="M3.5 9.5a2.3 2.3 0 0 1-.3-4.6 3 3 0 0 1 5.7.6 2 2 0 0 1 0 4z" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+  mac: '<rect x="1.5" y="2" width="9" height="6" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4 10.5h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  warn: '<path d="M6 1 11.5 11H.5z" fill="currentColor"/><path d="M6 4.5v3M6 9v.1" stroke="#1a0d0d" stroke-width="1.3" stroke-linecap="round"/>',
+  fork: '<path d="M3 1v4a3 3 0 0 0 3 3h0a3 3 0 0 0 3-3V1M6 8v3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  up: '<path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  check: '<path d="m2 6.5 3 3L10 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  pencil: '<path d="M2 10l.6-2.4L8.5 1.7l1.8 1.8-5.9 5.9z" fill="currentColor"/>',
+  tree: '<rect x="1.5" y="1.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="6.5" y="6.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+} as const;
+const BRANCH_ICON =
+  '<svg class="bt-bi" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="4.5" cy="12.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="11.5" cy="5.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 5.3v5.4M11.5 7.3c0 2.2-3 2.2-7 3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const PAL = ["#f783ac", "#4cc38a", "#f59f45", "#e6c84f", "#6ea8fe", "#4cc9e0", "#a78bfa", "#ff6b6b"];
 const RAIL_W = 380;
 
@@ -199,20 +211,58 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   };
 
   /* chips, health, release facts */
-  const chips = (b: TreeBranch): string => {
+  /* Where a branch lives: two fixed slots, GitHub first and Mac second, so they line up on every card.
+     A missing side is a dashed empty slot. Ahead/behind counts sit in the slot they belong to. */
+  const ico = (name: keyof typeof ICONS): string => `<svg viewBox="0 0 12 12" aria-hidden="true">${ICONS[name]}</svg>`;
+  const slotsHtml = (b: TreeBranch): string => {
     const gh = b.loc === "both" || b.loc === "github";
     const mac = b.loc === "both" || b.loc === "local";
-    let o = "";
-    if (gh) o += `<span class="bt-chip gh">${esc(remote)}</span>`;
-    if (mac) o += '<span class="bt-chip">Mac</span>';
+    const ahead = b.sync?.ahead ?? 0;
+    const behind = b.sync?.behind ?? 0;
+    const arrow = (c: string, n: number): string => (n ? `<span class="ar">${c}${n}</span>` : "");
+    let ghSlot: string;
+    if (!R.hasOrigin) ghSlot = '<span class="bt-slot none"></span>';
+    else if (gh) ghSlot = `<span class="bt-slot on gh" title="On ${esc(remote)}${behind ? `, ${plural(behind, "commit")} to pull` : ""}">${ico("cloud")}<span class="t">${esc(remote)}</span>${arrow("↓", behind)}</span>`;
+    else ghSlot = `<span class="bt-slot off" title="Not on ${esc(remote)}">${b.gone ? "deleted" : "no copy"}</span>`;
+    const macSlot = mac
+      ? `<span class="bt-slot on mac" title="On this Mac${ahead ? `, ${plural(ahead, "commit")} to push` : ""}">${ico("mac")}<span class="t">Mac</span>${arrow("↑", ahead)}</span>`
+      : '<span class="bt-slot off" title="Not checked out on this Mac">not here</span>';
+    return ghSlot + macSlot;
+  };
+  type Flag = { tone: "risk" | "act" | "dirty" | "ok" | "info"; icon: keyof typeof ICONS | null; text: string; title: string };
+  /* What needs attention. risk = work could be lost, act = needs a decision, dirty = uncommitted, ok = safe, info = a plain fact. */
+  const flagList = (b: TreeBranch): Flag[] => {
+    const o: Flag[] = [];
     if (R.hasOrigin) {
-      if (b.loc === "local") o += `<span class="bt-chip warn">${b.gone ? (A.info.get(b.name)!.via ? `deleted on ${esc(remote)}` : `deleted on ${esc(remote)}, unmerged`) : "not pushed"}</span>`;
-      if (b.loc === "github") o += '<span class="bt-chip warn">not on this Mac</span>';
+      if (b.loc === "local") {
+        if (!b.gone) o.push({ tone: "risk", icon: "warn", text: "not backed up", title: `Not on ${remote}. The work exists only on this Mac.` });
+        else if (A.info.get(b.name)?.via) o.push({ tone: "ok", icon: "check", text: "merged · safe to delete", title: `Merged, and ${remote} deleted its copy. Safe to delete here.` });
+        else o.push({ tone: "risk", icon: "warn", text: `removed on ${remote}, never merged`, title: `${remote} deleted its copy before it merged. The work is only on this Mac.` });
+      }
+      if (b.loc === "github") o.push({ tone: "info", icon: null, text: "not checked out", title: `On ${remote}, not checked out on this Mac.` });
     }
-    if (b.wt) o += '<span class="bt-chip unk">worktree</span>';
-    if (b.dirty) o += `<span class="bt-chip warn">${plural(b.dirty, "file")} uncommitted</span>`;
+    const ahead = b.sync?.ahead ?? 0;
+    const behind = b.sync?.behind ?? 0;
+    if (ahead && behind) o.push({ tone: "act", icon: "fork", text: "diverged", title: "Both sides have commits the other lacks." });
+    else if (ahead) o.push({ tone: "act", icon: "up", text: `${ahead} to push`, title: `${plural(ahead, "commit")} not on ${remote} yet.` });
+    if (b.wt) o.push({ tone: "info", icon: "tree", text: "worktree", title: "Checked out in its own worktree, so git will not delete it." });
+    if (b.dirty) o.push({ tone: "dirty", icon: "pencil", text: `${plural(b.dirty, "file")} uncommitted`, title: "Changes on no branch yet." });
     return o;
   };
+  const flagsHtml = (b: TreeBranch): string =>
+    flagList(b)
+      .map((f) => `<span class="bt-flag ${f.tone}" title="${esc(f.title)}">${f.icon ? ico(f.icon) : ""}${esc(f.text)}</span>`)
+      .join("");
+  /* The card's left edge: the most urgent thing on it. */
+  const edgeOf = (b: TreeBranch): string => {
+    const t = flagList(b).map((f) => f.tone);
+    return t.includes("risk") ? "risk" : t.includes("act") ? "act" : t.includes("dirty") ? "dirty" : t.includes("ok") ? "done" : "";
+  };
+  const cardH = (b: TreeBranch): number => {
+    const n = flagList(b).length;
+    return 80 + (n ? 24 : 0) + (n > 2 ? 22 : 0);
+  };
+  const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
   const healthItems = (): [string, boolean, string][] => {
     const br = R.branches.filter((b) => !b.carried);
     const it: [string, boolean, string][] = [];
@@ -269,7 +319,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const kind: Kind = I.trunkish ? "trunk" : I.into ? "ancestor" : "open";
       const fromTrunk = !!(b.target && b.parent && A.by.get(b.parent)?.trunk);
       if (fromTrunk) rows.push({ ...blank, kind: "rel", key: `rel:${b.name}`, b, depth: 0, parentKey: b.parent, h: 56 });
-      rows.push({ ...blank, kind, key: b.name, b, depth, parentKey: fromTrunk ? `rel:${b.name}` : parentKey, h: kind === "trunk" ? 58 : 74 });
+      rows.push({ ...blank, kind, key: b.name, b, depth, parentKey: fromTrunk ? `rel:${b.name}` : parentKey, h: kind === "trunk" ? 58 : cardH(b) });
       for (const k of (A.kids.get(b.name) ?? []).filter((x) => keep.has(x.name)).sort(openFirst)) walk(k, I.trunkish ? 1 : depth + 1, b.name);
     };
     for (const r of A.roots) walk(r, 0, null);
@@ -284,12 +334,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const into = A.info.get(b.name)!.into;
       return into && A.info.get(into)?.trunkish ? into : R.trunk;
     };
-    for (const b of local) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: 74 });
+    for (const b of local) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: cardH(b) });
     if (remoteOnly.length) {
       const gk = `mg:${R.name}`;
       rows.push({ ...blank, kind: "mg", key: gk, h: 40, n: remoteOnly.length, open: !!state.open[gk] });
       if (state.open[gk]) {
-        for (const b of remoteOnly.slice(0, 60)) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: 74 });
+        for (const b of remoteOnly.slice(0, 60)) rows.push({ ...blank, kind: "merged", key: b.name, b, depth: 1, parentKey: hangsOff(b), h: cardH(b) });
         if (remoteOnly.length > 60) rows.push({ ...blank, kind: "note", key: "more", h: 30, label: `+ ${remoteOnly.length - 60} more, oldest first hidden` });
       }
     }
@@ -366,9 +416,11 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           }
           const ind = 14 + Math.min(r.depth ?? 0, 5) * 18;
           const isMerged = r.kind === "ancestor" || r.kind === "merged";
-          const st = isMerged ? `<span class="m">${I.sq ? "≈ LIKELY SQUASH-MERGED" : "✓ MERGED"}${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
+          const into = I.into ? ` <span class="bt-into">→ ${esc(I.into)}</span>` : "";
+          const st = isMerged ? `<span class="m">${I.sq ? "≈ LIKELY SQUASH-MERGED" : "✓ MERGED"}${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}${into}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
           const idle = isMerged ? (I.at ? fmt(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : days(b.tipMs) ? `${days(b.tipMs)}d ago` : "today") : "";
-          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}"><div class="a">${st}<span>${idle}</span></div><span class="n" title="${esc(b.name)}">${esc(b.name)}</span><div class="bt-w">${isMerged ? `<span class="bt-into">→ ${esc(I.into ?? "")}</span>` : ""}${chips(b)}${b.sync && b.sync.ahead ? `<span class="bt-chip warn">↑${b.sync.ahead}</span>` : ""}</div></div></div>`;
+          const fl = flagsHtml(b);
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span>${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div><div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
         })
         .join("");
     railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {

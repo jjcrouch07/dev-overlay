@@ -116,6 +116,37 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(text).toContain("2 stashes");
   });
 
+  it("cards put GitHub first and Mac second on every card, with flags by urgency", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("a", ["m1"], 5), c("b", ["m1"], 6), c("m1", [], 1)],
+      localTips: [tip("main", "m1"), tip("feat/gone", "a"), tip("feat/dirty", "b")],
+      remoteTips: [tip("main", "m1")],
+      trunkName: "main",
+      mergeTarget: "main",
+      gone: ["feat/gone"],
+      dirty: { "feat/dirty": 4 },
+      checkedOut: ["feat/dirty"],
+      hasOrigin: true,
+    });
+    mountBranchTree(host, m, createBranchTreeState());
+    const cards = [...host.querySelectorAll<HTMLElement>(".bt-oc")];
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) {
+      const slots = [...card.querySelectorAll(".bt-slots > .bt-slot")];
+      expect(slots).toHaveLength(2);
+      expect(slots[1]?.textContent).toMatch(/Mac|not here/);
+    }
+    const gone = cards.find((x) => x.textContent?.includes("feat/gone"))!;
+    expect(gone.classList.contains("e-risk")).toBe(true);
+    expect(gone.querySelector(".bt-slots .bt-slot.off")?.textContent).toBe("deleted");
+    expect(gone.querySelector(".bt-flag.risk")?.textContent).toContain("removed on GitHub, never merged");
+    const dirty = cards.find((x) => x.textContent?.includes("feat/dirty"))!;
+    expect(dirty.querySelector(".bt-flag.dirty")?.textContent).toContain("4 files uncommitted");
+    expect(dirty.querySelector(".bt-flag.risk")?.textContent).toContain("not backed up");
+    expect(dirty.querySelector(".bt-bi")).not.toBeNull();
+  });
+
   it("calls the remote by its own name", () => {
     mountBranchTree(host, model, createBranchTreeState(), { remoteName: "GitLab" });
     expect(host.textContent).not.toContain("GitHub");

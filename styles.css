@@ -1295,6 +1295,29 @@
 .bt-w{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:11px}
 .bt-chip{display:inline-block;border:1px solid var(--bt-bd);border-radius:999px;padding:0 7px;font-weight:600;white-space:nowrap}
 .bt-chip.gh{color:var(--bt-pur);border-color:#5a4d8f}.bt-chip.warn{color:var(--bt-red);border-color:#7a3a3a}.bt-chip.unk{color:var(--bt-fa);border-style:dashed}
+/* branch cards: identity (icon in the lane colour), urgency edge, fixed GitHub/Mac slots, flags */
+.bt-oc{display:flex;flex-direction:column;gap:5px;border-left:5px solid var(--bt-edge,#4a4a52);--bt-edge:#4a4a52}
+.bt-oc.e-risk{--bt-edge:var(--bt-red)}.bt-oc.e-act{--bt-edge:var(--bt-ora)}.bt-oc.e-dirty{--bt-edge:#e6c84a}.bt-oc.e-done{--bt-edge:var(--bt-grn)}
+.bt-oc .bn{display:flex;align-items:center;gap:7px;min-width:0}.bt-oc .bn .n{margin:0;min-width:0;color:var(--bt-tx)}
+.bt-bi{width:15px;height:15px;flex:none}
+.bt-oc .a .m .bt-into{color:var(--bt-mu);font-weight:600}
+.bt-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:center}
+.bt-slot{display:flex;align-items:center;gap:5px;height:20px;border-radius:5px;padding:0 6px;font-size:11px;font-weight:600;white-space:nowrap;min-width:0;overflow:hidden}
+.bt-slot svg,.bt-flag svg{width:12px;height:12px;flex:none}
+.bt-slot .t{overflow:hidden;text-overflow:ellipsis}
+.bt-slot.on.gh{background:color-mix(in srgb,var(--bt-pur) 16%,transparent);color:var(--bt-pur)}
+.bt-slot.on.mac{background:color-mix(in srgb,var(--bt-blu) 15%,transparent);color:var(--bt-blu)}
+.bt-slot.off{border:1px dashed #4a4a52;color:var(--bt-fa);font-weight:500}
+.bt-slot.none{visibility:hidden}
+.bt-slot .ar{margin-left:auto;font-family:var(--bt-mono);font-weight:700;color:var(--bt-ora)}
+.bt-flags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
+.bt-flag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap}
+.bt-flag.risk{background:var(--bt-red);color:#1a0d0d;padding:0 6px;border-radius:3px}
+.bt-flag.act{border:1.5px solid var(--bt-ora);color:var(--bt-ora);padding:0 6px;border-radius:999px}
+.bt-flag.dirty{background:color-mix(in srgb,#e6c84a 22%,transparent);color:#e6c84a;padding:0 6px;border-radius:3px}
+.bt-flag.ok{color:var(--bt-grn)}
+.bt-flag.info{color:var(--bt-fa);border:1px dashed var(--bt-fa);padding:0 6px;border-radius:999px}
+.bt-w .bt-slot{min-width:84px}
 .bt-warnt{color:var(--bt-ora);font-weight:600}.bt-okt{color:var(--bt-grn);font-weight:600}
 .bt-lanes{min-width:0;overflow:hidden;cursor:grab;touch-action:pan-y;user-select:none}.bt-lanes.drag{cursor:grabbing}.bt-lanes svg{display:block}
 .bt-lp{transition:stroke-width .12s}.bt-ln.hv .bt-lp{stroke-width:5.5}.bt-mk,.bt-gk{transition:stroke .12s}.bt-mk.hv,.bt-gk.hv{stroke:#fff}
