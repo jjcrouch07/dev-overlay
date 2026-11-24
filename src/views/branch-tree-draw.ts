@@ -48,9 +48,12 @@ const BRANCH_ICON =
   '<svg class="bt-bi" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="4.5" cy="12.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="11.5" cy="5.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 5.3v5.4M11.5 7.3c0 2.2-3 2.2-7 3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const PAL = ["#f783ac", "#4cc38a", "#f59f45", "#e6c84f", "#6ea8fe", "#4cc9e0", "#a78bfa", "#ff6b6b"];
 const RAIL_W = 380;
+const clock = (ms: number): string => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const fmt = (ms: number): string => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+/** "Nov 23, 2:41 PM": the date and the time of day. */
+const fmtT = (ms: number): string => `${fmt(ms)}, ${clock(ms)}`;
 const plural = (n: number, w: string): string => `${n} ${n === 1 ? w : /(s|sh|ch)$/.test(w) ? `${w}es` : `${w}s`}`;
 
 function el(parent: Element | null, tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {
@@ -145,6 +148,16 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const remote = opts.remoteName || "GitHub";
   const NOW = opts.now ?? Date.now();
   const days = (ms: number): number => Math.max(0, Math.round((NOW - ms) / DAY));
+  /** How long ago, to the minute for the first day: "just now", "12m ago", "3h ago", then "2d ago". */
+  const rel = (ms: number): string => {
+    const m = Math.max(0, Math.round((NOW - ms) / 6e4));
+    if (m < 1) return "just now";
+    if (m < 60) return `${m}m ago`;
+    if (m < 1440) return `${Math.round(m / 60)}h ago`;
+    return `${days(ms)}d ago`;
+  };
+  /** A commit's time for a list: just the clock time today, the date and clock before that. */
+  const when = (ms: number): string => (days(ms) < 1 && new Date(ms).toDateString() === new Date(NOW).toDateString() ? clock(ms) : fmtT(ms));
   let SNAP = 0;
   for (const b of R.branches) SNAP = Math.max(SNAP, b.tipMs || 0);
   const A = analyse(R);
@@ -403,11 +416,11 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           if (r.kind === "note") return `<div class="bt-row bt-note" data-i="${i}" style="height:${r.h}px">${esc(r.label)}</div>`;
           if (r.kind === "mh") return `<div class="bt-row bt-mh" style="height:${r.h}px;padding-left:40px" data-i="${i}">${esc(r.label)}</div>`;
           if (r.kind === "gg") return `<div class="bt-row bt-mg" tabindex="0" role="button" aria-expanded="${r.open}" data-i="${i}" style="height:${r.h}px">✓ ${r.n} merged and deleted <span style="margin-left:auto">${r.open ? "▾" : "▸"}</span></div>`;
-          if (r.kind === "ghost" && r.g) return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-sl"><div><span class="n"><i style="background:${COLOR[r.key]}"></i>${esc(r.g.name)}</span><small>✓ merged into ${esc(r.g.into)} · ${fmt(r.g.ms)} · ${plural(r.g.n, "commit")}</small></div></div></div>`;
+          if (r.kind === "ghost" && r.g) return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-sl"><div><span class="n"><i style="background:${COLOR[r.key]}"></i>${esc(r.g.name)}</span><small>✓ merged into ${esc(r.g.into)} · ${fmtT(r.g.ms)} · ${plural(r.g.n, "commit")}</small></div></div></div>`;
           if (!b || !I) return "";
           if (r.kind === "rel") {
             const f = relFacts(b);
-            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-rel"><div class="a">RELEASE PATH</div><b>${esc(b.name)} → ${esc(b.parent)}</b><div class="rs">${f.last ? `last copied ${fmt(f.last.ms)}` : "never copied"}${R.tags.n ? ` · ${plural(R.tags.n, "tag")}` : ""} · <span class="${f.waiting ? "bt-warnt" : "bt-okt"}">${f.waiting ? `${plural(f.waiting, "commit")} not in ${esc(b.parent)} yet` : `all in ${esc(b.parent)}`}</span></div></div></div>`;
+            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-rel"><div class="a">RELEASE PATH</div><b>${esc(b.name)} → ${esc(b.parent)}</b><div class="rs">${f.last ? `last copied ${fmtT(f.last.ms)}` : "never copied"}${R.tags.n ? ` · ${plural(R.tags.n, "tag")}` : ""} · <span class="${f.waiting ? "bt-warnt" : "bt-okt"}">${f.waiting ? `${plural(f.waiting, "commit")} not in ${esc(b.parent)} yet` : `all in ${esc(b.parent)}`}</span></div></div></div>`;
           }
           if (r.kind === "trunk") {
             const dir = R.direct.direct || R.direct.merges ? ` · ${plural(R.direct.direct, "direct commit")}, ${plural(R.direct.merges, "merge")}` : "";
@@ -419,9 +432,10 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const isMerged = r.kind === "ancestor" || r.kind === "merged";
           const into = I.into ? ` <span class="bt-into">→ ${esc(I.into)}</span>` : "";
           const st = isMerged ? `<span class="m">${I.sq ? "≈ LIKELY SQUASH-MERGED" : "✓ MERGED"}${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}${into}</span>` : `<span class="o">OPEN${b.nOwn ? ` · ${plural(b.nOwn, "commit")}` : ""}</span>`;
-          const idle = isMerged ? (I.at ? fmt(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : days(b.tipMs) ? `${days(b.tipMs)}d ago` : "today") : "";
+          const idle = isMerged ? (I.at ? fmtT(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : `${rel(b.tipMs)} · ${when(b.tipMs)}`) : "";
+          const idleTitle = isMerged ? (I.at ? `Merged ${fmtT(I.at)}` : "") : b.tipMs ? `Last commit ${fmtT(b.tipMs)}` : "";
           const fl = flagsHtml(b);
-          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span>${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div><div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div><div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
         })
         .join("");
     railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {
@@ -494,9 +508,9 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
 
     const tipText = (key: string): string => {
       const gh = key.startsWith("g:") ? R.ghosts.find((x) => `g:${x.hash}` === key) : undefined;
-      if (gh) return `${gh.name}\tmerged and deleted · ${plural(gh.n, "commit")} · into ${gh.into} ${fmt(gh.ms)}`;
+      if (gh) return `${gh.name}\tmerged and deleted · ${plural(gh.n, "commit")} · into ${gh.into} ${fmtT(gh.ms)}`;
       const br = A.by.get(key);
-      return br ? `${br.name}\tmerged ${A.info.get(br.name)?.at ? fmt(A.info.get(br.name)!.at!) : ""} into ${A.info.get(br.name)?.into ?? ""}` : "";
+      return br ? `${br.name}\tmerged ${A.info.get(br.name)?.at ? fmtT(A.info.get(br.name)!.at!) : ""} into ${A.info.get(br.name)?.into ?? ""}` : "";
     };
     /** One tick per commit, with a wider invisible target so it can be pointed at and clicked. */
     const ticks = (g: SVGElement, key: string, list: TreeCommit[], y1: number, y2: number, col: string): void => {
@@ -504,7 +518,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         const x = X(c.ms);
         if (x < PL || x > PL + PW) continue;
         const on = state.commit === c.hash && state.selected === key;
-        const tip = `${c.hash}\t${c.message}\t${c.author ? `${c.author} · ` : ""}${fmt(c.ms)}`;
+        const tip = `${c.hash}\t${c.message}\t${c.author ? `${c.author} · ` : ""}${fmtT(c.ms)}`;
         el(g, "line", { x1: x, x2: x, y1, y2, stroke: on ? "#fff" : col, "stroke-width": on ? 3 : 1.6, opacity: on ? 1 : 0.85, class: "bt-tk", "data-bk": key, "data-commit": c.hash, "data-tip": tip });
         el(g, "rect", { x: x - 4, y: y1 - 2, width: 8, height: y2 - y1 + 4, fill: "transparent", class: "bt-tkh", "data-bk": key, "data-commit": c.hash, "data-tip": tip, style: "cursor:pointer" });
       }
@@ -665,7 +679,6 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const keyAttr = (k: string): string => `[data-bk="${k.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`;
   const filesCache = new Map<string, CommitFileLine[] | "error">();
   const filesLoading = new Set<string>();
-  const ago = (ms: number): string => (days(ms) ? `${days(ms)}d ago` : "today");
 
   const paint = (): void => {
     const si = state.selected != null ? idxOf(state.selected) : -1;
@@ -737,12 +750,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const d = A.by.get(k.slice(4));
       if (!d) return null;
       const f = relFacts(d);
-      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last copied to ${esc(d.parent)} ${fmt(f.last.ms)}, ${plural(f.rels.length, "time")} in all` : `never copied to ${esc(d.parent)}`, f.waiting ? `<b>${plural(f.waiting, "commit")}</b> in ${esc(d.name)} that ${esc(d.parent)} does not have yet` : `everything in ${esc(d.name)} is in ${esc(d.parent)}`], commits: [], fit: false };
+      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last copied to ${esc(d.parent)} ${fmtT(f.last.ms)}, ${plural(f.rels.length, "time")} in all` : `never copied to ${esc(d.parent)}`, f.waiting ? `<b>${plural(f.waiting, "commit")}</b> in ${esc(d.name)} that ${esc(d.parent)} does not have yet` : `everything in ${esc(d.name)} is in ${esc(d.parent)}`], commits: [], fit: false };
     }
     if (k.startsWith("g:")) {
       const g = R.ghosts.find((x) => `g:${x.hash}` === k);
       if (!g) return null;
-      return { title: g.name, badges: '<span class="bt-chip gh">merged and deleted</span>', lines: [`merged into <b>${esc(g.into)}</b> on ${fmt(g.ms)}`, `merge commit <b class="mono">${esc(g.hash)}</b>`, `${plural(g.n, "commit")} came in with it. The branch itself is gone.`], commits: g.commits, fit: true };
+      return { title: g.name, badges: '<span class="bt-chip gh">merged and deleted</span>', lines: [`merged into <b>${esc(g.into)}</b> on ${fmtT(g.ms)}`, `merge commit <b class="mono">${esc(g.hash)}</b>`, `${plural(g.n, "commit")} came in with it. The branch itself is gone.`], commits: g.commits, fit: true };
     }
     const b = A.by.get(k);
     const I = A.info.get(k);
@@ -750,10 +763,10 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const fs: string[] = [];
     if (b.trunk) fs.push("main line");
     else if (b.target) fs.push("integration branch");
-    else if (I.into) fs.push(`merged into <b>${esc(I.into)}</b>${I.at ? ` on ${fmt(I.at)}` : ""} (the square on that line)`);
+    else if (I.into) fs.push(`merged into <b>${esc(I.into)}</b>${I.at ? ` on ${fmtT(I.at)}` : ""} (the square on that line)`);
     else fs.push("<b>open</b>, not merged yet");
-    if (b.parent) fs.push(`forked from <b>${esc(b.parent)}</b>${b.forkMs ? ` on ${fmt(b.forkMs)}` : ""}`);
-    if (b.nOwn) fs.push(`${plural(b.nOwn, "commit")}, last ${fmt(b.tipMs ?? SNAP)}`);
+    if (b.parent) fs.push(`forked from <b>${esc(b.parent)}</b>${b.forkMs ? ` on ${fmtT(b.forkMs)}` : ""}`);
+    if (b.nOwn) fs.push(`${plural(b.nOwn, "commit")}, last ${fmtT(b.tipMs ?? SNAP)}`);
     if (b.wt) fs.push("checked out in its own worktree, so git will not let you delete it yet");
     if (b.dirty) fs.push(`<b>${plural(b.dirty, "file")}</b> changed but not committed, on no branch yet`);
     if (I.sq) fs.push(`git sees no merge commit but its changes seem to be in ${esc(I.into)}`);
@@ -774,9 +787,9 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       else if (!f) list = '<span class="ld"><i class="bt-spin"></i>Loading files…</span>';
       else if (!f.length) list = '<span class="ld">No file changes (a merge commit).</span>';
       else list = f.map((x) => `<span>${x.add == null ? "binary" : `<b>+${x.add}</b> <s>−${x.del}</s>`} ${esc(x.path)}</span>`).join("");
-      body = `<div class="fl">${list}<span class="by">${c.author ? `${esc(c.author)} · ` : ""}${fmt(c.ms)}</span></div>`;
+      body = `<div class="fl">${list}<span class="by">${c.author ? `${esc(c.author)} · ` : ""}${fmtT(c.ms)}</span></div>`;
     }
-    return `<div class="bt-cm${on ? " on" : ""}" data-commit="${esc(c.hash)}" tabindex="0" role="button" aria-expanded="${on}"><code>${esc(c.hash)}</code><span class="m">${esc(c.message)}</span><span class="w2">${ago(c.ms)}</span>${body}</div>`;
+    return `<div class="bt-cm${on ? " on" : ""}" data-commit="${esc(c.hash)}" tabindex="0" role="button" aria-expanded="${on}"><code>${esc(c.hash)}</code><span class="m">${esc(c.message)}</span><span class="w2" title="${esc(fmtT(c.ms))} · ${rel(c.ms)}">${when(c.ms)}</span>${body}</div>`;
   };
   const drawSide = (): void => {
     const k = state.selected;
