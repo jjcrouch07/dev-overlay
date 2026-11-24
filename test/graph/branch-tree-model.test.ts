@@ -69,9 +69,18 @@ describe("buildBranchTreeModel", () => {
     expect(b.commits[0].message).toBe(`c${n}`);
   });
 
+  it("records who ran the merge from the merge commit's author", () => {
+    const merge: CommitInfo = { ...c("mg", ["m", "a"], 6), authorName: "Pat" };
+    const made: CommitInfo = { ...c("a", ["m"], 5), authorName: "Sam" };
+    const lm = buildBranchTreeModel({ repoName: "app", commits: [merge, made, c("m", [], 1)], localTips: [tip("main", "mg"), tip("feat/a", "a")], remoteTips: [], trunkName: "main", mergeTarget: "main", hasOrigin: false });
+    expect(lm.hops).toHaveLength(1);
+    expect(lm.hops[0]).toMatchObject({ from: "feat/a", into: "main", by: "Pat" });
+    expect(named(lm, "feat/a").commits[0].author).toBe("Sam");
+  });
+
   it("reads merges from parents: a branch into dev, dev into main as a release", () => {
-    expect(m.hops).toContainEqual({ from: "feat/a", into: "dev", ms: Date.parse(day(17)), hash: "D", kind: "merge" });
-    expect(m.hops).toContainEqual({ from: "dev", into: "main", ms: Date.parse(day(20)), hash: "R", kind: "release" });
+    expect(m.hops).toContainEqual({ from: "feat/a", into: "dev", ms: Date.parse(day(17)), hash: "D", kind: "merge", by: null });
+    expect(m.hops).toContainEqual({ from: "dev", into: "main", ms: Date.parse(day(20)), hash: "R", kind: "release", by: null });
   });
 
   it("says where a branch's tip already is", () => {

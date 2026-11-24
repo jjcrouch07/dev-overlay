@@ -74,6 +74,8 @@ interface Info {
   hash: string | null;
   into: string | null;
   at: number | null;
+  /** Who ran the merge. */
+  by: string | null;
   trunkish: boolean;
   end: number | null;
 }
@@ -119,7 +121,7 @@ function analyse(R: BranchTreeModel): Analysis {
       sq = true;
     }
     const oct = hs[0] && Array.isArray(hs[0].from) ? hs[0].from.filter((n) => n !== b.name) : [];
-    info.set(b.name, { via, sq, oct, hash: hs[0] ? hs[0].hash : null, into, at, trunkish: !!(b.trunk || b.target), end: into ? at || b.tipMs : b.tipMs });
+    info.set(b.name, { via, sq, oct, hash: hs[0] ? hs[0].hash : null, into, at, by: hs[0]?.by ?? null, trunkish: !!(b.trunk || b.target), end: into ? at || b.tipMs : b.tipMs });
   }
   return { by, kids, roots, info };
 }
@@ -273,6 +275,34 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const t = flagList(b).map((f) => f.tone);
     return t.includes("risk") ? "risk" : t.includes("act") ? "act" : t.includes("dirty") ? "dirty" : t.includes("ok") ? "done" : "";
   };
+  /* Who made the branch's commits: distinct author names, most commits first, at most two named. */
+  /* Git author names are free text and sometimes an email address. Show only the part before the @ so no address is drawn on screen. */
+  const nm = (name: string): string => name.replace(/@.*$/, "");
+  const authorsOf = (b: TreeBranch): string[] => {
+    const n = new Map<string, number>();
+    for (const c of b.commits) if (c.author) n.set(nm(c.author), (n.get(nm(c.author)) ?? 0) + 1);
+    return [...n.entries()].sort((a, c) => c[1] - a[1]).map((e) => e[0]);
+  };
+  const authorsText = (b: TreeBranch): string => {
+    const a = authorsOf(b);
+    return a.length > 2 ? `${a[0]}, ${a[1]} +${a.length - 2}` : a.join(", ");
+  };
+  /* The card's "who" line: who made the commits, and for a merged branch who ran the merge. */
+  const whoLine = (b: TreeBranch, mergedBy: string | null): string => {
+    const a = authorsOf(b);
+    const by = mergedBy ? nm(mergedBy) : null;
+    if (!a.length && !by) return "";
+    let html: string;
+    let tip: string;
+    if (by && a.length === 1 && a[0] === by) {
+      html = `commits and merge by <b>${esc(by)}</b>`;
+      tip = `Commits and merge by ${by}`;
+    } else {
+      html = `${a.length ? `commits by <b>${esc(authorsText(b))}</b>` : ""}${a.length && by ? " · " : ""}${by ? `merged by <b>${esc(by)}</b>` : ""}`;
+      tip = `${a.length ? `Commits by ${a.join(", ")}` : ""}${a.length && by ? ". " : ""}${by ? `Merged by ${by}` : ""}`;
+    }
+    return `<div class="bt-who" title="${esc(tip)}">${html}</div>`;
+  };
   /* How many lines the flags take in a box `avail` px wide (a rough text-width estimate, so row heights can be set before layout). */
   const flagLines = (b: TreeBranch, avail: number): number => {
     let lines = 0;
@@ -287,7 +317,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     return lines;
   };
   const withFlags = (base: number, lines: number): number => base + (lines ? 26 + (lines - 1) * 22 : 0);
-  const cardH = (b: TreeBranch, depth: number): number => withFlags(88 + (A.info.get(b.name)?.into ? 20 : 0), flagLines(b, 240 - Math.min(depth, 5) * 18));
+  const cardH = (b: TreeBranch, depth: number): number => withFlags(88 + (A.info.get(b.name)?.into ? 20 : 0) + (authorsOf(b).length || A.info.get(b.name)?.by ? 18 : 0), flagLines(b, 240 - Math.min(depth, 5) * 18));
   const trunkH = (b: TreeBranch): number => withFlags(72, flagLines(b, 176));
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
   const healthItems = (): [string, boolean, string][] => {
@@ -448,7 +478,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const idle = isMerged ? (I.at ? when(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : (days(b.tipMs) < 1 ? `${rel(b.tipMs)} · ${when(b.tipMs)}` : fmtT(b.tipMs))) : "";
           const idleTitle = isMerged ? (I.at ? `Merged ${fmtT(I.at)}` : "") : b.tipMs ? `Last commit ${fmtT(b.tipMs)}` : "";
           const fl = flagsHtml(b);
-          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div>${intoLine}<div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div>${intoLine}${whoLine(b, isMerged ? I.by : null)}<div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
         })
         .join("");
     railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {
@@ -531,7 +561,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         const x = X(c.ms);
         if (x < PL || x > PL + PW) continue;
         const on = state.commit === c.hash && state.selected === key;
-        const tip = `${c.hash}\t${c.message}\t${c.author ? `${c.author} · ` : ""}${fmtT(c.ms)}`;
+        const tip = `${c.hash}\t${c.message}\t${c.author ? `${nm(c.author)} · ` : ""}${fmtT(c.ms)}`;
         el(g, "line", { x1: x, x2: x, y1, y2, stroke: on ? "#fff" : col, "stroke-width": on ? 3 : 1.6, opacity: on ? 1 : 0.85, class: "bt-tk", "data-bk": key, "data-commit": c.hash, "data-tip": tip });
         el(g, "rect", { x: x - 4, y: y1 - 2, width: 8, height: y2 - y1 + 4, fill: "transparent", class: "bt-tkh", "data-bk": key, "data-commit": c.hash, "data-tip": tip, style: "cursor:pointer" });
       }
@@ -776,10 +806,10 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const fs: string[] = [];
     if (b.trunk) fs.push("main line");
     else if (b.target) fs.push("integration branch");
-    else if (I.into) fs.push(`merged into <b>${esc(I.into)}</b>${I.at ? ` on ${fmtT(I.at)}` : ""} (the square on that line)`);
+    else if (I.into) fs.push(`merged into <b>${esc(I.into)}</b>${I.at ? ` on ${fmtT(I.at)}` : ""}${I.by ? ` by <b>${esc(nm(I.by))}</b>` : ""} (the square on that line)`);
     else fs.push("<b>open</b>, not merged yet");
     if (b.parent) fs.push(`forked from <b>${esc(b.parent)}</b>${b.forkMs ? ` on ${fmtT(b.forkMs)}` : ""}`);
-    if (b.nOwn) fs.push(`${plural(b.nOwn, "commit")}, last ${fmtT(b.tipMs ?? SNAP)}`);
+    if (b.nOwn) fs.push(`${plural(b.nOwn, "commit")}${authorsOf(b).length ? ` by <b>${esc(authorsOf(b).join(", "))}</b>` : ""}, last ${fmtT(b.tipMs ?? SNAP)}`);
     if (b.wt) fs.push("checked out in its own worktree, so git will not let you delete it yet");
     if (b.dirty) fs.push(`<b>${plural(b.dirty, "file")}</b> changed but not committed, on no branch yet`);
     if (I.sq) fs.push(`git sees no merge commit but its changes seem to be in ${esc(I.into)}`);
@@ -800,7 +830,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       else if (!f) list = '<span class="ld"><i class="bt-spin"></i>Loading files…</span>';
       else if (!f.length) list = '<span class="ld">No file changes (a merge commit).</span>';
       else list = f.map((x) => `<span>${x.add == null ? "binary" : `<b>+${x.add}</b> <s>−${x.del}</s>`} ${esc(x.path)}</span>`).join("");
-      body = `<div class="fl">${list}<span class="by">${c.author ? `${esc(c.author)} · ` : ""}${fmtT(c.ms)}</span></div>`;
+      body = `<div class="fl">${list}<span class="by">${c.author ? `${esc(nm(c.author))} · ` : ""}${fmtT(c.ms)}</span></div>`;
     }
     return `<div class="bt-cm${on ? " on" : ""}" data-commit="${esc(c.hash)}" tabindex="0" role="button" aria-expanded="${on}"><code>${esc(c.hash)}</code><span class="m">${esc(c.message)}</span><span class="w2" title="${esc(fmtT(c.ms))} · ${rel(c.ms)}">${when(c.ms)}</span>${body}</div>`;
   };

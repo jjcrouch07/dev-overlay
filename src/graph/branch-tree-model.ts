@@ -65,6 +65,8 @@ export interface TreeHop {
   hash: string;
   /** merge: a branch came in. release: the integration branch into the trunk. sync: the trunk or integration branch pulled into another branch. */
   kind: "merge" | "release" | "sync";
+  /** Author of the merge commit: whoever ran the merge (on GitLab and GitHub, whoever pressed merge). Null when git did not say. */
+  by: string | null;
 }
 
 export interface TreeGhost {
@@ -281,9 +283,9 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
         if (!together.includes(from)) together.push(from);
         continue;
       }
-      hops.push({ from, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind });
+      hops.push({ from, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind, by: merge.authorName ?? null });
     }
-    if (together.length > 0) hops.push({ from: together.length === 1 ? together[0] : together, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind: "merge" });
+    if (together.length > 0) hops.push({ from: together.length === 1 ? together[0] : together, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind: "merge", by: merge.authorName ?? null });
   }
 
   const ghosts: TreeGhost[] = (input.ghosts ?? []).map((g) => ({
