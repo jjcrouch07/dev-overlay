@@ -207,6 +207,22 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(when.title).toMatch(/ago$/);
   });
 
+  it("names who made the commits and who merged, and never draws an email address", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [{ ...c("mg", ["m1", "a"], 6), authorName: "Pat" }, { ...c("a", ["m1"], 5), authorName: "sam.lee@school.example" }, c("m1", [], 1)],
+      localTips: [tip("main", "mg"), tip("feat/a", "a")],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "main",
+      hasOrigin: false,
+    });
+    mountBranchTree(host, m, createBranchTreeState());
+    const card = host.querySelector<HTMLElement>(".bt-oc.mgd")!;
+    expect(card.querySelector(".bt-who")?.textContent).toBe("commits by sam.lee · merged by Pat");
+    expect(host.textContent).not.toContain("@");
+  });
+
   it("hover highlights the pointed-at row and lane without dimming anything", () => {
     mountBranchTree(host, model, createBranchTreeState());
     row("feat/open").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
