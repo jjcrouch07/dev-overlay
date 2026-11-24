@@ -140,7 +140,7 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     const gone = cards.find((x) => x.textContent?.includes("feat/gone"))!;
     expect(gone.classList.contains("e-risk")).toBe(true);
     expect(gone.querySelector(".bt-slots .bt-slot.off")?.textContent).toBe("deleted");
-    expect(gone.querySelector(".bt-flag.risk")?.textContent).toContain("removed on GitHub, never merged");
+    expect(gone.querySelector(".bt-flag.risk")).toBeNull(); // the red band says it
     const dirty = cards.find((x) => x.textContent?.includes("feat/dirty"))!;
     expect(dirty.querySelector(".bt-flag.dirty")?.textContent).toContain("4 files uncommitted");
     // never pushed: the red band says so, no flag text

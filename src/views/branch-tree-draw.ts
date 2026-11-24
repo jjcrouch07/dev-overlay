@@ -223,7 +223,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     let ghSlot: string;
     if (!R.hasOrigin) ghSlot = '<span class="bt-slot none"></span>';
     else if (gh) ghSlot = `<span class="bt-slot on gh" title="On ${esc(remote)}${behind ? `, ${plural(behind, "commit")} to pull` : ""}">${ico("cloud")}<span class="t">${esc(remote)}</span>${arrow("↓", behind)}</span>`;
-    else ghSlot = `<span class="bt-slot off" title="Not on ${esc(remote)}${b.gone ? "" : ". The work exists only on this Mac."}">${b.gone ? "deleted" : "no copy"}</span>`;
+    else ghSlot = `<span class="bt-slot off" title="${b.gone ? (A.info.get(b.name)?.via ? `${esc(remote)} deleted its copy after it merged` : `${esc(remote)} deleted its copy before it merged. The work is only on this Mac.`) : `Not on ${esc(remote)}. The work exists only on this Mac.`}">${b.gone ? "deleted" : "no copy"}</span>`;
     const macSlot = mac
       ? `<span class="bt-slot on mac" title="On this Mac${ahead ? `, ${plural(ahead, "commit")} to push` : ""}">${ico("mac")}<span class="t">Mac</span>${arrow("↑", ahead)}</span>`
       : '<span class="bt-slot off" title="Not checked out on this Mac">not here</span>';
@@ -237,7 +237,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       if (b.loc === "local") {
         if (!b.gone) o.push({ tone: "risk", icon: "warn", text: "not backed up", title: `Not on ${remote}. The work exists only on this Mac.`, quiet: true });
         else if (A.info.get(b.name)?.via) o.push({ tone: "ok", icon: "check", text: "merged · safe to delete", title: `Merged, and ${remote} deleted its copy. Safe to delete here.` });
-        else o.push({ tone: "risk", icon: "warn", text: `removed on ${remote}, never merged`, title: `${remote} deleted its copy before it merged. The work is only on this Mac.` });
+        else o.push({ tone: "risk", icon: "warn", text: `removed on ${remote}, never merged`, title: `${remote} deleted its copy before it merged. The work is only on this Mac.`, quiet: true });
       }
       if (b.loc === "github") o.push({ tone: "info", icon: null, text: "not checked out", title: `On ${remote}, not checked out on this Mac.` });
     }
