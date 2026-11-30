@@ -172,10 +172,10 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const root = document.createElement("div");
   root.className = "bt";
   root.innerHTML =
-    '<div class="bt-ctl"><div class="bt-z" data-r="z"></div><span class="bt-rng" data-r="rng"></span></div>' +
-    '<div class="bt-ov"><svg data-r="ovs" height="40" role="img" aria-label="Commit activity over time. Drag the highlighted window to change the visible range."></svg></div>' +
+    '<div class="bt-top"><div class="bt-ctl"><div class="bt-z" data-r="z"></div><span class="bt-rng" data-r="rng"></span></div>' +
+    '<div class="bt-ov"><svg data-r="ovs" height="40" role="img" aria-label="Commit activity over time. Drag the highlighted window to change the visible range."></svg></div></div>' +
     '<div class="bt-main"><div class="bt-board"><div class="bt-rail" data-r="rail"></div><div class="bt-lanes" data-r="lanes"><svg data-r="svg" role="img" aria-label="Branch timeline"></svg></div>' +
-    '<div class="bt-zc" role="group" aria-label="Zoom"><button class="bt-btn" type="button" data-k="out" aria-label="Zoom out">−</button><span data-r="zl">×1.0</span><button class="bt-btn" type="button" data-k="in" aria-label="Zoom in">+</button><button class="bt-btn" type="button" data-k="full">Fit all</button></div></div>' +
+    '</div>' +
     '<aside class="bt-side" data-r="side" aria-live="polite"></aside></div><div class="bt-tip" data-r="tip" role="tooltip"></div>';
   host.appendChild(root);
   const $ = (r: string): HTMLElement => root.querySelector(`[data-r="${r}"]`) as HTMLElement;
@@ -948,7 +948,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   /* zoom buttons */
   const header = (): void => {
     $("z").innerHTML =
-      '<button class="bt-btn" type="button" data-k="out" aria-label="Zoom out">−</button><button class="bt-btn" type="button" data-k="full" aria-pressed="false">Full</button><button class="bt-btn" type="button" data-k="last" aria-pressed="false">Last commit</button><button class="bt-btn" type="button" data-k="in" aria-label="Zoom in">+</button>';
+      '<button class="bt-btn" type="button" data-k="out" aria-label="Zoom out">−</button><button class="bt-btn" type="button" data-k="full" aria-pressed="false">Full</button><button class="bt-btn" type="button" data-k="last" aria-pressed="false">Last commit</button><button class="bt-btn" type="button" data-k="in" aria-label="Zoom in">+</button><span class="bt-zl" data-r="zl" title="Zoom level">×1.0</span>';
   };
 
   /* events */
@@ -995,7 +995,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       moved = false;
       return;
     }
-    const zb = t.closest?.('[data-r="z"] .bt-btn, .bt-zc .bt-btn');
+    const zb = t.closest?.('[data-r="z"] .bt-btn');
     if (zb) {
       const k = zb.getAttribute("data-k");
       const m = (w0 + w1) / 2;
@@ -1046,7 +1046,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       return;
     }
     // Clicking empty space (not a control, the strip or the details panel) closes the focused view.
-    if (!t.closest?.(".bt-btn, .bt-ov, .bt-side, .bt-zc") && state.selected != null) pickKey(state.selected);
+    if (!t.closest?.(".bt-btn, .bt-ov, .bt-side") && state.selected != null) pickKey(state.selected);
   };
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape" && state.selected != null) {
