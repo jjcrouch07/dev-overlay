@@ -331,6 +331,38 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(host.querySelectorAll(".bt-oc")).toHaveLength(1);
   });
 
+  it("a merged-and-deleted row is one line and names the branch it merged into", () => {
+    mountBranchTree(host, withGhosts, createBranchTreeState());
+    const group = [...host.querySelectorAll<HTMLElement>(".bt-row")].find((r) => r.textContent?.includes("merged and deleted"))!;
+    expect(group.querySelector(".gsub")?.textContent).toBe("main 2");
+    click(group);
+    const rows = [...host.querySelectorAll<HTMLElement>(".bt-gr")];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector(".gt")?.textContent).toContain("main");
+    expect(rows[0].querySelector(".gt")?.getAttribute("title")).toBe("Merged into main");
+    expect(rows[0].querySelector(".gn")?.classList.contains("bt-scr")).toBe(true);
+  });
+
+  it("a merged-and-deleted branch marks its target line only when hovered or selected", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, withGhosts, state);
+    click([...host.querySelectorAll<HTMLElement>(".bt-row")].find((r) => r.textContent?.includes("merged and deleted"))!);
+    const marks = [...host.querySelectorAll<SVGElement>(".bt-gm")];
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.some((m) => m.classList.contains("on"))).toBe(false);
+    click(host.querySelector(".bt-gr")!);
+    expect(host.querySelectorAll(".bt-gm.on").length).toBe(1);
+    expect(host.querySelectorAll(".bt-gc.on").length).toBe(1);
+  });
+
+  it("an open branch with nothing wrong gets the blue waiting band, a merged one the muted green band", () => {
+    mountBranchTree(host, model, createBranchTreeState());
+    const open = [...host.querySelectorAll<HTMLElement>(".bt-oc")].find((x) => x.textContent?.includes("feat/open"))!;
+    expect(open.classList.contains("e-wait")).toBe(true);
+    const merged = [...host.querySelectorAll<HTMLElement>(".bt-oc")].find((x) => x.classList.contains("mgd"));
+    if (merged) expect(merged.classList.contains("e-done")).toBe(true);
+  });
+
   it("opens a ghost's commits in the details panel when its square is clicked", () => {
     const state = createBranchTreeState();
     mountBranchTree(host, withGhosts, state);

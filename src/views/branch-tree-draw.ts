@@ -46,7 +46,10 @@ const ICONS = {
 } as const;
 const BRANCH_ICON =
   '<svg class="bt-bi" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="4.5" cy="12.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="11.5" cy="5.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 5.3v5.4M11.5 7.3c0 2.2-3 2.2-7 3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-const PAL = ["#f783ac", "#4cc38a", "#f59f45", "#e6c84f", "#6ea8fe", "#4cc9e0", "#a78bfa", "#ff6b6b"];
+/** Branch identity colors (icon, lane, merge square). Cool hues only: red, orange, yellow and green mean status, so no branch gets them. */
+const PAL = ["#7dd3fc", "#818cf8", "#c084fc", "#e879f9", "#cbd5e1", "#a5b4fc"];
+/** Merged-and-deleted branches. Grey, because purple belongs to the GitHub slot. */
+const GHOST = "#8b8e96";
 const RAIL_W = 400;
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
@@ -243,7 +246,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       : '<span class="bt-slot off" title="Not checked out on this Mac">not here</span>';
     return ghSlot + macSlot;
   };
-  type Flag = { tone: "risk" | "act" | "dirty" | "ok" | "info"; icon: keyof typeof ICONS | null; text: string; title: string; /** Colors the card edge but draws no flag of its own. */ quiet?: boolean };
+  type Flag = { tone: "risk" | "act" | "dirty" | "ok" | "info"; icon: keyof typeof ICONS | null; text: string; title: string; /** Colors the card edge but draws no flag of its own. */ quiet?: boolean; /** Merged and the remote deleted its copy: bright green, not the muted merged green. */ safe?: boolean };
   /* What needs attention. risk = work could be lost, act = needs a decision, dirty = uncommitted, ok = safe, info = a plain fact. */
   const flagList = (b: TreeBranch): Flag[] => {
     const o: Flag[] = [];
@@ -251,7 +254,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       if (b.loc === "local") {
         if (!b.gone && A.info.get(b.name)?.into) o.push({ tone: "ok", icon: "check", text: "merged", title: `Merged into ${A.info.get(b.name)!.into}, so the work is not only on this Mac.`, quiet: true });
         else if (!b.gone) o.push({ tone: "risk", icon: "warn", text: "not backed up", title: `Not on ${remote}. The work exists only on this Mac.`, quiet: true });
-        else if (A.info.get(b.name)?.via) o.push({ tone: "ok", icon: "check", text: "merged · safe to delete", title: `Merged, and ${remote} deleted its copy. Safe to delete here.` });
+        else if (A.info.get(b.name)?.via) o.push({ tone: "ok", icon: "check", text: "merged · safe to delete", title: `Merged, and ${remote} deleted its copy. Safe to delete here.`, safe: true });
         else o.push({ tone: "risk", icon: "warn", text: `removed on ${remote}, never merged`, title: `${remote} deleted its copy before it merged. The work is only on this Mac.`, quiet: true });
       }
       if (b.loc === "github") o.push({ tone: "info", icon: null, text: "not checked out", title: `On ${remote}, not checked out on this Mac.` });
@@ -269,10 +272,17 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       .filter((f) => !f.quiet)
       .map((f) => `<span class="bt-flag ${f.tone}" title="${esc(f.title)}">${f.icon ? ico(f.icon) : ""}${esc(f.text)}</span>`)
       .join("");
-  /* The card's left edge: the most urgent thing on it. */
-  const edgeOf = (b: TreeBranch): string => {
-    const t = flagList(b).map((f) => f.tone);
-    return t.includes("risk") ? "risk" : t.includes("act") ? "act" : t.includes("dirty") ? "dirty" : t.includes("ok") ? "done" : "";
+  /* The card's left edge: the most urgent thing on it. red = work could be lost, orange = needs a decision, yellow = uncommitted,
+     bright green = merged and safe to delete, muted green = merged, blue = open and clean (waiting to merge). */
+  const edgeOf = (b: TreeBranch, merged: boolean): string => {
+    const fl = flagList(b);
+    const t = fl.map((f) => f.tone);
+    if (t.includes("risk")) return "risk";
+    if (t.includes("act")) return "act";
+    if (t.includes("dirty")) return "dirty";
+    if (fl.some((f) => f.safe)) return "safe";
+    if (t.includes("ok") || merged) return "done";
+    return "wait";
   };
   /* Who made the branch's commits: distinct author names, most commits first, at most two named. */
   /* Git author names are free text and sometimes an email address. Show only the part before the @ so no address is drawn on screen. */
@@ -384,7 +394,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       rows.push({ ...blank, kind: "gg", key: gk, h: 40, n: R.ghosts.length, open });
       if (open) {
         const sorted = [...R.ghosts].sort((a, c) => c.ms - a.ms);
-        for (const g of sorted.slice(0, 60)) rows.push({ ...blank, kind: "ghost", key: `g:${g.hash}`, g, depth: 0, h: 42 });
+        for (const g of sorted.slice(0, 60)) rows.push({ ...blank, kind: "ghost", key: `g:${g.hash}`, g, depth: 0, h: 34 });
         if (sorted.length > 60) rows.push({ ...blank, kind: "note", key: "more-ghosts", h: 30, label: `+ ${sorted.length - 60} older ones not shown` });
       }
     }
@@ -423,8 +433,17 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     COLOR = {};
     for (const r of rows) {
       if (r.b) COLOR[r.key] = r.b.trunk ? "#dcddde" : r.b.target ? "#4cc9e0" : PAL[ci++ % PAL.length];
-      else if (r.g) COLOR[r.key] = "#a78bfa";
+      else if (r.g) COLOR[r.key] = GHOST;
     }
+
+    /** "main 118 · dev 6": where the merged-and-deleted branches went. */
+    const ghostTargets = (() => {
+      const n = new Map<string, number>();
+      for (const g of R.ghosts) n.set(g.into, (n.get(g.into) ?? 0) + 1);
+      const top = [...n.entries()].sort((x, y) => y[1] - x[1]);
+      const shown = top.slice(0, 3).map(([k, v]) => `${esc(k)} ${v}`);
+      return top.length > 3 ? `${shown.join(" · ")} · +${top.length - 3} more` : shown.join(" · ");
+    })();
 
     /* rail */
     railEl.innerHTML =
@@ -436,8 +455,11 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           if (r.kind === "mg") return `<div class="bt-row bt-mg" tabindex="0" role="button" aria-expanded="${r.open}" data-i="${i}" style="height:${r.h}px">✓ ${r.n} merged, only on ${esc(remote)} <span style="margin-left:auto">${r.open ? "▾" : "▸"}</span></div>`;
           if (r.kind === "note") return `<div class="bt-row bt-note" data-i="${i}" style="height:${r.h}px">${esc(r.label)}</div>`;
           if (r.kind === "mh") return `<div class="bt-row bt-mh" style="height:${r.h}px;padding-left:40px" data-i="${i}">${esc(r.label)}</div>`;
-          if (r.kind === "gg") return `<div class="bt-row bt-mg" tabindex="0" role="button" aria-expanded="${r.open}" data-i="${i}" style="height:${r.h}px">✓ ${r.n} merged and deleted <span style="margin-left:auto">${r.open ? "▾" : "▸"}</span></div>`;
-          if (r.kind === "ghost" && r.g) return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-sl"><div><span class="n"><i style="background:${COLOR[r.key]}"></i>${esc(r.g.name)}</span><small>✓ merged into ${esc(r.g.into)} · ${fmtT(r.g.ms)} · ${plural(r.g.n, "commit")}</small></div></div></div>`;
+          if (r.kind === "gg") return `<div class="bt-row bt-mg" tabindex="0" role="button" aria-expanded="${r.open}" data-i="${i}" style="height:${r.h}px">✓ ${r.n} merged and deleted<span class="gsub">${ghostTargets}</span><span style="margin-left:auto">${r.open ? "▾" : "▸"}</span></div>`;
+          if (r.kind === "ghost" && r.g) {
+            const g = r.g;
+            return `<div class="bt-row bt-gr" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><i class="mk"></i><span class="gn bt-scr" title="${esc(`${g.name}: merged into ${g.into}, ${fmtT(g.ms)}, ${plural(g.n, "commit")}`)}"><span>${esc(g.name)}</span></span><span class="gt" title="${esc(`Merged into ${g.into}`)}"><span class="ar">→</span><span class="bt-scr"><span>${esc(g.into)}</span></span></span><span class="gd" title="${esc(fmtT(g.ms))}">${esc(fmt(g.ms))}</span></div>`;
+          }
           if (!b || !I) return "";
           if (r.kind === "rel") {
             const f = relFacts(b);
@@ -456,7 +478,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const idle = isMerged ? (I.at ? when(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : (days(b.tipMs) < 1 ? `${rel(b.tipMs)} · ${when(b.tipMs)}` : fmtT(b.tipMs))) : "";
           const idleTitle = isMerged ? (I.at ? `Merged ${fmtT(I.at)}` : "") : b.tipMs ? `Last commit ${fmtT(b.tipMs)}` : "";
           const fl = flagsHtml(b);
-          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${edgeOf(b) ? ` e-${edgeOf(b)}` : ""}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n" title="${esc(b.name)}">${esc(b.name)}</span></div>${intoLine}${whoLine(b, isMerged ? I.by : null)}<div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${` e-${edgeOf(b, isMerged)}`}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n bt-scr" title="${esc(b.name)}"><span>${esc(b.name)}</span></span></div>${intoLine}${whoLine(b, isMerged ? I.by : null)}<div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
         })
         .join("");
     railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {
@@ -474,7 +496,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const p = rows[pi];
       const openB = r.kind === "open";
       const base = openB ? "#4a7bd0" : "#7d7d86";
-      const col = state.selected === r.key ? "#4a7bd0" : base;
+      const col = state.selected === r.key ? "#fff" : base;
       const topP = p.kind === "trunk" || p.kind === "rel";
       const left = r.kind === "trunk" || r.kind === "rel" ? 12 : 14 + Math.min(r.depth ?? 0, 5) * 18;
       const px = topP ? 22 : 14 + Math.min(p.depth ?? 0, 5) * 18 + 12;
@@ -553,6 +575,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       h: string | null;
       k: string;
       nx?: number;
+      /** A merged-and-deleted branch: its mark on the target line shows only on hover or selection. */
+      gk?: boolean;
     }
     const merges: Mk[] = [];
     rows.forEach((r, i) => {
@@ -568,7 +592,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           for (const gh of R.ghosts) {
             const x = X(gh.ms);
             if (x < PL || x > PL + PW) continue;
-            el(g, "rect", { x: x - 5, y: yy - 5, width: 10, height: 10, rx: 2, fill: "#262626", stroke: "#a78bfa", "stroke-width": 1.8, class: "bt-gk", "data-bk": `g:${gh.hash}`, "data-tip": tipText(`g:${gh.hash}`), style: "cursor:pointer" });
+            el(g, "rect", { x: x - 5, y: yy - 5, width: 10, height: 10, rx: 2, fill: "#262626", stroke: GHOST, "stroke-width": 1.8, class: "bt-gk", "data-bk": `g:${gh.hash}`, "data-tip": tipText(`g:${gh.hash}`), style: "cursor:pointer" });
           }
         return;
       }
@@ -579,13 +603,14 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         const xe = X(gh.ms);
         const xs = Math.max(xf, PL);
         const xe2 = Math.max(xe, xs + 8);
-        if (xf >= PL) el(g, "path", { d: `M${xf} ${yy - 11}V${yy}`, stroke: "#a78bfa", "stroke-width": 2, fill: "none" });
+        if (xf >= PL) el(g, "path", { d: `M${xf} ${yy - 11}V${yy}`, stroke: GHOST, "stroke-width": 2, fill: "none" });
         if (xe >= PL) {
-          el(g, "line", { x1: xs, x2: xe2, y1: yy, y2: yy, stroke: "#a78bfa", "stroke-width": 2, "stroke-linecap": "round", class: "bt-lp" });
-          ticks(g, r.key, gh.commits, yy - 10, yy - 1, "#a78bfa");
-          el(g, "rect", { x: xe2 - 5, y: yy - 5, width: 10, height: 10, rx: 2, fill: "#a78bfa" });
+          el(g, "line", { x1: xs, x2: xe2, y1: yy, y2: yy, stroke: GHOST, "stroke-width": 2, "stroke-linecap": "round", class: "bt-lp" });
+          ticks(g, r.key, gh.commits, yy - 10, yy - 1, GHOST);
+          el(g, "rect", { x: xe2 - 5, y: yy - 5, width: 10, height: 10, rx: 2, fill: GHOST });
           const tr = idx[gh.into];
-          if (tr != null) merges.push({ i, tr, x: xe2, col: "#a78bfa", h: null, k: r.key });
+          if (tr != null) merges.push({ i, tr, x: xe2, col: GHOST, h: null, k: r.key, gk: true });
+          else el(g, "text", { x: xe2 + 10, y: yy + 4, fill: "#c3c6cc", "font-size": 11, class: "bt-gt", "data-bk": r.key }, `→ ${gh.into}`);
         } else el(g, "text", { x: PL + 4, y: yy - 8, fill: "#7c7f85", "font-size": 10.5 }, `◂ merged ${fmt(gh.ms)}`);
         if (xf > PL + PW) el(g, "text", { x: PL + PW - 4, y: yy - 8, "text-anchor": "end", fill: "#7c7f85", "font-size": 10.5 }, `starts ${fmt(gh.forkMs ?? first)} ▸`);
         return;
@@ -670,7 +695,9 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       if (pick < 0) pick = lv.indexOf(Math.min(...lv));
       lv[pick] = m.x;
       m.nx = m.x;
-      el(gM, "rect", { x: m.x - 6, y: rows[m.tr].cy + OFF[pick] - 6, width: 12, height: 12, rx: 2.5, fill: m.col, stroke: "#262626", "stroke-width": 2, class: "bt-mk", "data-i": m.i, "data-bk": m.k, "data-tip": tipText(m.k) });
+      const my = rows[m.tr].cy + OFF[pick];
+      if (m.gk) el(gM, "path", { d: `M${m.x} ${rows[m.i].cy - 6}V${my + 6}`, fill: "none", stroke: m.col, "stroke-width": 1.6, class: "bt-gc", "data-bk": m.k });
+      el(gM, "rect", { x: m.x - 6, y: my - 6, width: 12, height: 12, rx: 2.5, fill: m.col, stroke: "#262626", "stroke-width": 2, class: m.gk ? "bt-mk bt-gm" : "bt-mk", "data-i": m.i, "data-bk": m.k, "data-tip": tipText(m.k) });
     }
     const byH: Record<string, Mk[]> = {};
     for (const m of merges) if (m.h) (byH[m.h] = byH[m.h] || []).push(m);
@@ -690,6 +717,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     geo = { PL, PW, w0, w1 };
     $("rng").textContent = `${fmt(w0)} to ${fmt(w1)}`;
     $("zl").textContent = `×${((tMax - tMin) / (w1 - w0)).toFixed(1)}`;
+    fitScrolls();
     paint();
     drawBrush();
   };
@@ -712,12 +740,13 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       e.classList.toggle("sel", si === i);
       e.classList.toggle("dim", act != null && i !== act && !isT(r));
     });
-    railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#4a7bd0" : (p.getAttribute("data-col") ?? "#7d7d86")));
+    railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#fff" : (p.getAttribute("data-col") ?? "#7d7d86")));
     lanesEl.querySelectorAll<SVGElement>(".bt-ln").forEach((g) => {
       const i = Number(g.getAttribute("data-i"));
       g.style.opacity = act != null && i !== act && !isT(rows[i]) ? "0.25" : "1";
     });
-    lanesEl.querySelectorAll<SVGElement>(".bt-mk").forEach((m) => {
+    lanesEl.querySelectorAll<SVGElement>(".bt-gm, .bt-gc, .bt-gt").forEach((m) => m.classList.toggle("on", m.getAttribute("data-bk") === state.selected));
+    lanesEl.querySelectorAll<SVGElement>(".bt-mk:not(.bt-gm)").forEach((m) => {
       const i = Number(m.getAttribute("data-i"));
       const on = act === i;
       m.style.opacity = act != null && !on ? "0.3" : "1";
@@ -726,17 +755,40 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     });
     lanesEl.querySelectorAll<SVGElement>(".bt-gk").forEach((m) => {
       const on = m.getAttribute("data-bk") === state.selected;
-      m.setAttribute("stroke", on ? "#fff" : "#a78bfa");
+      m.setAttribute("stroke", on ? "#fff" : GHOST);
       m.style.opacity = state.selected != null && state.selected.startsWith("g:") && !on ? "0.35" : "1";
     });
     lanesEl.querySelectorAll<SVGElement>(".bt-tk").forEach((t) => {
       const on = t.getAttribute("data-commit") === state.commit && t.getAttribute("data-bk") === state.selected;
       t.setAttribute("stroke-width", on ? "3" : "1.6");
       if (on) t.setAttribute("stroke", "#fff");
-      else t.setAttribute("stroke", COLOR[t.getAttribute("data-bk") ?? ""] ?? "#a78bfa");
+      else t.setAttribute("stroke", COLOR[t.getAttribute("data-bk") ?? ""] ?? GHOST);
     });
     drawSide();
   };
+  /* Text that does not fit is clipped with a soft fade and slides to show the rest while its row is hovered or focused. */
+  const slides = new WeakMap<HTMLElement, Animation>();
+  const fitScrolls = (): void => {
+    railEl.querySelectorAll<HTMLElement>(".bt-scr").forEach((box) => {
+      const inner = box.firstElementChild as HTMLElement | null;
+      box.classList.toggle("ov", !!inner && inner.scrollWidth > box.clientWidth + 1);
+    });
+  };
+  const slideRow = (row: Element | null, on: boolean): void => {
+    if (!row || (on && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) return;
+    row.querySelectorAll<HTMLElement>(".bt-scr.ov").forEach((box) => {
+      const inner = box.firstElementChild as HTMLElement;
+      slides.get(inner)?.cancel();
+      slides.delete(inner);
+      if (!on || typeof inner.animate !== "function") return;
+      const dx = inner.scrollWidth - box.clientWidth;
+      slides.set(inner, inner.animate([{ transform: "translateX(0)" }, { transform: `translateX(${-dx}px)` }], { duration: Math.max(1400, dx * 30), delay: 200, direction: "alternate", iterations: Infinity, easing: "ease-in-out" }));
+    });
+  };
+  railEl.addEventListener("pointerover", (e) => slideRow((e.target as Element).closest?.(".bt-row") ?? null, true));
+  railEl.addEventListener("pointerout", (e) => slideRow((e.target as Element).closest?.(".bt-row") ?? null, false));
+  railEl.addEventListener("focusin", (e) => slideRow((e.target as Element).closest?.(".bt-row") ?? null, true));
+  railEl.addEventListener("focusout", (e) => slideRow((e.target as Element).closest?.(".bt-row") ?? null, false));
   /** Hover touches only the pointed-at elements: a soft highlight and a thicker lane. Nothing dims. */
   const setHov = (k: string | null): void => {
     if (k === hovKey) return;
