@@ -1329,7 +1329,6 @@
 .bt-warnt{color:var(--bt-ora);font-weight:600}.bt-okt{color:var(--bt-grn);font-weight:600}
 .bt-lanes{min-width:0;overflow:hidden;cursor:grab;touch-action:pan-y;user-select:none}.bt-lanes.drag{cursor:grabbing}.bt-lanes svg{display:block}
 .bt-lp{transition:stroke-width .12s}.bt-ln.hv .bt-lp{stroke-width:5.5}.bt-mk,.bt-gk{transition:stroke .12s}.bt-mk.hv,.bt-gk.hv{stroke:#fff}
-.bt-zc{position:absolute;right:8px;top:3px;z-index:3;display:flex;align-items:center;gap:3px;background:var(--bt-bg3);border:1px solid var(--bt-bd);border-radius:7px;padding:2px 4px}.bt-zc .bt-btn{padding:1px 8px;font-size:12px}.bt-zc span{font:600 11.5px var(--bt-ui);color:var(--bt-mu);min-width:40px;text-align:center}
 .bt-side{position:sticky;top:12px;z-index:6;align-self:start;justify-self:end;width:min(340px,calc(100% - 24px));margin:46px 12px 0 0;background:#2a2a2eef;border:1px solid #fff;border-radius:10px;box-shadow:0 12px 32px #000b;overflow:hidden;max-height:calc(100vh - 70px);display:flex;flex-direction:column;min-width:0}.bt-side:not(.has){display:none}
 .bt-sh{padding:12px 14px;border-bottom:1px solid var(--bt-bd);display:flex;flex-direction:column;gap:6px}.bt-sh .t{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
 .bt-sh h3{font:600 14px var(--bt-mono);margin:0;word-break:break-all}.bt-sh .f{color:var(--bt-mu);font-size:12.5px;display:flex;flex-direction:column;gap:2px}.bt-sh .f b{color:var(--bt-tx)}.bt-sh .mono{font-family:var(--bt-mono)}.bt-sh .acts{display:flex;gap:6px;flex-wrap:wrap}
@@ -1342,7 +1341,7 @@
 .bt-empty{padding:14px;color:var(--bt-mu);font-size:13px;display:flex;flex-direction:column;gap:8px}.bt-empty b{color:var(--bt-tx)}
 .bt-tip{position:fixed;z-index:20;pointer-events:none;background:#111;border:1px solid var(--bt-bd);border-radius:6px;padding:6px 9px;font-size:12px;max-width:300px;box-shadow:0 4px 14px #0008;opacity:0;transition:opacity .08s}.bt-tip.on{opacity:1}.bt-tip b{display:block;font:600 12px var(--bt-mono)}.bt-tip span{display:block;color:var(--bt-mu)}
 .bt-row.bt-mg{color:var(--bt-mu);font:600 12.5px var(--bt-ui)}.bt-row.bt-note{cursor:default;color:var(--bt-fa);font:12.5px var(--bt-ui);background:#232325}.bt-row.bt-note:hover{background:#232325}
-@media (max-width:640px){.bt-side{position:static;grid-area:auto;width:auto;margin:10px 0 0;max-height:none}.bt-board{grid-template-columns:minmax(0,1fr)}.bt-lanes,.bt-zc{display:none}}
+@media (max-width:640px){.bt-side{position:static;grid-area:auto;width:auto;margin:10px 0 0;max-height:none}.bt-board{grid-template-columns:minmax(0,1fr)}.bt-lanes{display:none}}
 @media (prefers-reduced-motion:reduce){.bt *{transition:none!important;animation:none!important}}
 
 /* card top line: the status shrinks with an ellipsis, the time never wraps */
@@ -1365,3 +1364,10 @@
 /* A merged-and-deleted branch marks its target line, with a connector, only while hovered or selected. */
 .bt-gm,.bt-gc,.bt-gt{opacity:0;pointer-events:none;transition:opacity .12s}.bt-gm.hv,.bt-gc.hv,.bt-gt.hv,.bt-gm.on,.bt-gc.on,.bt-gt.on{opacity:1}
 @media (prefers-reduced-motion:reduce){.bt-gm,.bt-gc,.bt-gt{transition:none}}
+
+/* The controls sit over the card column; the activity strip sits over the lanes only, lined up with the date axis (PL 10, PR 24). */
+.bt-top{display:grid;grid-template-columns:clamp(320px,36%,400px) minmax(0,1fr);align-items:center;margin-bottom:10px}
+.bt-top .bt-ctl{flex-direction:column;align-items:flex-start;gap:6px;margin:0;padding-right:12px}.bt-top .bt-rng{margin-left:0}
+.bt-top .bt-ov{margin:0 15px 0 1px}.bt-z{align-items:center}
+.bt-zl{font:600 12px var(--bt-ui);color:var(--bt-mu);min-width:38px;text-align:center}
+@media (max-width:640px){.bt-top{grid-template-columns:minmax(0,1fr)}.bt-top .bt-ov{margin:6px 0 0}}
