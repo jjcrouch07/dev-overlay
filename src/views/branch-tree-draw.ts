@@ -169,7 +169,6 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const root = document.createElement("div");
   root.className = "bt";
   root.innerHTML =
-    '<div class="bt-glance" data-r="glance"></div><div class="bt-hl" data-r="health"></div>' +
     '<div class="bt-ctl"><div class="bt-z" data-r="z"></div><span class="bt-rng" data-r="rng"></span></div>' +
     '<div class="bt-ov"><svg data-r="ovs" height="40" role="img" aria-label="Commit activity over time. Drag the highlighted window to change the visible range."></svg></div>' +
     '<div class="bt-main"><div class="bt-board"><div class="bt-rail" data-r="rail"></div><div class="bt-lanes" data-r="lanes"><svg data-r="svg" role="img" aria-label="Branch timeline"></svg></div>' +
@@ -320,27 +319,6 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const cardH = (b: TreeBranch, depth: number): number => withFlags(88 + (A.info.get(b.name)?.into ? 20 : 0) + (authorsOf(b).length || A.info.get(b.name)?.by ? 18 : 0), flagLines(b, 240 - Math.min(depth, 5) * 18));
   const trunkH = (b: TreeBranch): number => withFlags(72, flagLines(b, 176));
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
-  const healthItems = (): [string, boolean, string][] => {
-    const br = R.branches.filter((b) => !b.carried);
-    const it: [string, boolean, string][] = [];
-    const n = (f: (b: TreeBranch) => boolean): number => br.filter(f).length;
-    const gone = n((b) => !!b.gone && !A.info.get(b.name)!.via);
-    const goneM = n((b) => !!b.gone && !!A.info.get(b.name)!.via);
-    const never = n((b) => !!b.noUp && b.loc === "local" && !b.gone);
-    const dirty = br.reduce((s, b) => s + (b.dirty || 0), 0);
-    const div = n((b) => !!(b.sync && b.sync.ahead && b.sync.behind));
-    if (R.remoteState === "none") it.push([`no ${remote} copy`, true, "This repo has no remote. Nothing is backed up."]);
-    if (never) it.push([`${never} never pushed`, true, "Commits that exist only on this Mac."]);
-    if (gone) it.push([`${gone} deleted on ${remote}, unmerged`, true, `${remote} dropped them before they merged. The work is only here.`]);
-    if (div) it.push([`${div} diverged`, true, "Both sides have commits the other lacks."]);
-    if (dirty) it.push([plural(dirty, "uncommitted file"), true, "Changes on no branch yet."]);
-    if (R.stashes) it.push([plural(R.stashes, "stash"), true, "Work set aside with git stash. On no branch."]);
-    if (goneM) it.push([`${goneM} deleted on ${remote} after merging`, false, "Safe to delete here."]);
-    if (R.worktrees > 1) it.push([plural(R.worktrees, "worktree"), false, "A branch checked out elsewhere cannot be deleted."]);
-    if (R.tags.n && R.tags.last) it.push([plural(R.tags.n, "tag"), false, `Latest ${R.tags.last.name}`]);
-    if (R.pulls) it.push([`${plural(R.pulls, "pull merge")} hidden`, false, "Merges of origin into local are not branch merges."]);
-    return it;
-  };
   const relFacts = (d: TreeBranch): { rels: TreeHop[]; last: TreeHop | null; waiting: number } => {
     const rels = R.hops.filter((h) => hopFrom(h, d.name) && h.kind === "release").sort((a, c) => c.ms - a.ms);
     const last = rels[0] || null;
@@ -425,7 +403,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const all = buildRows();
     const W = Math.max(240, lanesEl.clientWidth || 800);
     const PL = 10;
-    const PR = W > 640 ? 110 : 36;
+    const PR = W > 640 ? 170 : 36;
     const PW = W - PL - PR;
     const X = (t: number): number => PL + ((t - w0) / (w1 - w0)) * PW;
     // Every card stays, wherever the time window is. A branch outside the window gets an arrow on its lane instead.
@@ -915,23 +893,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     drawBrush();
   };
 
-  /* glance tiles, health pills, zoom buttons */
+  /* zoom buttons */
   const header = (): void => {
-    let mac = 0;
-    let op = 0;
-    for (const b of R.branches) {
-      if (b.carried || A.info.get(b.name)!.trunkish) continue;
-      if (!A.info.get(b.name)!.into) op++;
-      if (R.hasOrigin && b.loc === "local" && !A.info.get(b.name)!.into) mac++;
-    }
-    const since = SNAP ? days(SNAP) : 0;
-    $("glance").innerHTML =
-      `<div class="bt-gb ${mac ? "r" : ""}"><b>${mac ? plural(mac, "branch") : "Nothing"}</b><span>unmerged work only on this machine</span></div>` +
-      `<div class="bt-gb ${op ? "o" : ""}"><b>${op ? plural(op, "branch") : "Nothing"}</b><span>waiting to merge</span></div>` +
-      `<div class="bt-gb"><b>${since ? `${since} days ago` : "Today"}</b><span>last commit</span></div>`;
-    $("health").innerHTML = healthItems()
-      .map((x) => `<span class="bt-hp${x[1] ? " w" : ""}" title="${esc(x[2])}">${esc(x[0])}</span>`)
-      .join("");
     $("z").innerHTML =
       '<button class="bt-btn" type="button" data-k="out" aria-label="Zoom out">−</button><button class="bt-btn" type="button" data-k="full" aria-pressed="false">Full</button><button class="bt-btn" type="button" data-k="last" aria-pressed="false">Last commit</button><button class="bt-btn" type="button" data-k="in" aria-label="Zoom in">+</button>';
   };
@@ -1031,7 +994,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       return;
     }
     // Clicking empty space (not a control, the strip or the details panel) closes the focused view.
-    if (!t.closest?.(".bt-btn, .bt-ov, .bt-side, .bt-hl, .bt-glance, .bt-zc") && state.selected != null) pickKey(state.selected);
+    if (!t.closest?.(".bt-btn, .bt-ov, .bt-side, .bt-zc") && state.selected != null) pickKey(state.selected);
   };
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape" && state.selected != null) {

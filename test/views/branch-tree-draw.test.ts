@@ -31,10 +31,10 @@ beforeEach(() => {
 });
 
 describe("mountBranchTree: the Branch Dashboard", () => {
-  it("draws the tiles, the health pills, the zoom controls, the overview strip, the board and the detail bar", () => {
+  it("draws the zoom controls, the overview strip, the board and the detail bar", () => {
     mountBranchTree(host, model, createBranchTreeState(), { now: Date.parse(day(9)) });
-    expect(host.querySelectorAll(".bt-gb")).toHaveLength(3);
-    expect(host.querySelector(".bt-hl")).not.toBeNull();
+    expect(host.querySelector(".bt-glance")).toBeNull();
+    expect(host.querySelector(".bt-hl")).toBeNull();
     expect([...host.querySelectorAll(".bt-z .bt-btn")].map((b) => b.textContent)).toEqual(["−", "Full", "Last commit", "+"]);
     expect(host.querySelector(".bt-ov svg")).not.toBeNull();
     expect(host.querySelectorAll(".bt-oc")).toHaveLength(2);
@@ -110,10 +110,7 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     });
     mountBranchTree(host, m, createBranchTreeState());
     const text = host.textContent ?? "";
-    expect(text).toContain("deleted on GitHub, unmerged");
     expect(text).toContain("4 files uncommitted");
-    expect(text).toContain("4 uncommitted files");
-    expect(text).toContain("2 stashes");
   });
 
   it("cards put GitHub first and Mac second on every card, with flags by urgency", () => {
