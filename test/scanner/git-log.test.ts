@@ -18,6 +18,8 @@ import {
   getGoneBranches,
   getStashCount,
   getDirtyCount,
+  getDirtyFiles,
+  parseDirtyFiles,
   getCommitFiles,
 } from "../../src/scanner/git-log";
 
@@ -314,6 +316,10 @@ describe("git-log: what is not on any branch or on GitHub", () => {
       await writeFile(join(repo, "a.txt"), "two");
       await writeFile(join(repo, "new.txt"), "n");
       expect(await getDirtyCount(repo)).toBe(2);
+      expect(await getDirtyFiles(repo)).toEqual([
+        { path: "a.txt", status: "changed" },
+        { path: "new.txt", status: "new" },
+      ]);
       await git("stash", "push", "-q", "-m", "scratch");
       expect(await getStashCount(repo)).toBe(1);
     } finally {
@@ -353,5 +359,23 @@ describe("git-log: what is not on any branch or on GitHub", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("parseDirtyFiles", () => {
+  it("reads git status -z output into changed and new files", () => {
+    const out = [" M src/a.ts", "M  src/staged.ts", "?? new file.txt", "A  added.ts", "R  new-name.ts", "old-name.ts", " D gone.ts", ""].join("\0");
+    expect(parseDirtyFiles(out)).toEqual([
+      { path: "src/a.ts", status: "changed" },
+      { path: "src/staged.ts", status: "changed" },
+      { path: "new file.txt", status: "new" },
+      { path: "added.ts", status: "new" },
+      { path: "new-name.ts", status: "changed" },
+      { path: "gone.ts", status: "changed" },
+    ]);
+  });
+
+  it("answers [] for a clean tree", () => {
+    expect(parseDirtyFiles("")).toEqual([]);
   });
 });
