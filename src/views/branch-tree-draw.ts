@@ -1074,7 +1074,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
   const zoomSvg = (k: string, b: TreeBranch, I: Info): string => {
     const col = COLOR[k] ?? "#6ea8fe";
-    const list = [...b.commits].sort((a, c) => a.ms - c.ms);
+    // b.commits is newest first in git order; reversing keeps that order even when commits share a timestamp.
+    const list = [...b.commits].reverse();
     const n = list.length;
     const W = 760;
     const H = 280;
@@ -1110,8 +1111,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       o.push(`<path d="M${x1} ${y}C${x1 + 36} ${y} ${x1 + 40} 46 ${xm} 46" fill="none" stroke="${col}" stroke-width="3"/>`);
       o.push(`<line x1="${xm}" y1="46" x2="${W - 8}" y2="46" stroke="#dcddde" stroke-width="3" opacity=".7"/>`);
       o.push(`<rect x="${xm - 8}" y="38" width="16" height="16" rx="3" fill="${col}"/>`);
-      o.push(`<text x="${xm}" y="26" text-anchor="middle">merged into <tspan font-weight="700" style="fill:var(--bt-tx)">${esc(I.into)}</tspan></text>`);
-      if (I.at) o.push(`<text x="${xm}" y="74" text-anchor="middle">${esc(fmtT(I.at))}</text>`);
+      o.push(`<text x="${W - 8}" y="24" text-anchor="end">merged into <tspan font-weight="700" style="fill:var(--bt-tx)">${esc(I.into)}</tspan>${I.at ? ` · ${esc(fmtT(I.at))}` : ""}</text>`);
     } else if (b.wtInfo) {
       const w = b.wtInfo;
       if (w.total) {

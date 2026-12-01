@@ -524,6 +524,22 @@ describe("mountBranchTree: worktree pill and zoom button", () => {
       expect(state.zoomed).toBe("feat/open");
     });
 
+    it("draws commits oldest to newest, left to right", () => {
+      const m = buildBranchTreeModel({
+        repoName: "app",
+        commits: [c("c3", ["c2"], 5), c("c2", ["c1"], 5), c("c1", ["m1"], 5), c("m1", [], 1)],
+        localTips: [tip("main", "m1"), tip("feat/same-day", "c3")],
+        remoteTips: [],
+        trunkName: "main",
+        mergeTarget: "main",
+        hasOrigin: false,
+      });
+      mountBranchTree(host, m, createBranchTreeState());
+      click(row("feat/same-day").querySelector('[data-r="zoomb"]')!);
+      const hashes = [...zv().querySelectorAll<SVGElement>(".zb svg text.zh")].map((t) => t.textContent);
+      expect(hashes).toEqual(["c1", "c2", "c3"]);
+    });
+
     it("closes with the Zoom button, the Close button, Escape, or a click on the dimmed area", () => {
       mountBranchTree(host, wtModel(files), createBranchTreeState());
       click(zoomBtn());
