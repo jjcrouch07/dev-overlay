@@ -1128,6 +1128,25 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     if (!n) o.push(`<text x="${W / 2}" y="${y - 20}" text-anchor="middle">No commit details kept for this branch.</text>`);
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(b.name)}, zoomed">${o.join("")}</svg>`;
   };
+  /** Pins the overlay to the part of the graph column that is on screen. The board can be far taller than the window, so centering in it would put the panel out of sight. */
+  const placeZoom = (): void => {
+    if (zoomEl.hidden) return;
+    const r = lanesEl.getBoundingClientRect();
+    let top = Math.max(r.top, 0);
+    let bottom = Math.min(r.bottom, window.innerHeight);
+    // A scrolling or clipping ancestor hides part of the board; stay inside what it shows.
+    for (let a = lanesEl.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (getComputedStyle(a).overflowY === "visible") continue;
+      const ar = a.getBoundingClientRect();
+      if (!ar.height) continue;
+      top = Math.max(top, ar.top);
+      bottom = Math.min(bottom, ar.bottom);
+    }
+    zoomEl.style.top = `${top}px`;
+    zoomEl.style.left = `${r.left}px`;
+    zoomEl.style.width = `${r.width}px`;
+    zoomEl.style.height = `${Math.max(0, bottom - top)}px`;
+  };
   const drawZoom = (): void => {
     const k = state.zoomed ?? null;
     const b = k ? A.by.get(k) : undefined;
@@ -1146,6 +1165,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       `<div class="zb">${zoomSvg(k, b, I)}</div>` +
       `<div class="zs">${f.lines.map((l) => `<span>${l}</span>`).join("")}</div></div>`;
     zoomEl.hidden = false;
+    placeZoom();
     if (was) zoomEl.classList.add("open");
     else requestAnimationFrame(() => zoomEl.classList.add("open"));
   };
@@ -1428,6 +1448,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   ovs.addEventListener("pointercancel", onUp);
   document.addEventListener("keydown", onKey);
   window.addEventListener("resize", onResize);
+  window.addEventListener("scroll", placeZoom, true);
+  window.addEventListener("resize", placeZoom);
 
   header();
   load();
@@ -1440,6 +1462,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     document.removeEventListener("keydown", onKey);
     document.removeEventListener("click", onOutside);
     window.removeEventListener("resize", onResize);
+    window.removeEventListener("scroll", placeZoom, true);
+    window.removeEventListener("resize", placeZoom);
     host.innerHTML = "";
   };
 }

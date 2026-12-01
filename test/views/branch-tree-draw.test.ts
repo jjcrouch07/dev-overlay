@@ -540,6 +540,24 @@ describe("mountBranchTree: worktree pill and zoom button", () => {
       expect(hashes).toEqual(["c1", "c2", "c3"]);
     });
 
+    it("sits on the part of the graph column you can see, even when the board is taller than the window", () => {
+      const lanes = () => host.querySelector<HTMLElement>(".bt-lanes")!;
+      mountBranchTree(host, wtModel(files), createBranchTreeState());
+      const rect = { top: -500, bottom: 1200, left: 300, right: 1100, width: 800, height: 1700, x: 300, y: -500, toJSON: () => ({}) };
+      lanes().getBoundingClientRect = () => rect as DOMRect;
+      Object.defineProperty(window, "innerHeight", { value: 600, configurable: true });
+      click(zoomBtn());
+      expect(zv().style.top).toBe("0px");
+      expect(zv().style.height).toBe("600px");
+      expect(zv().style.left).toBe("300px");
+      expect(zv().style.width).toBe("800px");
+      // Scrolling the page moves the board; the overlay follows it.
+      lanes().getBoundingClientRect = () => ({ ...rect, top: 100, bottom: 1800, y: 100 }) as DOMRect;
+      window.dispatchEvent(new Event("scroll"));
+      expect(zv().style.top).toBe("100px");
+      expect(zv().style.height).toBe("500px");
+    });
+
     it("closes with the Zoom button, the Close button, Escape, or a click on the dimmed area", () => {
       mountBranchTree(host, wtModel(files), createBranchTreeState());
       click(zoomBtn());
