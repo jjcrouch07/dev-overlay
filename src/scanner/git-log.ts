@@ -449,6 +449,37 @@ export async function getDirtyCount(worktreePath: string): Promise<number> {
   return out ? out.split("\n").filter(Boolean).length : 0;
 }
 
+export interface DirtyFile {
+  path: string;
+  /** new: not in git yet (untracked or just added). changed: a tracked file edited, staged, renamed or deleted. */
+  status: "changed" | "new";
+}
+
+/** Reads `git status --porcelain -z`: entries are `XY path`, and a rename is followed by one extra entry holding the old path. */
+export function parseDirtyFiles(out: string): DirtyFile[] {
+  const parts = out.split("\0");
+  const files: DirtyFile[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const e = parts[i];
+    if (e.length < 4) continue;
+    const xy = e.slice(0, 2);
+    if (xy.includes("R") || xy.includes("C")) i++;
+    files.push({ path: e.slice(3), status: xy === "??" || xy.includes("A") ? "new" : "changed" });
+  }
+  return files;
+}
+
+/** The files changed but not committed in one worktree, with whether each is new or an edit. */
+export async function getDirtyFiles(worktreePath: string): Promise<DirtyFile[]> {
+  try {
+    // Not gitOutput: it trims, and a status line can start with a space (" M path").
+    const { stdout } = await execFileAsync("git", ["status", "--porcelain", "-z"], { cwd: worktreePath, maxBuffer: 8 * 1024 * 1024 });
+    return parseDirtyFiles(stdout);
+  } catch {
+    return [];
+  }
+}
+
 export interface CommitFile {
   path: string;
   /** Lines added and removed. Null for a binary file. */

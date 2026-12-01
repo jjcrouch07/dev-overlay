@@ -55,6 +55,23 @@ export interface TreeBranch {
   gone?: boolean;
   /** Files changed but not committed in the worktree this branch is checked out in. */
   dirty?: number;
+  /** The worktree folder this branch is checked out in, and what is uncommitted there. */
+  wtInfo?: TreeWorktree;
+}
+
+export interface TreeWorktreeFile {
+  path: string;
+  /** new: not in git yet. changed: an edit to a tracked file. */
+  status: "changed" | "new";
+}
+
+export interface TreeWorktree {
+  path: string;
+  /** The folder's own name, shown on the pill. */
+  name: string;
+  /** The first few uncommitted files; `total` is how many there are. */
+  files: TreeWorktreeFile[];
+  total: number;
 }
 
 export interface TreeHop {
@@ -118,6 +135,8 @@ export interface BranchTreeInput {
   gone?: string[];
   /** Uncommitted file counts by the branch checked out where they are. */
   dirty?: Record<string, number>;
+  /** Per checked-out branch: its worktree folder and uncommitted files. */
+  worktrees?: Record<string, { path: string; files: TreeWorktreeFile[]; total: number }>;
   stashes?: number;
   hasOrigin: boolean;
   tags?: { name: string; ms: number }[];
@@ -248,6 +267,7 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
       ...(squash.has(name) ? { squash: target ?? trunkName } : {}),
       ...(gone.has(name) && onLocal ? { gone: true } : {}),
       ...(input.dirty?.[name] ? { dirty: input.dirty[name] } : {}),
+      ...(input.worktrees?.[name] ? { wtInfo: { ...input.worktrees[name], name: input.worktrees[name].path.split("/").filter(Boolean).pop() ?? "" } } : {}),
     };
   });
   branches.sort((a, b) => rank(a.name) - rank(b.name) || (b.tipMs ?? 0) - (a.tipMs ?? 0));

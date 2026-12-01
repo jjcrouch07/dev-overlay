@@ -16,6 +16,8 @@ export interface BranchTreeState {
   range: [number, number] | null;
   /** Which "merged, only on GitHub" groups are open. */
   open: Record<string, boolean>;
+  /** The visible window before a card's Zoom button fit it, so pressing Zoom again puts it back. */
+  unzoom?: [number, number] | null;
 }
 
 export function createBranchTreeState(): BranchTreeState {
@@ -246,7 +248,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       : '<span class="bt-slot off" title="Not checked out on this Mac">not here</span>';
     return ghSlot + macSlot;
   };
-  type Flag = { tone: "risk" | "act" | "dirty" | "ok" | "info"; icon: keyof typeof ICONS | null; text: string; title: string; /** Colors the card edge but draws no flag of its own. */ quiet?: boolean; /** Merged and the remote deleted its copy: bright green, not the muted merged green. */ safe?: boolean };
+  type Flag = { tone: "risk" | "act" | "dirty" | "ok" | "info"; icon: keyof typeof ICONS | null; text: string; title: string; /** Colors the card edge but draws no flag of its own. */ quiet?: boolean; /** Merged and the remote deleted its copy: bright green, not the muted merged green. */ safe?: boolean; /** The worktree pill: a button that opens the worktree's menu. */ wt?: boolean };
   /* What needs attention. risk = work could be lost, act = needs a decision, dirty = uncommitted, ok = safe, info = a plain fact. */
   const flagList = (b: TreeBranch): Flag[] => {
     const o: Flag[] = [];
@@ -263,14 +265,23 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const behind = b.sync?.behind ?? 0;
     if (ahead && behind) o.push({ tone: "act", icon: "fork", text: "diverged", title: "Both sides have commits the other lacks." });
     else if (ahead) o.push({ tone: "act", icon: "up", text: `${ahead} to push`, title: `${plural(ahead, "commit")} not on ${remote} yet.` });
-    if (b.wt) o.push({ tone: "info", icon: "tree", text: "worktree", title: "Checked out in its own worktree, so git will not delete it." });
-    if (b.dirty) o.push({ tone: "dirty", icon: "pencil", text: `${plural(b.dirty, "file")} uncommitted`, title: "Changes on no branch yet." });
+    if (b.wtInfo) {
+      const n = b.wtInfo.total;
+      o.push({ tone: n ? "dirty" : "info", icon: "tree", wt: true, text: n ? `${b.wtInfo.name} · ${n} edited` : b.wtInfo.name, title: n ? `${plural(n, "file")} edited in this worktree and not committed yet. Click for details.` : "Checked out in its own worktree, with nothing uncommitted. Click for details." });
+    } else {
+      if (b.wt) o.push({ tone: "info", icon: "tree", text: "worktree", title: "Checked out in its own worktree, so git will not delete it." });
+      if (b.dirty) o.push({ tone: "dirty", icon: "pencil", text: `${plural(b.dirty, "file")} uncommitted`, title: "Changes on no branch yet." });
+    }
     return o;
   };
   const flagsHtml = (b: TreeBranch): string =>
     flagList(b)
       .filter((f) => !f.quiet)
-      .map((f) => `<span class="bt-flag ${f.tone}" title="${esc(f.title)}">${f.icon ? ico(f.icon) : ""}${esc(f.text)}</span>`)
+      .map((f) =>
+        f.wt
+          ? `<button type="button" class="bt-flag ${f.tone} bt-wtp" data-r="wt" aria-haspopup="dialog" aria-expanded="false" title="${esc(f.title)}">${f.icon ? ico(f.icon) : ""}${esc(f.text)}<span class="cv" aria-hidden="true">▾</span></button>`
+          : `<span class="bt-flag ${f.tone}" title="${esc(f.title)}">${f.icon ? ico(f.icon) : ""}${esc(f.text)}</span>`
+      )
       .join("");
   /* The card's left edge: the most urgent thing on it. red = work could be lost, orange = needs a decision, yellow = uncommitted,
      bright green = merged and safe to delete, muted green = merged, blue = open and clean (waiting to merge). */
@@ -410,6 +421,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const idxOf = (k: string): number => rows.findIndex((r) => r.key === k);
 
   const draw = (): void => {
+    closeWtMenu();
     const all = buildRows();
     const W = Math.max(240, lanesEl.clientWidth || 800);
     const PL = 10;
@@ -478,7 +490,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           const idle = isMerged ? (I.at ? when(I.at) : "") : b.tipMs ? (days(b.tipMs) > 30 ? `<span class="id">${days(b.tipMs)}d idle</span>` : (days(b.tipMs) < 1 ? `${rel(b.tipMs)} · ${when(b.tipMs)}` : fmtT(b.tipMs))) : "";
           const idleTitle = isMerged ? (I.at ? `Merged ${fmtT(I.at)}` : "") : b.tipMs ? `Last commit ${fmtT(b.tipMs)}` : "";
           const fl = flagsHtml(b);
-          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${` e-${edgeOf(b, isMerged)}`}"><div class="a">${st}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n bt-scr" title="${esc(b.name)}"><span>${esc(b.name)}</span></span></div>${intoLine}${whoLine(b, isMerged ? I.by : null)}<div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
+          return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px;padding-left:${ind}px"><div class="bt-oc${isMerged ? " mgd" : ""}${` e-${edgeOf(b, isMerged)}`}"><div class="a">${st}${b.commits.length ? `<button type="button" class="bt-zoom" data-r="zoomb" aria-pressed="false" title="Zoom the graph to this branch">⌕ Zoom</button>` : ""}<span title="${esc(idleTitle)}">${idle}</span></div><div class="bn" style="color:${COLOR[r.key]}">${BRANCH_ICON}<span class="n bt-scr" title="${esc(b.name)}"><span>${esc(b.name)}</span></span></div>${intoLine}${whoLine(b, isMerged ? I.by : null)}<div class="bt-slots">${slotsHtml(b)}</div>${fl ? `<div class="bt-flags">${fl}</div>` : ""}</div></div>`;
         })
         .join("");
     railEl.querySelectorAll<HTMLElement>(".bt-row").forEach((e) => {
@@ -674,6 +686,15 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         const xn2 = X(SNAP);
         if (xn2 - xe2 > 12) el(g, "line", { x1: xe2 + 9, x2: xn2, y1: yy, y2: yy, stroke: col, "stroke-width": 1.2, "stroke-dasharray": "1 5", opacity: 0.55, "stroke-linecap": "round" });
         el(g, "circle", { cx: xe2, cy: yy, r: 6.5, fill: "#262626", stroke: col, "stroke-width": 2.4 });
+        if (b.wtInfo) {
+          const wi = b.wtInfo;
+          const tip = wi.total ? `${wi.name}\t${plural(wi.total, "file")} edited here and not in git yet` : `${wi.name}\tworktree checked out here, nothing uncommitted`;
+          if (wi.total) {
+            el(g, "line", { x1: xe2 + 7, x2: xe2 + 26, y1: yy, y2: yy, stroke: "#e6c84a", "stroke-width": 2, "stroke-dasharray": "3 3" });
+            el(g, "rect", { x: xe2 + 26, y: yy - 11, width: 22, height: 22, rx: 5, fill: "rgba(230,200,74,.18)", stroke: "#e6c84a", "stroke-width": 1.8, "stroke-dasharray": "4 2.5", class: "bt-wtn", "data-bk": r.key, "data-tip": tip });
+            el(g, "text", { x: xe2 + 37, y: yy + 4, "text-anchor": "middle", fill: "#e6c84a", "font-size": 11, "font-weight": 700, "pointer-events": "none" }, String(wi.total));
+          } else el(g, "circle", { cx: xe2, cy: yy, r: 11, fill: "none", stroke: "#9a9aa2", "stroke-width": 1.5, "stroke-dasharray": "3 3", class: "bt-wtn", "data-bk": r.key, "data-tip": tip });
+        }
       } else if (I.sq) {
         if (xe >= PL) el(g, "rect", { x: xe2 - 5, y: yy - 5, width: 10, height: 10, rx: 2, fill: "#262626", stroke: col, "stroke-width": 1.8, "stroke-dasharray": "2 2" });
       } else {
@@ -739,6 +760,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       if (!r) return;
       e.classList.toggle("sel", si === i);
       e.classList.toggle("dim", act != null && i !== act && !isT(r));
+      const zb = e.querySelector<HTMLElement>(".bt-zoom");
+      if (zb) {
+        const on = si === i && Boolean(state.unzoom);
+        zb.setAttribute("aria-pressed", on ? "true" : "false");
+        zb.textContent = on ? "⌕ Clear" : "⌕ Zoom";
+      }
     });
     railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#fff" : (p.getAttribute("data-col") ?? "#7d7d86")));
     lanesEl.querySelectorAll<SVGElement>(".bt-ln").forEach((g) => {
@@ -800,6 +827,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     if (state.selected === k && commit == null) {
       state.selected = null;
       state.commit = null;
+      state.unzoom = null;
     } else {
       state.selected = k;
       state.commit = commit;
@@ -841,7 +869,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     if (b.parent) fs.push(`forked from <b>${esc(b.parent)}</b>${b.forkMs ? ` on ${fmtT(b.forkMs)}` : ""}`);
     if (b.nOwn) fs.push(`${plural(b.nOwn, "commit")}${authorsOf(b).length ? ` by <b>${esc(authorsOf(b).join(", "))}</b>` : ""}, last ${fmtT(b.tipMs ?? SNAP)}`);
     if (b.wt) fs.push("checked out in its own worktree, so git will not let you delete it yet");
-    if (b.dirty) fs.push(`<b>${plural(b.dirty, "file")}</b> changed but not committed, on no branch yet`);
+    if (b.dirty) fs.push(b.wtInfo ? `<b>${plural(b.dirty, "file")}</b> edited in the worktree <b>${esc(b.wtInfo.name)}</b> and not committed yet` : `<b>${plural(b.dirty, "file")}</b> changed but not committed, on no branch yet`);
     if (I.sq) fs.push(`git sees no merge commit but its changes seem to be in ${esc(I.into)}`);
     if (I.oct.length) fs.push(`merged in one commit together with ${I.oct.map(esc).join(", ")}`);
     if (b.gone && !I.via) fs.push(`<b>${esc(remote)} deleted its copy but it never merged. Work now lives only on this Mac.</b>`);
@@ -963,6 +991,96 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     state.open[key] = !state.open[key];
     draw();
   };
+  /* The worktree pill's menu: where the folder is and what is uncommitted in it. Fixed to the pill so the scrolling rail cannot clip it. */
+  let wtMenu: HTMLElement | null = null;
+  let wtMenuBtn: HTMLElement | null = null;
+  const closeWtMenu = (): void => {
+    if (!wtMenu) return;
+    wtMenu.remove();
+    wtMenuBtn?.setAttribute("aria-expanded", "false");
+    lanesEl.querySelectorAll(".bt-wtn.on").forEach((n) => n.classList.remove("on"));
+    wtMenu = null;
+    wtMenuBtn = null;
+  };
+  /** A path as one shell word, quoted only when it has characters the shell would split on. */
+  const shq = (p: string): string => (/^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`);
+  const copyText = (text: string, btn: HTMLElement): void => {
+    const done = (msg: string): void => {
+      const was = btn.textContent;
+      btn.textContent = msg;
+      setTimeout(() => {
+        if (btn.isConnected) btn.textContent = was;
+      }, 1200);
+    };
+    try {
+      void navigator.clipboard.writeText(text).then(
+        () => done("Copied"),
+        () => done("Copy blocked")
+      );
+    } catch {
+      done("Copy blocked");
+    }
+  };
+  const openWtMenu = (btn: HTMLElement, key: string): void => {
+    const b = A.by.get(key);
+    const w = b?.wtInfo;
+    if (!w) return;
+    closeWtMenu();
+    const nNew = w.files.filter((f) => f.status === "new").length;
+    const nChanged = w.files.length - nNew;
+    const list = w.files
+      .map((f) => `<div><span class="k ${f.status === "new" ? "n" : "m"}">${f.status === "new" ? "?" : "M"}</span><span>${esc(f.path)}</span></div>`)
+      .join("");
+    const more = w.total > w.files.length ? `<div class="more">+ ${w.total - w.files.length} more</div>` : "";
+    const edits = w.total
+      ? `<div class="lbl"><span>Edits not committed</span><span>${nChanged ? `${nChanged} changed` : ""}${nChanged && nNew ? " · " : ""}${nNew ? `${nNew} new` : ""}</span></div><div class="files">${list}${more}</div>`
+      : `<div class="lbl"><span>Edits not committed</span></div><div class="none">Nothing. Everything here is committed.</div>`;
+    const m = document.createElement("div");
+    m.className = "bt-wtm";
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-label", `Worktree ${w.name}`);
+    m.innerHTML =
+      `<div class="sec"><div class="lbl"><span>Worktree folder</span></div><div class="path"><code title="${esc(w.path)}"><bdi>${esc(w.path)}</bdi></code><button type="button" class="bt-btn" data-wa="path">Copy</button></div></div>` +
+      `<div class="sec">${edits}</div>` +
+      `<div class="sec"><div class="acts"><button type="button" class="bt-btn" data-wa="cd">Copy cd command</button></div></div>`;
+    root.appendChild(m);
+    const r = btn.getBoundingClientRect();
+    const mw = Math.min(380, window.innerWidth - 16);
+    m.style.width = `${mw}px`;
+    m.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - mw - 8))}px`;
+    const below = r.bottom + 6;
+    m.style.top = `${below}px`;
+    const mh = m.getBoundingClientRect().height;
+    if (below + mh > window.innerHeight - 8) m.style.top = `${Math.max(8, r.top - mh - 6)}px`;
+    m.style.transformOrigin = `${Math.max(0, r.left - parseFloat(m.style.left) + 18)}px ${parseFloat(m.style.top) > r.top ? "0" : "100%"}`;
+    requestAnimationFrame(() => m.classList.add("open"));
+    btn.setAttribute("aria-expanded", "true");
+    wtMenu = m;
+    wtMenuBtn = btn;
+    lanesEl.querySelectorAll(`.bt-wtn${keyAttr(key)}`).forEach((n) => n.classList.add("on"));
+    m.querySelectorAll<HTMLElement>("[data-wa]").forEach((x) =>
+      x.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        copyText(x.getAttribute("data-wa") === "cd" ? `cd ${shq(w.path)}` : w.path, x);
+      })
+    );
+  };
+  /** Zoom button on a card: fit the graph to that branch, or put the window back if it is already zoomed to it. */
+  const zoomBranch = (k: string): void => {
+    if (state.selected === k && state.unzoom) {
+      const [a, z] = state.unzoom;
+      state.unzoom = null;
+      state.selected = null;
+      state.commit = null;
+      setRange(a, z);
+      draw();
+      return;
+    }
+    state.unzoom = state.unzoom ?? [w0, w1];
+    state.selected = k;
+    state.commit = null;
+    fitSelected();
+  };
   let moved = false;
   const fitSelected = (): void => {
     const k = state.selected;
@@ -1015,6 +1133,20 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       fitSelected();
       return;
     }
+    const zoomBtn = t.closest?.('[data-r="zoomb"]');
+    if (zoomBtn) {
+      const k = zoomBtn.closest(".bt-row")?.getAttribute("data-bk");
+      if (k) zoomBranch(k);
+      return;
+    }
+    const wtBtn = t.closest?.<HTMLElement>('[data-r="wt"]');
+    if (wtBtn) {
+      const k = wtBtn.closest(".bt-row")?.getAttribute("data-bk");
+      if (k && wtMenuBtn !== wtBtn) openWtMenu(wtBtn, k);
+      else closeWtMenu();
+      return;
+    }
+    if (wtMenu && !t.closest?.(".bt-wtm")) closeWtMenu();
     const cm = t.closest?.(".bt-cm");
     if (cm) {
       const h = cm.getAttribute("data-commit");
@@ -1049,6 +1181,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     if (!t.closest?.(".bt-btn, .bt-ov, .bt-side") && state.selected != null) pickKey(state.selected);
   };
   const onKey = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && wtMenu) {
+      const b = wtMenuBtn;
+      closeWtMenu();
+      b?.focus();
+      return;
+    }
     if (e.key === "Escape" && state.selected != null) {
       pickKey(state.selected);
       return;

@@ -211,4 +211,24 @@ describe("buildBranchTreeModel: ghosts, pulls, stashes", () => {
     expect(m.branches.find((b) => b.name === "main")!.gone).toBeUndefined();
     expect(m.stashes).toBe(2);
   });
+
+  it("carries each checked-out branch's worktree folder and its uncommitted files", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("a1", ["m1"], 4), c("m1", [], 1)],
+      localTips: [tip("main", "m1"), tip("feat/a", "a1")],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "main",
+      checkedOut: ["feat/a"],
+      dirty: { "feat/a": 2 },
+      worktrees: {
+        "feat/a": { path: "/r/.claude/worktrees/a", files: [{ path: "x.ts", status: "changed" }, { path: "y.ts", status: "new" }], total: 2 },
+      },
+      hasOrigin: false,
+    });
+    const a = m.branches.find((b) => b.name === "feat/a")!;
+    expect(a.wtInfo).toEqual({ path: "/r/.claude/worktrees/a", name: "a", files: [{ path: "x.ts", status: "changed" }, { path: "y.ts", status: "new" }], total: 2 });
+    expect(m.branches.find((b) => b.name === "main")!.wtInfo).toBeUndefined();
+  });
 });

@@ -433,3 +433,85 @@ describe("mountBranchTree: the Branch Dashboard", () => {
     expect(cn[0].getAttribute("data-bk")).toBe("feat/done");
   });
 });
+
+describe("mountBranchTree: worktree pill and zoom button", () => {
+  const wtModel = (files: { path: string; status: "changed" | "new" }[], total = files.length) =>
+    buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("o1", ["m2"], 8), c("m2", ["m1"], 7), c("f1", ["m1"], 6), c("m1", [], 1)],
+      localTips: [tip("main", "m2"), tip("feat/open", "o1"), tip("feat/other", "f1")],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "main",
+      checkedOut: ["feat/open"],
+      dirty: total ? { "feat/open": total } : {},
+      worktrees: { "feat/open": { path: "/r/.claude/worktrees/open", files, total } },
+      hasOrigin: false,
+    });
+  const pill = () => row("feat/open").querySelector<HTMLElement>('[data-r="wt"]')!;
+  const files = [
+    { path: "src/a.ts", status: "changed" as const },
+    { path: "test/new.ts", status: "new" as const },
+  ];
+
+  it("merges the worktree and edits into one pill that names the folder", () => {
+    mountBranchTree(host, wtModel(files), createBranchTreeState());
+    expect(row("feat/open").querySelectorAll(".bt-flag")).toHaveLength(1);
+    expect(pill().textContent).toContain("open · 2 edited");
+    expect(pill().classList.contains("dirty")).toBe(true);
+    expect(row("feat/open").textContent).not.toContain("uncommitted");
+  });
+
+  it("shows a plain worktree pill when nothing is uncommitted", () => {
+    mountBranchTree(host, wtModel([]), createBranchTreeState());
+    expect(pill().textContent).toContain("open");
+    expect(pill().textContent).not.toContain("edited");
+    expect(pill().classList.contains("info")).toBe(true);
+  });
+
+  it("opens a menu with the folder and the files, and closes it on Escape or an outside click", () => {
+    mountBranchTree(host, wtModel(files), createBranchTreeState());
+    click(pill());
+    const menu = host.querySelector<HTMLElement>(".bt-wtm")!;
+    expect(menu).not.toBeNull();
+    expect(pill().getAttribute("aria-expanded")).toBe("true");
+    expect(menu.textContent).toContain("/r/.claude/worktrees/open");
+    expect(menu.textContent).toContain("src/a.ts");
+    expect(menu.textContent).toContain("test/new.ts");
+    expect(menu.textContent).toContain("1 changed · 1 new");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(host.querySelector(".bt-wtm")).toBeNull();
+    expect(pill().getAttribute("aria-expanded")).toBe("false");
+    click(pill());
+    click(host.querySelector(".bt")!);
+    expect(host.querySelector(".bt-wtm")).toBeNull();
+  });
+
+  it("says how many files are not listed when the list is cut", () => {
+    mountBranchTree(host, wtModel(files, 7), createBranchTreeState());
+    click(pill());
+    expect(host.querySelector(".bt-wtm")!.textContent).toContain("+ 5 more");
+  });
+
+  it("draws a dashed edits box at the lane tip, or a ring when the worktree is clean", () => {
+    mountBranchTree(host, wtModel(files), createBranchTreeState());
+    expect(host.querySelector("rect.bt-wtn")).not.toBeNull();
+    mountBranchTree(host, wtModel([]), createBranchTreeState());
+    expect(host.querySelector("circle.bt-wtn")).not.toBeNull();
+    expect(host.querySelector("rect.bt-wtn")).toBeNull();
+  });
+
+  it("zoom button selects the branch, fits the window to it, and puts the window back when pressed again", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, wtModel(files), state);
+    const before = state.range!.slice();
+    const zoom = () => row("feat/open").querySelector<HTMLElement>('[data-r="zoomb"]')!;
+    click(zoom());
+    expect(state.selected).toBe("feat/open");
+    expect(state.range).not.toEqual(before);
+    expect(zoom().getAttribute("aria-pressed")).toBe("true");
+    click(zoom());
+    expect(state.selected).toBeNull();
+    expect(state.range).toEqual(before);
+  });
+});

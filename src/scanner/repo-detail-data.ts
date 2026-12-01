@@ -14,8 +14,9 @@ import {
   getTags,
   getGoneBranches,
   getStashCount,
-  getDirtyCount,
+  getDirtyFiles,
 } from "./git-log";
+import type { DirtyFile } from "./git-log";
 import { remoteLabel } from "../remote-label";
 import { buildGraphForView, hasRemoteTrunk } from "../graph/graph-view";
 import { findGhostBranches } from "../graph/ghost-branches";
@@ -24,6 +25,9 @@ import { buildFileTree } from "./file-tree";
 import { listWorktrees } from "./repo-scanner";
 import type { RepoDetailData } from "../views/repo-detail-render";
 import type { WorktreeInfo } from "../types";
+
+/** How many uncommitted file names one worktree menu lists. The pill still shows the true total. */
+const MAX_WORKTREE_FILES = 40;
 
 /** What one repo's detail page shows from the local repo alone (no GitHub, GitLab or Apps Script lookups). */
 export type LocalRepoDetail = Omit<RepoDetailData, "githubStatus" | "githubSyncStatus">;
@@ -93,18 +97,22 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
   // different branch than trunk entirely.
   const originHash = await getOriginTipHash(repoPath, trunkName);
   const ghosts = findGhostBranches({ commits, localTips: branchTips, remoteTips, trunkName });
-  const [ahead, branchSync, remoteHost, tags, goneBranches, stashes, dirtyCounts] = await Promise.all([
+  const [ahead, branchSync, remoteHost, tags, goneBranches, stashes, dirtyFiles] = await Promise.all([
     originHash && trunkTip ? getAheadCount(repoPath, originHash, trunkTip.tipHash) : 0,
     getBranchSync(repoPath, branchTips),
     getRemoteHost(repoPath),
     getTags(repoPath),
     getGoneBranches(repoPath),
     getStashCount(repoPath),
-    Promise.all(rawWorktrees.map((wt) => getDirtyCount(wt.path))),
+    Promise.all(rawWorktrees.map((wt) => getDirtyFiles(wt.path))),
   ]);
   const dirty: Record<string, number> = {};
+  const worktreeFiles: Record<string, { path: string; files: DirtyFile[]; total: number }> = {};
   rawWorktrees.forEach((wt, i) => {
-    if (wt.branch && dirtyCounts[i]) dirty[wt.branch] = dirtyCounts[i];
+    if (!wt.branch) return;
+    const files = dirtyFiles[i];
+    if (files.length) dirty[wt.branch] = files.length;
+    worktreeFiles[wt.branch] = { path: wt.path, files: files.slice(0, MAX_WORKTREE_FILES), total: files.length };
   });
 
   // A squash merge leaves the branch looking unmerged (its commits are not in the target's history), so ask git.
@@ -146,6 +154,7 @@ export async function loadRepoDetail(req: RepoDetailRequest): Promise<LocalRepoD
       checkedOut: rawWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
       gone: goneBranches,
       dirty,
+      worktrees: worktreeFiles,
       stashes,
       hasOrigin: remoteHost !== null || remoteTips.length > 0,
       tags,

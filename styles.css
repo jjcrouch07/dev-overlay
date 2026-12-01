@@ -1325,6 +1325,37 @@
 .bt-flag.dirty{background:color-mix(in srgb,#e6c84a 22%,transparent);color:#e6c84a;padding:0 6px;border-radius:3px}
 .bt-flag.ok{color:var(--bt-grn)}
 .bt-flag.info{color:var(--bt-fa);border:1px dashed var(--bt-fa);padding:0 6px;border-radius:999px}
+/* worktree pill: one button for the folder and its edits, opens the worktree menu */
+button.bt-flag.bt-wtp{font-family:inherit;cursor:pointer;border:0;transition:transform .16s cubic-bezier(.23,1,.32,1),box-shadow .16s cubic-bezier(.23,1,.32,1)}
+button.bt-flag.bt-wtp.info{border:1px dashed var(--bt-fa);background:transparent}
+button.bt-flag.bt-wtp.dirty{border-radius:999px;padding:0 8px}
+button.bt-flag.bt-wtp:active{transform:scale(.97)}
+button.bt-flag.bt-wtp[aria-expanded=true]{box-shadow:0 0 0 1.5px currentColor}
+button.bt-flag.bt-wtp:focus-visible{outline:2px solid var(--bt-blu);outline-offset:2px}
+button.bt-flag.bt-wtp .cv{font-size:9px;transition:transform .18s cubic-bezier(.23,1,.32,1)}
+button.bt-flag.bt-wtp[aria-expanded=true] .cv{transform:rotate(180deg)}
+@media (hover:hover) and (pointer:fine){button.bt-flag.bt-wtp:hover{box-shadow:0 0 0 1.5px currentColor}}
+/* zoom button on a card */
+.bt-oc .a{align-items:center;justify-content:flex-start}.bt-oc .a>span:last-child{margin-left:auto}.bt-oc .a .bt-zoom{order:3;margin-left:8px}
+.bt-zoom{font:600 11px var(--bt-ui);color:var(--bt-tx);background:var(--bt-bg3);border:1px solid var(--bt-bd);border-radius:6px;padding:2px 8px;cursor:pointer;white-space:nowrap;transition:transform .16s cubic-bezier(.23,1,.32,1),background-color .12s}
+.bt-zoom:active{transform:scale(.97)}.bt-zoom[aria-pressed=true]{background:var(--bt-tx);color:var(--bt-bg);border-color:var(--bt-tx)}
+.bt-zoom:focus-visible{outline:2px solid var(--bt-blu);outline-offset:1px}
+@media (hover:hover) and (pointer:fine){.bt-zoom:hover{background:var(--bt-bd)}.bt-zoom[aria-pressed=true]:hover{background:var(--bt-tx)}}
+/* lane marker for a worktree */
+.bt-wtn{transition:stroke-width .12s}.bt-wtn.on,.bt-ln.hv .bt-wtn{stroke-width:3}
+/* the worktree menu */
+.bt-wtm{position:fixed;z-index:30;background:#25282c;border:1px solid var(--bt-bd);border-radius:12px;box-shadow:0 14px 40px #000a;opacity:0;transform:scale(.96) translateY(-4px);transition:opacity .16s cubic-bezier(.23,1,.32,1),transform .18s cubic-bezier(.23,1,.32,1);color:var(--bt-tx);font:13px/1.4 var(--bt-ui);text-align:left;cursor:default}
+.bt-wtm.open{opacity:1;transform:none}
+.bt-wtm .sec{padding:11px 14px;display:flex;flex-direction:column;gap:8px}.bt-wtm .sec+.sec{border-top:1px solid var(--bt-bd)}
+.bt-wtm .lbl{display:flex;justify-content:space-between;gap:8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--bt-mu);font-weight:600}
+.bt-wtm .path{display:flex;align-items:center;gap:8px;min-width:0}
+.bt-wtm .path code{flex:1;min-width:0;font:12px var(--bt-mono);background:var(--bt-bg3);border-radius:6px;padding:4px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+.bt-wtm .files{display:grid;gap:3px;font:12px var(--bt-mono);max-height:220px;overflow:auto}
+.bt-wtm .files div{display:flex;gap:8px;min-width:0}.bt-wtm .files div span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-wtm .k{width:12px;flex:none;font-weight:700}.bt-wtm .k.m{color:#e6c84a}.bt-wtm .k.n{color:var(--bt-grn)}
+.bt-wtm .more,.bt-wtm .none{color:var(--bt-mu);font:12px var(--bt-ui)}
+.bt-wtm .acts{display:flex;flex-wrap:wrap;gap:6px}
+@media (prefers-reduced-motion:reduce){.bt-wtm{transition-duration:.01ms;transform:none}button.bt-flag.bt-wtp .cv{transition-duration:.01ms}}
 .bt-w .bt-slot{min-width:84px}
 .bt-warnt{color:var(--bt-ora);font-weight:600}.bt-okt{color:var(--bt-grn);font-weight:600}
 .bt-lanes{min-width:0;overflow:hidden;cursor:grab;touch-action:pan-y;user-select:none}.bt-lanes.drag{cursor:grabbing}.bt-lanes svg{display:block}
