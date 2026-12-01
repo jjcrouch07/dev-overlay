@@ -869,7 +869,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     if (b.parent) fs.push(`forked from <b>${esc(b.parent)}</b>${b.forkMs ? ` on ${fmtT(b.forkMs)}` : ""}`);
     if (b.nOwn) fs.push(`${plural(b.nOwn, "commit")}${authorsOf(b).length ? ` by <b>${esc(authorsOf(b).join(", "))}</b>` : ""}, last ${fmtT(b.tipMs ?? SNAP)}`);
     if (b.wt) fs.push("checked out in its own worktree, so git will not let you delete it yet");
-    if (b.dirty) fs.push(`<b>${plural(b.dirty, "file")}</b> changed but not committed, on no branch yet`);
+    if (b.dirty) fs.push(b.wtInfo ? `<b>${plural(b.dirty, "file")}</b> edited in the worktree <b>${esc(b.wtInfo.name)}</b> and not committed yet` : `<b>${plural(b.dirty, "file")}</b> changed but not committed, on no branch yet`);
     if (I.sq) fs.push(`git sees no merge commit but its changes seem to be in ${esc(I.into)}`);
     if (I.oct.length) fs.push(`merged in one commit together with ${I.oct.map(esc).join(", ")}`);
     if (b.gone && !I.via) fs.push(`<b>${esc(remote)} deleted its copy but it never merged. Work now lives only on this Mac.</b>`);
@@ -1040,7 +1040,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     m.setAttribute("role", "dialog");
     m.setAttribute("aria-label", `Worktree ${w.name}`);
     m.innerHTML =
-      `<div class="sec"><div class="lbl"><span>Worktree folder</span></div><div class="path"><code title="${esc(w.path)}">${esc(w.path)}</code><button type="button" class="bt-btn" data-wa="path">Copy</button></div></div>` +
+      `<div class="sec"><div class="lbl"><span>Worktree folder</span></div><div class="path"><code title="${esc(w.path)}"><bdi>${esc(w.path)}</bdi></code><button type="button" class="bt-btn" data-wa="path">Copy</button></div></div>` +
       `<div class="sec">${edits}</div>` +
       `<div class="sec"><div class="acts"><button type="button" class="bt-btn" data-wa="cd">Copy cd command</button></div></div>`;
     root.appendChild(m);
