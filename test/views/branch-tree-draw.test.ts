@@ -601,3 +601,51 @@ describe("mountBranchTree: worktree pill and zoom button", () => {
     });
   });
 });
+
+describe("mountBranchTree: the time range reaches the first commit", () => {
+  // main has history from day 1; the only open branch forks off on day 20.
+  const old = buildBranchTreeModel({
+    repoName: "app",
+    commits: [c("f1", ["m4"], 22), c("m4", ["m3"], 20), c("m3", ["m2"], 10), c("m2", ["m1"], 5), c("m1", [], 1)],
+    localTips: [tip("main", "m4"), tip("feat/late", "f1")],
+    remoteTips: [],
+    trunkName: "main",
+    mergeTarget: "main",
+    hasOrigin: false,
+  });
+
+  it("Full goes back to the repo's first commit, not just the oldest open branch", () => {
+    const state = createBranchTreeState();
+    mountBranchTree(host, old, state);
+    click(host.querySelector('[data-k="full"]')!);
+    expect(state.range![0]).toBeLessThanOrEqual(Date.parse(day(1)));
+  });
+
+  it("labels a multi-year history by quarter or year so the dates do not crowd", () => {
+    const years = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("f1", ["m2"], 22), c("m2", ["m1"], 20), c("m1", [], 1)].map((x, i) => ({ ...x, authorDate: i === 2 ? "2023-01-10T12:00:00Z" : x.authorDate })),
+      localTips: [tip("main", "m2"), tip("feat/late", "f1")],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "main",
+      hasOrigin: false,
+    });
+    const state = createBranchTreeState();
+    mountBranchTree(host, years, state);
+    click(host.querySelector('[data-k="full"]')!);
+    const labels = [...host.querySelectorAll<SVGElement>(".bt-lanes svg text")].map((t) => t.textContent ?? "");
+    expect(labels.some((t) => /^\d{4}$/.test(t) || /'\d\d$/.test(t))).toBe(true);
+    expect(labels.filter((t) => /^[A-Z][a-z]{2} \d{1,2}$/.test(t))).toHaveLength(0);
+    expect(host.querySelector(".bt-rng")!.textContent).toMatch(/2023/);
+    expect([...host.querySelectorAll(".bt-ov svg text")].some((t) => /'\d\d$/.test(t.textContent ?? ""))).toBe(true);
+  });
+
+  it("the overview strip shows the early history too", () => {
+    mountBranchTree(host, old, createBranchTreeState());
+    const bars = host.querySelectorAll('.bt-ov svg rect[fill="#55555c"]');
+    const xs = [...bars].map((b) => Number(b.getAttribute("x")));
+    // Activity on day 1 and day 22 is far apart, so the strip must span them.
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(100);
+  });
+});
