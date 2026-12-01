@@ -1341,6 +1341,19 @@ button.bt-flag.bt-wtp[aria-expanded=true] .cv{transform:rotate(180deg)}
 .bt-zoom:active{transform:scale(.97)}.bt-zoom[aria-pressed=true]{background:var(--bt-tx);color:var(--bt-bg);border-color:var(--bt-tx)}
 .bt-zoom:focus-visible{outline:2px solid var(--bt-blu);outline-offset:1px}
 @media (hover:hover) and (pointer:fine){.bt-zoom:hover{background:var(--bt-bd)}.bt-zoom[aria-pressed=true]:hover{background:var(--bt-tx)}}
+/* the big zoomed view of one branch, laid over the graph */
+.bt-zv{position:absolute;z-index:20;top:0;bottom:0;right:0;left:clamp(320px,36%,400px);background:rgb(8 9 10 / .58);padding:12px;display:flex;opacity:0;transition:opacity .18s cubic-bezier(.23,1,.32,1)}
+.bt-zv[hidden]{display:none}.bt-zv.open{opacity:1}
+.bt-zp{flex:1;min-width:0;margin:auto 0;max-height:100%;overflow:auto;display:flex;flex-direction:column;background:#25282c;border:1.5px solid #fff;border-radius:12px;box-shadow:0 18px 50px #000a;transform:scale(.97);transform-origin:8% 30%;transition:transform .2s cubic-bezier(.23,1,.32,1);cursor:default;user-select:text}
+.bt-zv.open .bt-zp{transform:none}
+.bt-zp .zt{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:14px 16px;border-bottom:1px solid var(--bt-bd)}
+.bt-zp .zt h3{margin:0;font:700 18px var(--bt-mono);min-width:0;overflow-wrap:anywhere}.bt-zp .zt .bt-w{display:flex;flex-wrap:wrap;gap:6px;min-width:0}.bt-zp .zt .bt-btn{margin-left:auto}
+.bt-zp .zb{padding:10px 16px 0;overflow-x:auto}.bt-zp .zb svg{display:block;width:100%;min-width:640px;height:auto}
+.bt-zp .zb svg text{fill:var(--bt-mu);font:12px var(--bt-ui)}.bt-zp .zb svg text.zh{font:12px var(--bt-mono);fill:var(--bt-ora)}.bt-zp .zb svg text.zm{fill:var(--bt-tx)}
+.bt-zp .zs{display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 16px 14px;border-top:1px solid var(--bt-bd);font-size:13px;color:var(--bt-mu)}.bt-zp .zs b{color:var(--bt-tx)}
+.bt-row.zm .bt-oc{border-color:#fff}
+@media (max-width:760px){.bt-zv{left:0}}
+@media (prefers-reduced-motion:reduce){.bt-zv,.bt-zp{transition-duration:.01ms}.bt-zp{transform:none}}
 /* lane marker for a worktree */
 .bt-wtn{transition:stroke-width .12s}.bt-wtn.on,.bt-ln.hv .bt-wtn{stroke-width:3}
 /* the worktree menu */

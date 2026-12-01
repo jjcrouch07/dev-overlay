@@ -16,8 +16,8 @@ export interface BranchTreeState {
   range: [number, number] | null;
   /** Which "merged, only on GitHub" groups are open. */
   open: Record<string, boolean>;
-  /** The visible window before a card's Zoom button fit it, so pressing Zoom again puts it back. */
-  unzoom?: [number, number] | null;
+  /** The branch whose big zoomed view is open over the graph, or null. */
+  zoomed?: string | null;
 }
 
 export function createBranchTreeState(): BranchTreeState {
@@ -761,10 +761,11 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       e.classList.toggle("sel", si === i);
       e.classList.toggle("dim", act != null && i !== act && !isT(r));
       const zb = e.querySelector<HTMLElement>(".bt-zoom");
+      const zOn = state.zoomed != null && state.zoomed === r.key;
+      e.classList.toggle("zm", zOn);
       if (zb) {
-        const on = si === i && Boolean(state.unzoom);
-        zb.setAttribute("aria-pressed", on ? "true" : "false");
-        zb.textContent = on ? "⌕ Clear" : "⌕ Zoom";
+        zb.setAttribute("aria-pressed", zOn ? "true" : "false");
+        zb.textContent = zOn ? "⌕ Close" : "⌕ Zoom";
       }
     });
     railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#fff" : (p.getAttribute("data-col") ?? "#7d7d86")));
@@ -827,7 +828,6 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     if (state.selected === k && commit == null) {
       state.selected = null;
       state.commit = null;
-      state.unzoom = null;
     } else {
       state.selected = k;
       state.commit = commit;
@@ -1065,22 +1065,97 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       })
     );
   };
-  /** Zoom button on a card: fit the graph to that branch, or put the window back if it is already zoomed to it. */
-  const zoomBranch = (k: string): void => {
-    if (state.selected === k && state.unzoom) {
-      const [a, z] = state.unzoom;
-      state.unzoom = null;
-      state.selected = null;
-      state.commit = null;
-      setRange(a, z);
-      draw();
+  /* The Zoom button: one branch drawn big over the graph, with every commit labelled. The normal graph underneath is not touched. */
+  const boardEl = root.querySelector<HTMLElement>(".bt-board")!;
+  const zoomEl = document.createElement("div");
+  zoomEl.className = "bt-zv";
+  zoomEl.hidden = true;
+  boardEl.appendChild(zoomEl);
+  const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const zoomSvg = (k: string, b: TreeBranch, I: Info): string => {
+    const col = COLOR[k] ?? "#6ea8fe";
+    const list = [...b.commits].sort((a, c) => a.ms - c.ms);
+    const n = list.length;
+    const W = 760;
+    const H = 280;
+    const y = 150;
+    const x0 = 100;
+    const reserve = I.into ? 120 : b.wtInfo ? 160 : 50;
+    const x1 = W - reserve;
+    const px = (i: number): number => (n > 1 ? x0 + (i * (x1 - x0)) / (n - 1) : (x0 + x1) / 2);
+    const every = Math.max(1, Math.ceil(n / 9));
+    const labelled = (i: number): boolean => i === n - 1 || (i % every === 0 && n - 1 - i >= every);
+    const o: string[] = [];
+    if (b.parent) {
+      o.push(`<text x="14" y="30">forked from <tspan font-weight="700" style="fill:var(--bt-tx)">${esc(b.parent)}</tspan>${b.forkMs ? ` · ${esc(fmtT(b.forkMs))}` : ""}</text>`);
+      o.push(`<line x1="14" y1="46" x2="46" y2="46" stroke="#8b929a" stroke-width="3"/>`);
+      o.push(`<path d="M46 46C64 46 64 ${y} ${x0 - 14} ${y}" fill="none" stroke="${col}" stroke-width="4"/>`);
+    }
+    o.push(`<line x1="${x0 - 14}" y1="${y}" x2="${x1}" y2="${y}" stroke="${col}" stroke-width="4" stroke-linecap="round"/>`);
+    let side = 0;
+    list.forEach((c, i) => {
+      const x = px(i);
+      if (!labelled(i)) {
+        o.push(`<circle cx="${x}" cy="${y}" r="4.5" fill="${col}"><title>${esc(`${c.hash} ${c.message}`)}</title></circle>`);
+        return;
+      }
+      const up = side++ % 2 === 0;
+      o.push(`<circle cx="${x}" cy="${y}" r="8" fill="#262626" stroke="${col}" stroke-width="3.5"/>`);
+      o.push(`<text class="zh" x="${x}" y="${up ? y - 40 : y + 46}" text-anchor="middle">${esc(c.hash)}</text>`);
+      o.push(`<text class="zm" x="${x}" y="${up ? y - 24 : y + 62}" text-anchor="middle"><title>${esc(c.message)}</title>${esc(clip(c.message, 24))}</text>`);
+      o.push(`<text x="${x}" y="${up ? y + 28 : y - 16}" text-anchor="middle">${esc(when(c.ms))}</text>`);
+    });
+    if (I.into) {
+      const xm = x1 + 70;
+      o.push(`<path d="M${x1} ${y}C${x1 + 36} ${y} ${x1 + 40} 46 ${xm} 46" fill="none" stroke="${col}" stroke-width="3"/>`);
+      o.push(`<line x1="${xm}" y1="46" x2="${W - 8}" y2="46" stroke="#dcddde" stroke-width="3" opacity=".7"/>`);
+      o.push(`<rect x="${xm - 8}" y="38" width="16" height="16" rx="3" fill="${col}"/>`);
+      o.push(`<text x="${xm}" y="26" text-anchor="middle">merged into <tspan font-weight="700" style="fill:var(--bt-tx)">${esc(I.into)}</tspan></text>`);
+      if (I.at) o.push(`<text x="${xm}" y="74" text-anchor="middle">${esc(fmtT(I.at))}</text>`);
+    } else if (b.wtInfo) {
+      const w = b.wtInfo;
+      if (w.total) {
+        o.push(`<line x1="${x1 + 10}" y1="${y}" x2="${x1 + 54}" y2="${y}" stroke="#e6c84a" stroke-width="3" stroke-dasharray="5 5"/>`);
+        o.push(`<rect x="${x1 + 54}" y="${y - 22}" width="44" height="44" rx="9" fill="rgba(230,200,74,.18)" stroke="#e6c84a" stroke-width="2.5" stroke-dasharray="7 4"/>`);
+        o.push(`<text x="${x1 + 76}" y="${y + 7}" text-anchor="middle" style="fill:#e6c84a;font:700 20px sans-serif">${w.total}</text>`);
+        o.push(`<text x="${x1 + 76}" y="${y + 44}" text-anchor="middle" style="fill:#e6c84a">edits in worktree</text>`);
+        o.push(`<text x="${x1 + 76}" y="${y + 59}" text-anchor="middle" style="fill:#e6c84a">not in git yet</text>`);
+      } else {
+        o.push(`<circle cx="${x1}" cy="${y}" r="16" fill="none" stroke="#9a9aa2" stroke-width="2" stroke-dasharray="4 4"/>`);
+        o.push(`<text x="${x1}" y="${y + 42}" text-anchor="middle">worktree, nothing uncommitted</text>`);
+      }
+    }
+    if (!n) o.push(`<text x="${W / 2}" y="${y - 20}" text-anchor="middle">No commit details kept for this branch.</text>`);
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(b.name)}, zoomed">${o.join("")}</svg>`;
+  };
+  const drawZoom = (): void => {
+    const k = state.zoomed ?? null;
+    const b = k ? A.by.get(k) : undefined;
+    const I = k ? A.info.get(k) : undefined;
+    const f = k ? facts(k) : null;
+    if (!k || !b || !I || !f) {
+      zoomEl.hidden = true;
+      zoomEl.classList.remove("open");
+      zoomEl.innerHTML = "";
       return;
     }
-    state.unzoom = state.unzoom ?? [w0, w1];
-    state.selected = k;
-    state.commit = null;
-    fitSelected();
+    const was = !zoomEl.hidden;
+    zoomEl.innerHTML =
+      `<div class="bt-zp" role="dialog" aria-label="${esc(b.name)}, zoomed" data-zk="${esc(k)}">` +
+      `<div class="zt"><h3 style="color:${COLOR[k] ?? "#dcddde"}">${esc(b.name)}</h3><div class="bt-w">${f.badges}</div><button type="button" class="bt-btn" data-r="zclose">Close · Esc</button></div>` +
+      `<div class="zb">${zoomSvg(k, b, I)}</div>` +
+      `<div class="zs">${f.lines.map((l) => `<span>${l}</span>`).join("")}</div></div>`;
+    zoomEl.hidden = false;
+    if (was) zoomEl.classList.add("open");
+    else requestAnimationFrame(() => zoomEl.classList.add("open"));
   };
+  const setZoom = (k: string | null): void => {
+    closeWtMenu();
+    state.zoomed = k;
+    drawZoom();
+    paint();
+  };
+  const zoomBranch = (k: string): void => setZoom(state.zoomed === k ? null : k);
   let moved = false;
   const fitSelected = (): void => {
     const k = state.selected;
@@ -1133,6 +1208,10 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       fitSelected();
       return;
     }
+    if (t.closest?.('[data-r="zclose"]') || (t.classList?.contains("bt-zv") && state.zoomed != null)) {
+      setZoom(null);
+      return;
+    }
     const zoomBtn = t.closest?.('[data-r="zoomb"]');
     if (zoomBtn) {
       const k = zoomBtn.closest(".bt-row")?.getAttribute("data-bk");
@@ -1141,7 +1220,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     }
     const wtBtn = t.closest?.<HTMLElement>('[data-r="wt"]');
     if (wtBtn) {
-      const k = wtBtn.closest(".bt-row")?.getAttribute("data-bk");
+      const k = wtBtn.closest(".bt-row")?.getAttribute("data-bk") ?? wtBtn.closest("[data-zk]")?.getAttribute("data-zk");
       if (k && wtMenuBtn !== wtBtn) openWtMenu(wtBtn, k);
       else closeWtMenu();
       return;
@@ -1178,13 +1257,17 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       return;
     }
     // Clicking empty space (not a control, the strip or the details panel) closes the focused view.
-    if (!t.closest?.(".bt-btn, .bt-ov, .bt-side") && state.selected != null) pickKey(state.selected);
+    if (!t.closest?.(".bt-btn, .bt-ov, .bt-side, .bt-zv") && state.selected != null) pickKey(state.selected);
   };
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape" && wtMenu) {
       const b = wtMenuBtn;
       closeWtMenu();
       b?.focus();
+      return;
+    }
+    if (e.key === "Escape" && state.zoomed != null) {
+      setZoom(null);
       return;
     }
     if (e.key === "Escape" && state.selected != null) {
@@ -1350,6 +1433,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   load();
   drawOverview();
   draw();
+  drawZoom();
 
   return () => {
     clearTimeout(resizeTimer);

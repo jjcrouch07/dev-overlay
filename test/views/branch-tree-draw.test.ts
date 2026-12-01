@@ -501,17 +501,69 @@ describe("mountBranchTree: worktree pill and zoom button", () => {
     expect(host.querySelector("rect.bt-wtn")).toBeNull();
   });
 
-  it("zoom button selects the branch, fits the window to it, and puts the window back when pressed again", () => {
-    const state = createBranchTreeState();
-    mountBranchTree(host, wtModel(files), state);
-    const before = state.range!.slice();
-    const zoom = () => row("feat/open").querySelector<HTMLElement>('[data-r="zoomb"]')!;
-    click(zoom());
-    expect(state.selected).toBe("feat/open");
-    expect(state.range).not.toEqual(before);
-    expect(zoom().getAttribute("aria-pressed")).toBe("true");
-    click(zoom());
-    expect(state.selected).toBeNull();
-    expect(state.range).toEqual(before);
+  describe("zoom overlay", () => {
+    const zoomBtn = () => row("feat/open").querySelector<HTMLElement>('[data-r="zoomb"]')!;
+    const zv = () => host.querySelector<HTMLElement>(".bt-zv")!;
+
+    it("opens a big view of the branch over the graph, with every commit and the worktree box", () => {
+      const state = createBranchTreeState();
+      mountBranchTree(host, wtModel(files), state);
+      const range = state.range!.slice();
+      expect(zv().hidden).toBe(true);
+      click(zoomBtn());
+      expect(zv().hidden).toBe(false);
+      expect(zv().textContent).toContain("feat/open");
+      expect(zv().textContent).toContain("forked from");
+      expect(zv().querySelectorAll("svg circle").length).toBeGreaterThan(0);
+      expect(zv().querySelector(".zb svg")!.textContent).toContain("edits in worktree");
+      expect(zoomBtn().getAttribute("aria-pressed")).toBe("true");
+      expect(row("feat/open").classList.contains("zm")).toBe(true);
+      // The normal graph underneath is untouched: same window, nothing selected.
+      expect(state.range).toEqual(range);
+      expect(state.selected).toBeNull();
+      expect(state.zoomed).toBe("feat/open");
+    });
+
+    it("closes with the Zoom button, the Close button, Escape, or a click on the dimmed area", () => {
+      mountBranchTree(host, wtModel(files), createBranchTreeState());
+      click(zoomBtn());
+      click(zoomBtn());
+      expect(zv().hidden).toBe(true);
+      click(zoomBtn());
+      click(zv().querySelector('[data-r="zclose"]')!);
+      expect(zv().hidden).toBe(true);
+      click(zoomBtn());
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(zv().hidden).toBe(true);
+      click(zoomBtn());
+      click(zv());
+      expect(zv().hidden).toBe(true);
+    });
+
+    it("keeps the overlay open when the panel itself is clicked, and keeps it across a redraw", () => {
+      const state = createBranchTreeState();
+      mountBranchTree(host, wtModel(files), state);
+      click(zoomBtn());
+      click(zv().querySelector(".bt-zp")!);
+      expect(zv().hidden).toBe(false);
+      mountBranchTree(host, wtModel(files), state);
+      expect(zv().hidden).toBe(false);
+    });
+
+    it("opens the worktree menu from the pill inside the overlay", () => {
+      mountBranchTree(host, wtModel(files), createBranchTreeState());
+      click(zoomBtn());
+      click(zv().querySelector('[data-r="wt"]')!);
+      expect(host.querySelector(".bt-wtm")!.textContent).toContain("src/a.ts");
+    });
+
+    it("shows a ring for a clean worktree and no marker for a branch without one", () => {
+      mountBranchTree(host, wtModel([]), createBranchTreeState());
+      click(zoomBtn());
+      expect(zv().querySelector(".zb svg")!.textContent).toContain("nothing uncommitted");
+      mountBranchTree(host, model, createBranchTreeState());
+      click(row("feat/open").querySelector('[data-r="zoomb"]')!);
+      expect(zv().querySelector(".zb svg")!.textContent).not.toContain("worktree");
+    });
   });
 });
