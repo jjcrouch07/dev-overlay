@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { buildBranchTreeModel } from "../../src/graph/branch-tree-model";
 import { createBranchTreeState, mountBranchTree } from "../../src/views/branch-tree-draw";
 import type { BranchTip, CommitInfo } from "../../src/types";
@@ -639,6 +639,25 @@ describe("mountBranchTree: the time range reaches the first commit", () => {
     expect(labels.filter((t) => /^[A-Z][a-z]{2} \d{1,2}$/.test(t))).toHaveLength(0);
     expect(host.querySelector(".bt-rng")!.textContent).toMatch(/2023/);
     expect([...host.querySelectorAll(".bt-ov svg text")].some((t) => /'\d\d$/.test(t.textContent ?? ""))).toBe(true);
+  });
+
+  it("labels every day across the whole graph, even when the lane area is narrow or the day sits beside the newest-commit line", () => {
+    const dayLabels = (width: number): string[] => {
+      document.body.innerHTML = "";
+      host = document.createElement("div");
+      document.body.append(host);
+      const spy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+      try {
+        mountBranchTree(host, model, createBranchTreeState(), { now: Date.parse(day(9)) });
+      } finally {
+        spy.mockRestore();
+      }
+      return [...host.querySelectorAll<SVGElement>(".bt-lanes svg text")].map((t) => t.textContent ?? "").filter((t) => /^[A-Z][a-z]{2} \d{1,2}$/.test(t));
+    };
+    const wide = dayLabels(1200);
+    const narrow = dayLabels(600);
+    expect(wide.length).toBeGreaterThan(2);
+    expect(narrow).toEqual(wide);
   });
 
   it("the overview strip shows the early history too", () => {
