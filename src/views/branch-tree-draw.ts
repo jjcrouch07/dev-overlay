@@ -222,7 +222,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       for (const g of b.groups) lo = Math.min(lo, g.a);
     }
     tMin = (isFinite(lo) ? lo : SNAP - 30 * DAY) - 2 * DAY;
-    tMax = SNAP + 2 * DAY;
+    tMax = SNAP + DAY / 2;
     const recent = forks.filter((f) => f > SNAP - 16 * DAY).length;
     if (state.range) setRange(state.range[0], state.range[1]);
     else if ((tMax - tMin) / DAY > 24 && forks.length && recent / forks.length >= 0.6) setRange(SNAP - 16 * DAY, tMax);
@@ -425,7 +425,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const all = buildRows();
     const W = Math.max(240, lanesEl.clientWidth || 800);
     const PL = 10;
-    const PR = W > 640 ? 170 : 36;
+    const PR = W > 640 ? 64 : 36;
     const PW = W - PL - PR;
     const X = (t: number): number => PL + ((t - w0) / (w1 - w0)) * PW;
     // Every card stays, wherever the time window is. A branch outside the window gets an arrow on its lane instead.
