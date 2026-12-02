@@ -557,13 +557,14 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const pick = step === 365 ? dd.getDate() === 1 && dd.getMonth() === 0 : step === 90 ? dd.getDate() === 1 && dd.getMonth() % 3 === 0 : step === 30 ? dd.getDate() === 1 : step === 7 ? dd.getDay() === 1 : Math.round((t2 - d0.getTime()) / DAY) % step === 0;
       if (!pick) continue;
       const x = X(t2);
-      if (x < PL + 14 || x > PL + PW - 14 || Math.abs(x - X(SNAP)) < 36 || (W <= 640 && x > W - 170)) continue;
+      // Every day label stays, to the end of the graph. The newest-commit line starts below the label row, so a day beside it does not collide.
+      if (x < PL + 14 || x > PL + PW - 14) continue;
       el(gG, "line", { x1: x, x2: x, y1: 26, y2: H, stroke: "#2a2a2a" });
       el(gG, "text", { x, y: 23, "text-anchor": "middle", fill: "#7c7f85", "font-size": 11 }, tickLabel(t2));
     }
     if (SNAP >= w0 && SNAP <= w1) {
       const xn = X(SNAP);
-      el(gG, "line", { x1: xn, x2: xn, y1: 22, y2: H, stroke: "#6a6a70", "stroke-dasharray": "3 4" });
+      el(gG, "line", { x1: xn, x2: xn, y1: 26, y2: H, stroke: "#6a6a70", "stroke-dasharray": "3 4" });
             if (W > 640) el(gG, "text", { x: xn - 6, y: 9, "text-anchor": "end", fill: "#dcddde", "font-size": 10.5, "font-weight": 600 }, `newest commit ${fmt(SNAP)} ▸`);
     }
     for (const r of rows) el(gG, "line", { x1: 0, x2: W, y1: r.y + r.h, y2: r.y + r.h, stroke: "#2c2c2c" });
