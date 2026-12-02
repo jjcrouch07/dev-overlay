@@ -214,8 +214,8 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     let lo = Infinity;
     const forks: number[] = [];
     for (const b of R.branches) {
-      if (b.trunk) continue;
-      if (b.forkMs) {
+      // The trunk counts too, so the range reaches back to the repo's first commit, not only to its oldest branch.
+      if (!b.trunk && b.forkMs) {
         lo = Math.min(lo, b.forkMs);
         forks.push(b.forkMs);
       }
@@ -534,7 +534,14 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     const gL = el(svgEl, "g", { "clip-path": `url(#${clipId})` });
     const gM = el(svgEl, "g", { "clip-path": `url(#${clipId})` });
     const span = (w1 - w0) / DAY;
-    const step = span <= 10 ? 1 : span <= 24 ? 2 : span <= 50 ? 5 : span <= 120 ? 7 : 30;
+    // Past a year the labels would crowd each other, so a long history gets one per quarter, then one per year, with the year spelled out.
+    const step = span <= 10 ? 1 : span <= 24 ? 2 : span <= 50 ? 5 : span <= 120 ? 7 : span <= 365 ? 30 : span <= 1100 ? 90 : 365;
+    const tickLabel = (t: number): string => {
+      const d = new Date(t);
+      if (step === 365) return String(d.getFullYear());
+      if (step === 90) return `${d.toLocaleDateString("en-US", { month: "short" })} '${String(d.getFullYear()).slice(2)}`;
+      return fmt(t);
+    };
     const d0 = new Date(w0);
     d0.setHours(0, 0, 0, 0);
     for (let dtc = new Date(d0), t = dtc.getTime(); t <= w1; dtc.setDate(dtc.getDate() + 1), t = dtc.getTime()) {
@@ -547,12 +554,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     }
     for (let dtd = new Date(d0), t2 = dtd.getTime(); t2 <= w1; dtd.setDate(dtd.getDate() + 1), t2 = dtd.getTime()) {
       const dd = new Date(t2);
-      const pick = step === 30 ? dd.getDate() === 1 : step === 7 ? dd.getDay() === 1 : Math.round((t2 - d0.getTime()) / DAY) % step === 0;
+      const pick = step === 365 ? dd.getDate() === 1 && dd.getMonth() === 0 : step === 90 ? dd.getDate() === 1 && dd.getMonth() % 3 === 0 : step === 30 ? dd.getDate() === 1 : step === 7 ? dd.getDay() === 1 : Math.round((t2 - d0.getTime()) / DAY) % step === 0;
       if (!pick) continue;
       const x = X(t2);
       if (x < PL + 14 || x > PL + PW - 14 || Math.abs(x - X(SNAP)) < 36 || (W <= 640 && x > W - 170)) continue;
       el(gG, "line", { x1: x, x2: x, y1: 26, y2: H, stroke: "#2a2a2a" });
-      el(gG, "text", { x, y: 23, "text-anchor": "middle", fill: "#7c7f85", "font-size": 11 }, fmt(t2));
+      el(gG, "text", { x, y: 23, "text-anchor": "middle", fill: "#7c7f85", "font-size": 11 }, tickLabel(t2));
     }
     if (SNAP >= w0 && SNAP <= w1) {
       const xn = X(SNAP);
@@ -736,7 +743,9 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     el(gh, "line", { "data-r": "gl", y1: 26, y2: H, stroke: "#8a8a92", "stroke-dasharray": "2 3" });
     el(gh, "text", { "data-r": "gt", y: H - 6, "text-anchor": "middle", fill: "#dcddde", "font-size": 10.5, "font-weight": 600 });
     geo = { PL, PW, w0, w1 };
-    $("rng").textContent = `${fmt(w0)} to ${fmt(w1)}`;
+    // Over a year the bare month and day are ambiguous, so spell the year out.
+    const fmtR = (t: number): string => ((w1 - w0) / DAY > 365 ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : fmt(t));
+    $("rng").textContent = `${fmtR(w0)} to ${fmtR(w1)}`;
     $("zl").textContent = `×${((tMax - tMin) / (w1 - w0)).toFixed(1)}`;
     fitScrolls();
     paint();
@@ -961,7 +970,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       if (dd.getDate() === 1 || t - tMin < DAY) {
         const x = ((t - tMin) / (tMax - tMin)) * OW;
         if (x - last > 50) {
-          el(ovs, "text", { x: x + 3, y: 10, fill: "#7c7f85", "font-size": 10 }, dd.toLocaleDateString("en-US", { month: "short" }));
+          el(ovs, "text", { x: x + 3, y: 10, fill: "#7c7f85", "font-size": 10 }, (tMax - tMin) / DAY > 365 ? `${dd.toLocaleDateString("en-US", { month: "short" })} '${String(dd.getFullYear()).slice(2)}` : dd.toLocaleDateString("en-US", { month: "short" }));
           last = x;
         }
       }
