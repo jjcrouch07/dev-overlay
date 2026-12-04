@@ -4,9 +4,14 @@ A local dashboard of the git repos under `~/dev/Coding`: repos grouped by folder
 activity, and a per-repo ledger of branches (main first, then the trunk branch such as `dev`). It runs as a
 local web page you can keep in a cmux pane, and as a floating macOS overlay that shows over cmux.
 
-This started as an Obsidian plugin. The plugin is retired: its Obsidian-only parts (the sidebar views, the
-hide/delete/New-project modals and the trunk picker) were removed and are not in the web page yet. The
-create-project, delete and trunk-pick logic is still in `src/` for porting.
+## Status
+
+**Provided as is, no support, not for sale.**
+
+This is a personal tool, shared publicly for transparency and learning. There is no commercial offering,
+no roadmap commitment and no support, and the author has no plans to sell it. It is maintained to a
+professional standard (tests, CI, a changelog and a release process), but that is a working habit, not a
+product promise. It is MIT licensed, so you are free to use and adapt it.
 
 ## Requirements
 
@@ -14,12 +19,14 @@ create-project, delete and trunk-pick logic is still in `src/` for porting.
 - The `claude` CLI on the PATH, for "Start Claude Code".
 - Optional: `gh` (GitHub status), `glab` (GitLab merge requests), `clasp` (Apps Script markers).
 
-## Development
+## Install and run
 
 ```
 npm install
 npm test         # unit tests (vitest)
+npx tsc --noEmit # type check
 npm run build    # builds dist/server.cjs and dist/web/
+npm run serve    # http://127.0.0.1:47321
 ```
 
 Settings (hidden repos, each repo's chosen trunk) live in `data.json` next to `dist/`. It is not committed.
@@ -44,7 +51,8 @@ Other ways: `npm run serve` (http://127.0.0.1:47321, any browser), `npm run cmux
 
 **Battery.** The server does nothing until a page asks. Each refresh runs git over every repo (about 0.6 CPU-seconds for 21 repos), so the page refreshes every 15 seconds while things are changing, backs off to 30 and then 60 seconds when nothing is, pauses while the pane is hidden, and goes back to fast when you return to it or anything changes.
 
-**Safety**
+**Privacy and safety**
+- Everything runs on your own machine. The dashboard reads your local git repos and files, and sends nothing anywhere. Do not commit or share personal, student, staff or parent data (PII, HIPAA-covered information) in any repo you point it at or in anything you publish from it.
 - Local only: it listens on `127.0.0.1`, answers only to its own host name, and the one action (start Claude Code) needs a custom header plus a matching origin.
 - It acts only on folders it scanned itself, never on a path the page sends. The file viewer reads only inside scanned repos and worktrees, follows symlinks before checking, and refuses git's own `.git` folder (it can hold saved credentials).
 
@@ -77,3 +85,18 @@ The **New project** button on the dashboard (or the command of the same name) ma
 A branch that was merged with a merge commit and then deleted still shows on the graph as a hollow square on its merge commit. Point at it to preview the branch above the line it merged into, click it (or press Enter) to keep it open, and press Esc or click empty graph to close it. The branch's name comes from the merge message (`Merge <name>: …`, `Merge branch '<name>'` or a GitHub pull request merge).
 
 This needs a merge commit. Fast-forward, squash and rebase merges leave nothing to recover, so deleted branches merged that way do not appear. Only the newest 300 merges in a repo are checked.
+
+## Project
+
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Releasing](RELEASING.md)
+- [Design history](docs/README.md): the specs and plans each feature was built from.
+
+## History
+
+This started as an Obsidian plugin. The plugin is retired: its Obsidian-only parts (the sidebar views, the
+hide/delete/New-project modals and the trunk picker) were removed and are not in the web page yet. The
+create-project, delete and trunk-pick logic is still in `src/` for porting.
+
+## License
+
+[MIT](LICENSE). Provided as is, no support, not for sale.
