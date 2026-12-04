@@ -1083,7 +1083,7 @@ Expected: no type errors; every test passes (report the actual counts); build su
 
 - [ ] **Step 7: Check in the running app**
 
-`main.js` is gitignored and Obsidian loads the plugin from the main checkout's build output, so a build here is not what the app runs. After the merge in Step 9, rebuild in `/Users/josiahcrouch/dev/Coding/obsidian-coding-dashboard` (`npm run build`), reload Obsidian, open a repo with a `github.com` origin and a token set that has an open PR, and confirm: the badge appears after the branch tip; hover draws the dashed line and ring on the target's line; click pins; Esc unpins; clicking `#N` on a pinned badge opens the PR; a repo with no PRs looks unchanged. If no repo with an open PR is available, say that this was built and tested only.
+`main.js` is gitignored and Obsidian loads the plugin from the main checkout's build output, so a build here is not what the app runs. After the merge in Step 9, rebuild in `/Users/example/dev/Coding/obsidian-coding-dashboard` (`npm run build`), reload Obsidian, open a repo with a `github.com` origin and a token set that has an open PR, and confirm: the badge appears after the branch tip; hover draws the dashed line and ring on the target's line; click pins; Esc unpins; clicking `#N` on a pinned badge opens the PR; a repo with no PRs looks unchanged. If no repo with an open PR is available, say that this was built and tested only.
 
 - [ ] **Step 8: Commit**
 
@@ -1096,7 +1096,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 9: Finish (per the user's global rules, no menu of options)**
 
-From the main checkout `/Users/josiahcrouch/dev/Coding/obsidian-coding-dashboard`:
+From the main checkout `/Users/example/dev/Coding/obsidian-coding-dashboard`:
 
 ```bash
 git merge --no-ff feat/open-pr-markers -m "Merge feat/open-pr-markers: open GitHub PRs shown as badges on the graph, with a link to the target branch"

@@ -10,7 +10,7 @@ const mr = (over: Record<string, unknown> = {}) => ({
   sha: "8042b80" + "0".repeat(33),
   source_project_id: 1,
   target_project_id: 1,
-  author: { username: "josiah.crouch" },
+  author: { username: "jordan.example" },
   head_pipeline: null,
   ...over,
 });
@@ -39,7 +39,7 @@ describe("parseGitlabMrs", () => {
         number: 6,
         title: "refactor: split user_input.c and main.c into modules",
         url: "https://gitlab.com/pcci/cs351/team04/task-tracking-application/-/merge_requests/6",
-        author: "josiah.crouch",
+        author: "jordan.example",
         head: "refactor/caleb-breakdown-v3",
         base: "User_Input",
         headHash: "8042b80" + "0".repeat(33),
