@@ -46,8 +46,8 @@
 - [ ] **Step 2: Create `LICENSE`** with the standard MIT text, copyright line from Global Constraints.
 - [ ] **Step 3: Edit `package.json`:** add `"license": "MIT"`, `"description"` (same text as the GitHub description: "Local dashboard of git repos under ~/dev/Coding: web page for a cmux pane and a floating macOS overlay."), `"repository": {"type":"git","url":"git+https://github.com/jjcrouch07/dev-overlay.git"}`, `"bugs"`, `"homepage"`. Keep `private: true` and version `0.1.0`.
 - [ ] **Step 4: Append to `.gitignore`:** `.env` and `.env.*` (two lines).
-- [ ] **Step 5: Scrub paths.** Replace every `/Users/josiahcrouch` with `/Users/example` in the tracked files listed above (including the test constant `REPO`). Leave other text alone. Do not touch the design doc line that names the path as the thing being removed.
-- [ ] **Step 6: Verify.** Run `git grep -n "/Users/josiahcrouch" -- . ':!docs/superpowers/specs/2026-12-03-public-repo-polish-design.md' ':!docs/superpowers/plans/2026-12-03-public-repo-polish.md'`. Expected: no output. Run `npm test`. Expected: same pass count as Step 1.
+- [ ] **Step 5: Scrub paths.** Replace every the owner's home-folder path with `/Users/example` in the tracked files listed above (including the test constant `REPO`). Leave other text alone. Do not touch the design doc line that names the path as the thing being removed.
+- [ ] **Step 6: Verify.** Run `git grep -n "<home-folder-path>" -- . ':!docs/superpowers/specs/2026-12-03-public-repo-polish-design.md' ':!docs/superpowers/plans/2026-12-03-public-repo-polish.md'`. Expected: no output. Run `npm test`. Expected: same pass count as Step 1.
 - [ ] **Step 7: Commit** `chore: add MIT license, package metadata, .env ignore, scrub local paths`.
 
 ### Task 2: README for outside readers and docs index
@@ -111,7 +111,7 @@
 
 - [ ] **Step 1: Full local check.** `npx tsc --noEmit`, `npm test`, `npm run build`. Expected: all clean; report actual output.
 - [ ] **Step 2: Link check** from Task 2 Step 5, now with every target present. Expected: no missing links.
-- [ ] **Step 3: Privacy re-scan.** `git grep -nIiE "josiahcrouch|jcrouch|icloud|harford" -- . ':!docs/superpowers'` returns nothing; `git ls-files | grep -iE "data\.json|HANDOFF|\.env"` returns nothing.
+- [ ] **Step 3: Privacy re-scan.** `git grep -nIiE "<home-dir-name>|<email-name>|icloud|<school-name>" -- . ':!docs/superpowers'` returns nothing; `git ls-files | grep -iE "data\.json|HANDOFF|\.env"` returns nothing.
 - [ ] **Step 4: Push the branch** `git push -u origin chore/public-repo-polish` (backup, allowed). Watch the CI run with `gh run watch`. Expected: green. If CI fails on Linux, fix the cause (not the test's intent) and re-push.
 - [ ] **Step 5: Merge.** From the main checkout, with `dev` checked out in a state that allows it, `git merge --no-ff chore/public-repo-polish -m "Merge chore/public-repo-polish: license, docs, policies, CI and release process for the public repo"` into `dev`; push `dev`. Remove the worktree folder. Report what was done and checked. Branch deletion (local and GitHub) only after the owner confirms. Do not touch `main`.
 - [ ] **Step 6: Report outstanding owner decisions:** repo description and topics text, enabling private vulnerability reporting in repo settings, and the first release at the next "go live".

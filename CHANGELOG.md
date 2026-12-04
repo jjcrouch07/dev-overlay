@@ -13,4 +13,4 @@ SemVer. See [RELEASING.md](RELEASING.md).
 - CI (types, tests, build) and a tag-triggered GitHub Release workflow, with `RELEASING.md`.
 
 ### Changed
-- Local absolute paths removed from tracked tests and design history.
+- Local absolute paths and personal names removed from the current tracked tests and docs (earlier commits are unchanged).

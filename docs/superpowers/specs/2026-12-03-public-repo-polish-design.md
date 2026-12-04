@@ -13,7 +13,7 @@ and no commercial support. Standards, not a business.
   parent data, PII or HIPAA-covered info), `CHANGELOG.md` (Keep a Changelog), issue and PR templates.
 - CI (GitHub Actions): `npm ci`, `npx tsc --noEmit`, `npm test`, `npm run build` on push and PR.
 - `.gitignore` gains `.env*`.
-- Remove personal absolute paths (`/Users/josiahcrouch`) from tracked docs and tests.
+- Remove personal absolute paths (the owner's home-folder path) from tracked docs and tests.
 - Move internal planning notes (`docs/superpowers/`) out of the front door: keep them, add a
   `docs/README.md` explaining they are design history.
 

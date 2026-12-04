@@ -78,7 +78,7 @@ test/
   "version": "0.1.0",
   "minAppVersion": "1.4.0",
   "description": "Visual dashboard of your repos, worktrees, and Claude Code agent activity, with a per-repo commit graph and file viewer.",
-  "author": "Josiah Crouch",
+  "author": "Example Author",
   "isDesktopOnly": true
 }
 ```
