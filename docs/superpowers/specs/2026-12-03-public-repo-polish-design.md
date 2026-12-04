@@ -17,6 +17,13 @@ and no commercial support. Standards, not a business.
 - Move internal planning notes (`docs/superpowers/`) out of the front door: keep them, add a
   `docs/README.md` explaining they are design history.
 
+- Releases (approved 2026-12-03): keep date tags `vYYYY.MM.DD` (`-2`, `-3` same day), not SemVer;
+  `package.json` stays `0.1.0` with `private: true`. Add `RELEASING.md` (go-live checklist: verify
+  `dev`, move changelog "Unreleased" under the new tag, merge `dev` to `main` `--no-ff`, tag, push,
+  GitHub Release). Add a GitHub Actions workflow that creates a GitHub Release on `v*` tag push, using
+  that version's `CHANGELOG.md` section as notes, no binaries attached, footer "Provided as is, no
+  support, not for sale". No release is cut by this work; the next "go live" makes the first one.
+
 ## Non-goals / anti-goals
 - No history rewrite, no force-push (public email in old commits stays).
 - No feature or behavior changes. No renames of internal `com.codingdashboard.*` names.
