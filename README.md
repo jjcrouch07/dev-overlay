@@ -89,7 +89,6 @@ This needs a merge commit. Fast-forward, squash and rebase merges leave nothing 
 ## Project
 
 - [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Releasing](RELEASING.md)
-- [Design history](docs/README.md): the specs and plans each feature was built from.
 
 ## History
 
