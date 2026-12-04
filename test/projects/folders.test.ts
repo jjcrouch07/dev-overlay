@@ -15,11 +15,11 @@ describe("listFolders", () => {
 
   it("lists the plain subfolders, sorted, and leaves out repos, dot folders and files", async () => {
     await mkdir(join(root, "Personal"));
-    await mkdir(join(root, "HCS"));
+    await mkdir(join(root, "Alpha"));
     await mkdir(join(root, "loose-repo", ".git"), { recursive: true });
     await mkdir(join(root, ".obsidian"));
     await writeFile(join(root, "Welcome.md"), "hi");
-    expect(await listFolders(root)).toEqual(["HCS", "Personal"]);
+    expect(await listFolders(root)).toEqual(["Alpha", "Personal"]);
   });
 
   it("is empty when there are no subfolders", async () => {

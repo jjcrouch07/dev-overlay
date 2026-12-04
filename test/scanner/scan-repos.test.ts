@@ -14,7 +14,7 @@ describe("scanRepos", () => {
 
   beforeAll(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), "coding-dashboard-scan-")));
-    good = join(root, "HCS", "forms");
+    good = join(root, "Work", "forms");
     await mkdir(good, { recursive: true });
     await execFileAsync("git", ["init", "-q", "-b", "main"], { cwd: good });
     await execFileAsync("git", ["-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "--allow-empty", "-q", "-m", "first"], { cwd: good });
@@ -24,9 +24,9 @@ describe("scanRepos", () => {
   });
 
   it("summarises a repo with its group, branch and newest commit", async () => {
-    const [repo] = await scanRepos([{ name: "forms", path: good, group: "HCS" }]);
+    const [repo] = await scanRepos([{ name: "forms", path: good, group: "Work" }]);
     expect(repo.name).toBe("forms");
-    expect(repo.group).toBe("HCS");
+    expect(repo.group).toBe("Work");
     expect(repo.error).toBeUndefined();
     expect(repo.worktrees).toHaveLength(1);
     expect(repo.worktrees[0]).toMatchObject({ branch: "main", isMain: true, lastCommitMessage: "first" });
@@ -36,7 +36,7 @@ describe("scanRepos", () => {
     const broken = join(root, "gone");
     const repos = await scanRepos([
       { name: "gone", path: broken },
-      { name: "forms", path: good, group: "HCS" },
+      { name: "forms", path: good, group: "Work" },
     ]);
     expect(repos.map((r) => r.name)).toEqual(["gone", "forms"]);
     expect(repos[0].error).toBeTruthy();

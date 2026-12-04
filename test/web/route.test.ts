@@ -9,8 +9,8 @@ describe("parseRoute", () => {
   });
 
   it("reads a repo and an optional worktree, decoding both", () => {
-    const repo = "/Users/me/dev/Coding/HCS/hcs forms";
-    const wt = "/Users/me/dev/Coding/HCS/hcs forms/.claude/worktrees/feat";
+    const repo = "/Users/me/dev/Coding/Work/work forms";
+    const wt = "/Users/me/dev/Coding/Work/work forms/.claude/worktrees/feat";
     expect(parseRoute(repoHash(repo))).toEqual({ repo, worktree: null });
     expect(parseRoute(repoHash(repo, wt))).toEqual({ repo, worktree: wt });
   });

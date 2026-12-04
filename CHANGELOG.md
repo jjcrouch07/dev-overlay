@@ -14,3 +14,4 @@ SemVer. See [RELEASING.md](RELEASING.md).
 
 ### Changed
 - Local absolute paths and personal names removed from the current tracked tests and docs (earlier commits are unchanged).
+- Real school project names and a collaborator-style fixture name replaced with neutral examples in tests and design history (earlier commits are unchanged).

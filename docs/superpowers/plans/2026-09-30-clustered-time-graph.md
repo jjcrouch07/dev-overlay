@@ -1313,7 +1313,7 @@ git commit -m "feat: aggregate GitHub CI/PR status onto session capsules"
 
 Toggle Coding Dashboard off/on in Obsidian's Community Plugins (or Cmd+R), after `npm run build`.
 
-- [ ] **Step 2: Verify against `hcs-custom-forms` (has real nested worktrees and enough commit
+- [ ] **Step 2: Verify against `custom-forms` (has real nested worktrees and enough commit
   volume to likely contain a real burst)**
 
 Open its repo-detail view. Confirm: any dense burst of commits renders as a capsule at normal

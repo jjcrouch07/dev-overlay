@@ -1,6 +1,6 @@
 # Branch ledger with main
 
-Status: design, not built. Mockup (real talon-hub and hcs-custom-forms data, option C):
+Status: design, not built. Mockup (real acme-hub and custom-forms data, option C):
 https://claude.ai/artifact/AtMywCYgZ7arCvdJMtmbV8
 
 ## Problem
@@ -8,9 +8,9 @@ https://claude.ai/artifact/AtMywCYgZ7arCvdJMtmbV8
 The sync-tracks graph draws every branch as a row with connectors. It cannot show the full picture:
 
 - Commits that were merged into `main` are drawn on the branch's row, so `main`'s row never says what it contains.
-- A branch that merged into another branch, or forked off one, needs several rows and connectors that the eye has to follow (talon-hub: four rows, five connectors).
+- A branch that merged into another branch, or forked off one, needs several rows and connectors that the eye has to follow (acme-hub: four rows, five connectors).
 - A fast-forwarded branch has no commits of its own and leaves nothing to draw (see `2026-10-06-fast-forward-indicator-design.md`).
-- A merge connector can show the wrong sides when the two names point at different commits (hcs-custom-forms `response-sheet-v3`).
+- A merge connector can show the wrong sides when the two names point at different commits (custom-forms `response-sheet-v3`).
 
 ## Design
 
@@ -54,9 +54,9 @@ The row itself takes a soft background. Leaving the row, or blurring it, clears 
 
 ### What was verified against real repos (2026-10-07, read-only)
 
-For every branch and name in talon-hub and hcs-custom-forms, the set of `main` commits reachable from its tip(s) was compared with a date-based guess:
+For every branch and name in acme-hub and custom-forms, the set of `main` commits reachable from its tip(s) was compared with a date-based guess:
 
-- All hcs-custom-forms entries and four of six talon-hub entries matched exactly; the guess never lit a commit that is not on the branch.
+- All custom-forms entries and four of six acme-hub entries matched exactly; the guess never lit a commit that is not on the branch.
 - `newest-as-of-8/26` and `tryout-event-builder` differed by 52 commits, because `standings-inclusion` was merged into `newest-as-of-8/26` and brings its own history (main up to Aug 24), and `tryout-event-builder` forked off `newest-as-of-8/26`. The rule above (include merged-in and forked-from branches) matches git's count of 483 for both.
 
 This is why reachability must come from parent links.
@@ -93,11 +93,11 @@ This is why reachability must come from parent links.
 
 ## Tests
 
-- `reach`: unit tests with small graphs (linear, merge, branch off a branch, merge through a branch), and the talon-shaped fixture: standings, newest and tryout reach the same set; the trunk name reaches only its own line.
+- `reach`: unit tests with small graphs (linear, merge, branch off a branch, merge through a branch), and the acme-shaped fixture: standings, newest and tryout reach the same set; the trunk name reaches only its own line.
 - `ledger-model`: row order, indentation, column text for merged, unmerged, machine-only, name-only rows.
 - Hover: highlight set equals reachable set intersected with main ticks; added commits take the branch colour only when merged; unmerged lights history only; leave clears; focus works.
 - CSS: the existing brace-balance test.
-- Manual (a screenshot is the only proof of layout): talon-hub and hcs-custom-forms at far and near zoom, hover on `physical-expiry-tracking`, `response-sheet-v3` and a name row.
+- Manual (a screenshot is the only proof of layout): acme-hub and custom-forms at far and near zoom, hover on `expiry-tracking`, `response-sheet-v3` and a name row.
 
 ## Not in scope
 

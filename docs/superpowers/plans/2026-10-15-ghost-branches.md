@@ -92,7 +92,7 @@ const find = (commits: CommitInfo[], localTips: BranchTip[], remoteTips: BranchT
 
 describe("parseBranchName", () => {
   it("reads each merge message format", () => {
-    expect(parseBranchName("Merge feature/hcs-sso-handoff: hcs-custom-forms SSO handoff")).toBe("feature/hcs-sso-handoff");
+    expect(parseBranchName("Merge feature/sso-handoff: custom-forms SSO handoff")).toBe("feature/sso-handoff");
     expect(parseBranchName("Merge branch 'feature/x' into main")).toBe("feature/x");
     expect(parseBranchName("Merge remote-tracking branch 'origin/dev'")).toBe("origin/dev");
     expect(parseBranchName("Merge pull request #12 from acme/feature/x")).toBe("feature/x");
@@ -1219,7 +1219,7 @@ findGhostBranches({ commits, localTips, remoteTips, trunkName, maxMerges? }): Gh
 - Replace "### 2. Scene" body with: "`src/graph/ghost-scene.ts`, pure. Like the gas markers it reads the ledger scene: a marker sits at `scene.xOfHash(merge)` and the `y` of the ledger row that holds the merge (main's row when the commit is on lane 0, otherwise the branch row whose `commitHashes` contain it). `buildGhostStrand` computes the strand on demand, one `GHOST_LIFT_PX` (22) above its marker. Ghost commits are not in the graph, so their x comes from `xOfMs(Date.parse(authorDate))`, the same time scale the graph uses; the scale does not change, and anything left of the window is clipped."
 - Replace "### 3" body with: "`src/views/ghost-draw.ts` paints `g.cd-ghost-marks` after `drawGasMarks` in `repo-detail-render.ts`. Pinned state is a module-level map keyed by repo path (the same pattern as `legacyShown`), because every refresh rebuilds the svg."
 - Replace "### 4. Data flow" body with: "`getCommitLog` (`git log --all`) → `findGhostBranches` in `repo-detail-view.ts` → `RepoDetailData.ghosts` → `buildGhostMarkers` with the ledger scene → `drawGhosts`."
-- In "Testing", replace "Fixture from real history…" bullet with: "Synthetic fixtures with the shape of the real Parent-Teacher merge (`2dece03`: 14 branch commits, fork Jul 29), plus a manual check against a copy of that repo with the branch deleted."
+- In "Testing", replace "Fixture from real history…" bullet with: "Synthetic fixtures with the shape of the real Sample-Scheduling merge (`2dece03`: 14 branch commits, fork Jul 29), plus a manual check against a copy of that repo with the branch deleted."
 - Add to "Known limit" list: "Only the newest 300 merge commits are checked."
 
 - [ ] **Step 2: Document the limits in the README**
@@ -1239,10 +1239,10 @@ This needs a merge commit. Fast-forward, squash and rebase merges leave nothing 
 Run (builds a throwaway copy with the branch deleted, then runs the real detector on it):
 
 ```bash
-T=$(mktemp -d) && cp -R "$HOME/dev/Coding/Parent-Teacher Conference Scheduling" "$T/pt" \
+T=$(mktemp -d) && cp -R "$HOME/dev/Coding/Sample Scheduling App" "$T/pt" \
   && git -C "$T/pt" worktree prune \
-  && git -C "$T/pt" branch -D feature/hcs-sso-handoff \
-  && git -C "$T/pt" update-ref -d refs/remotes/origin/feature/hcs-sso-handoff \
+  && git -C "$T/pt" branch -D feature/sso-handoff \
+  && git -C "$T/pt" update-ref -d refs/remotes/origin/feature/sso-handoff \
   && cat > "$T/check.ts" <<EOF
 import { getCommitLog, getBranchTips, getRemoteBranchTips, pickTrunkBranch } from "$PWD/src/scanner/git-log";
 import { findGhostBranches } from "$PWD/src/graph/ghost-branches";
@@ -1258,7 +1258,7 @@ EOF
 npx esbuild "$T/check.ts" --bundle --platform=node --format=cjs --outfile="$T/check.cjs" --log-level=error && node "$T/check.cjs"
 ```
 
-Expected output: `[{"name":"feature/hcs-sso-handoff","merge":"2dece03","commits":14,"fork":"f5c8909","forkDate":"2026-07-29"}]`
+Expected output: `[{"name":"feature/sso-handoff","merge":"2dece03","commits":14,"fork":"f5c8909","forkDate":"2026-07-29"}]`
 
 If the output differs, stop and report the difference before continuing.
 

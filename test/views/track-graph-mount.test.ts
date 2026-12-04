@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderRepoDetail, type RepoDetailData } from "../../src/views/repo-detail-render";
-import { commit, modelFor, talonShaped } from "../graph/track-fixtures";
+import { commit, modelFor, acmeShaped } from "../graph/track-fixtures";
 
 const callbacks = { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c: string) => c };
 function render(data: Partial<RepoDetailData> & Pick<RepoDetailData, "graph">): HTMLElement {
@@ -10,14 +10,14 @@ function render(data: Partial<RepoDetailData> & Pick<RepoDetailData, "graph">): 
   (container.querySelector(".cd-zoom-reset") as HTMLElement).click(); // these tests are about the whole history; the page opens on a week
   return container;
 }
-const talon = () => {
-  const t = talonShaped();
+const acme = () => {
+  const t = acmeShaped();
   return modelFor(t.commits, t.localTips, t.remoteTips).graph;
 };
 
 describe("the tracks graph in the page", () => {
   it("draws main's two strands, and a ledger row for main, each branch with commits, and each name", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     // only main keeps strands (GitHub's and your machine's); every other branch is a ledger row with a bar
     expect(c.querySelectorAll("path.cd-strand:not(.cd-strand-stale)")).toHaveLength(2);
     // main, newest, the alias pair, standings, tryout, and the two names on main commits
@@ -25,7 +25,7 @@ describe("the tracks graph in the page", () => {
   });
 
   it("draws the vertical newest-commit line and no sync bands, bubbles or view switch", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     expect(c.querySelector(".cd-newest-line")).not.toBeNull();
     for (const gone of [".cd-sync-zone", ".cd-capsule", ".cd-view-switch", ".cd-newest-local", ".cd-cluster-popup"]) {
       expect(c.querySelector(gone)).toBeNull();
@@ -33,7 +33,7 @@ describe("the tracks graph in the page", () => {
   });
 
   it("draws bars, not ticks, on main's row at the whole-timeline zoom", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     expect(c.querySelectorAll('g.cd-tick[data-lane="0"]').length).toBeGreaterThan(0);
     // ticks are 1.5px wide; far out the marks are still wider bars
     const widths = [...c.querySelectorAll<SVGLineElement>('g.cd-tick[data-lane="0"] line')].map((l) => l.style.getPropertyValue("stroke-width"));
@@ -74,7 +74,7 @@ describe("the tracks graph in the page", () => {
   });
 
   it("keeps the first strand clear of the left columns", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     const leftWidth = Number(c.querySelector("g.cd-ledger-left rect.cd-ledger-bg")!.getAttribute("width"));
     const firstStrandX = Number(c.querySelector("path.cd-strand")!.getAttribute("d")!.split(" ")[1]);
     expect(firstStrandX).toBeGreaterThanOrEqual(leftWidth);

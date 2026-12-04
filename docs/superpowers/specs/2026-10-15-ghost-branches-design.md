@@ -7,7 +7,7 @@ Status: design approved in chat, spec awaiting review
 
 The graph draws a side branch only while a branch name points at it. When a merged branch is
 deleted (locally and on GitHub), its commits disappear from the graph even though git still has
-them. Measured on a copy of `Parent-Teacher Conference Scheduling` with `feature/hcs-sso-handoff`
+them. Measured on a copy of `Sample Scheduling App` with `feature/sso-handoff`
 deleted: commits drawn dropped from 21 to 7. The 14 feature commits, the fork on Jul 29 and the
 orange strand all vanish; only the merge commit `2dece03` remains on `main`.
 
@@ -131,7 +131,7 @@ anything left of the window is clipped to its edge.
 
 `getCommitLog` already returns every commit, including those of deleted branches: a deleted
 branch's commits stay reachable from the merge commit's second parent. Verified on the
-Parent-Teacher copy: 21 commits in the log with the branch and 21 with it deleted, while the graph
+Sample-Scheduling copy: 21 commits in the log with the branch and 21 with it deleted, while the graph
 drew 21 and 7.
 
 ### 5. Errors and limits shown to the user
@@ -151,7 +151,7 @@ Unit (pure, no DOM):
 - Nesting: a merge of a deleted branch inside a deleted branch is found as nested.
 - Name parsing: each of the five formats, plus the fallback.
 - Commit set: `commits` is exactly `reach(p2) \ reach(p1)`, oldest first.
-- Synthetic fixtures with the shape of the real Parent-Teacher merge (`2dece03`: 14 branch commits,
+- Synthetic fixtures with the shape of the real Sample-Scheduling merge (`2dece03`: 14 branch commits,
   fork Jul 29), plus a manual check against a copy of that repo with the branch deleted.
 
 Scene and DOM (happy-dom):

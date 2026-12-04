@@ -9,9 +9,9 @@ const lane0 = { index: 0, branchName: "main", merged: true, branchPointHash: nul
 const spread: CommitGraph = {
   lanes: [lane0],
   commits: [
-    { hash: "a", message: "first", authorDate: "2026-01-01T00:00:00Z", authorName: "Josh May", lane: 0, x: 0, isMerge: false },
+    { hash: "a", message: "first", authorDate: "2026-01-01T00:00:00Z", authorName: "Alex Doe", lane: 0, x: 0, isMerge: false },
     { hash: "b", message: "second", authorDate: "2026-01-10T00:00:00Z", authorName: "jjcrouch07", lane: 0, x: 1, isMerge: false },
-    { hash: "c", message: "third", authorDate: "2026-01-20T00:00:00Z", authorName: "Josh May", lane: 0, x: 2, isMerge: false },
+    { hash: "c", message: "third", authorDate: "2026-01-20T00:00:00Z", authorName: "Alex Doe", lane: 0, x: 2, isMerge: false },
   ],
 };
 
@@ -56,11 +56,11 @@ describe("author filter", () => {
   const chips = (c: HTMLElement) => Array.from(c.querySelectorAll(".cd-author-chip"));
 
   it("lists each author with a commit count, busiest first", () => {
-    expect(chips(render(spread)).map((e) => e.textContent)).toEqual(["Josh May · 2", "jjcrouch07 · 1"]);
+    expect(chips(render(spread)).map((e) => e.textContent)).toEqual(["Alex Doe · 2", "jjcrouch07 · 1"]);
   });
 
   it("is hidden when only one person (or nobody) authored the commits", () => {
-    const solo: CommitGraph = { ...spread, commits: spread.commits.map((x) => ({ ...x, authorName: "Josh May" })) };
+    const solo: CommitGraph = { ...spread, commits: spread.commits.map((x) => ({ ...x, authorName: "Alex Doe" })) };
     expect(chips(render(solo))).toHaveLength(0);
     const none: CommitGraph = { ...spread, commits: spread.commits.map(({ authorName: _a, ...rest }) => rest) };
     expect(chips(render(none))).toHaveLength(0);

@@ -30,8 +30,8 @@ describe("checkDeleteSafety", () => {
   });
 
   it("allows a repo inside a group subfolder, and refuses the group folder itself (it has no .git)", () => {
-    expect(checkDeleteSafety("/Users/me/dev/Coding/HCS/forms", ctx())).toBeNull();
-    expect(checkDeleteSafety("/Users/me/dev/Coding/HCS", ctx({ hasGit: () => false }))).toMatch(/not a git repo/);
+    expect(checkDeleteSafety("/Users/me/dev/Coding/Work/forms", ctx())).toBeNull();
+    expect(checkDeleteSafety("/Users/me/dev/Coding/Work", ctx({ hasGit: () => false }))).toMatch(/not a git repo/);
   });
 
   it("refuses a path that is not a directory", () => {

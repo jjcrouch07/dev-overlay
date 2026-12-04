@@ -12,8 +12,8 @@
 
 ## Global Constraints
 
-- Plugin is **read-only**: no git command that writes (no pull, push, branch move or delete). Everything run against `~/dev/Coding/talon-hub` is read-only git.
-- **Never touch `~/dev/Coding/talon-hub` worktrees.** `.claude/worktrees/physicals-notify` there has 7 uncommitted files that are the user's work.
+- Plugin is **read-only**: no git command that writes (no pull, push, branch move or delete). Everything run against `~/dev/Coding/acme-hub` is read-only git.
+- **Never touch `~/dev/Coding/acme-hub` worktrees.** `.claude/worktrees/app-notify` there has 7 uncommitted files that are the user's work.
 - Lane assignment in `src/graph/build-graph.ts` is **not changed** (which lane first claims a commit). Only a derivation on top of lanes (alias pairs) is added, in `build-tracks.ts`.
 - Strands: top = branch name exists on GitHub, solid; bottom = branch name exists on your machine, dashed. Same weight, 1.7px. **Dashes mean nothing else**; connectors are always solid.
 - Strand colour = `colorSlot` of the branch name on that side (existing; trunk is slot 0). Colours are theme tokens (`--color-*`, `--text-normal`), never hard-coded hex.
@@ -69,7 +69,7 @@ Also covered: a branch tip that is not in the commit log (truncated log) drops t
 | `src/views/repo-detail-render.ts` (modify) | shrinks to shell + interactions; calls the drawers |
 | `src/views/repo-detail-view.ts` (modify) | drops `graphView`; always asks for the union |
 | `styles.css` (modify) | add track rules (Tasks 5, 6); remove dead rules (Task 9) |
-| `test/graph/track-fixtures.ts` (new) | shared builders: `commit`, `ancestors`, `modelFor`, `trackNamed`, `talonShaped` |
+| `test/graph/track-fixtures.ts` (new) | shared builders: `commit`, `ancestors`, `modelFor`, `trackNamed`, `acmeShaped` |
 
 ---
 
@@ -556,32 +556,32 @@ EOF
 
 **Files:**
 - Modify: `src/graph/build-tracks.ts` (alias pass, `trackNames`, `tracksFromGraph`, pass the lane remap to `orderRows`)
-- Modify: `test/graph/track-fixtures.ts` (add `talonShaped`)
-- Test: `test/graph/build-tracks.test.ts` (append), `test/graph/talon-shaped.test.ts` (new)
+- Modify: `test/graph/track-fixtures.ts` (add `acmeShaped`)
+- Test: `test/graph/build-tracks.test.ts` (append), `test/graph/acme-shaped.test.ts` (new)
 
 **Interfaces:**
 - Consumes: Task 1's `buildTracks`, `modelFor`, `trackNamed`.
 - Produces:
   - `trackNames(track: Track, hasGithub: boolean): TrackName[]`, `TrackName = { name: string; colorSlot: number; note?: "name only on your machine" | "name only on GitHub" }`
   - `tracksFromGraph(graph: CommitGraph): TrackModel` (fallback for graphs built without tips, such as hand-built test graphs)
-  - `talonShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; remoteTips: BranchTip[] }` in the fixtures file.
+  - `acmeShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; remoteTips: BranchTip[] }` in the fixtures file.
 
-- [ ] **Step 1: Add the talon-hub-shaped fixture**
+- [ ] **Step 1: Add the acme-hub-shaped fixture**
 
 Append to `test/graph/track-fixtures.ts` (add `import type { BranchTip, CommitInfo }` if not already imported; they are):
 
 ```ts
 /**
- * A trimmed history that reproduces the verified facts about ~/dev/Coding/talon-hub (spec: "Verified
+ * A trimmed history that reproduces the verified facts about ~/dev/Coding/acme-hub (spec: "Verified
  * facts"). No real messages or authors. Names of commits are the hashes below.
  *   m1..m5  trunk (m2 = your local main, m3 = jv + stale local expiry-tracking, m4 = notify, m5 = merges n1)
  *   s1, t1  standings / tryout, local-only names (t1 sits on s1)
  *   n1      newest-as-of-8/26, a GitHub-only name whose commit you hold
- *   x       your own merge of m5 and t1 (Sep 3): local `merge/all-features-into-physicals`
- *           and GitHub `feature/physical-expiry-tracking`
+ *   x       your own merge of m5 and t1 (Sep 3): local `merge/all-features-into-app`
+ *           and GitHub `feature/expiry-tracking`
  *   j       Josh's merge of x into trunk (Sep 6), only on GitHub; top = newest on GitHub
  */
-export function talonShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; remoteTips: BranchTip[] } {
+export function acmeShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; remoteTips: BranchTip[] } {
   const commits = [
     commit("m1", [], "2026-07-08T12:00:00Z"),
     commit("m2", ["m1"], "2026-08-20T12:00:00Z"),
@@ -597,16 +597,16 @@ export function talonShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; 
   ];
   const localTips: BranchTip[] = [
     { name: "main", tipHash: "m2" },
-    { name: "feature/physical-expiry-tracking", tipHash: "m3" },
+    { name: "feature/expiry-tracking", tipHash: "m3" },
     { name: "feature/jv-roster-promotion", tipHash: "m3" },
-    { name: "feature/physical-notify-digest", tipHash: "m4" },
+    { name: "feature/notify-digest", tipHash: "m4" },
     { name: "feature/standings-inclusion", tipHash: "s1" },
     { name: "feature/tryout-event-builder", tipHash: "t1" },
-    { name: "merge/all-features-into-physicals", tipHash: "x" },
+    { name: "merge/all-features-into-app", tipHash: "x" },
   ];
   const remoteTips: BranchTip[] = [
     { name: "main", tipHash: "top" },
-    { name: "feature/physical-expiry-tracking", tipHash: "x" },
+    { name: "feature/expiry-tracking", tipHash: "x" },
     { name: "newest-as-of-8/26", tipHash: "n1" },
   ];
   return { commits, localTips, remoteTips };
@@ -778,15 +778,15 @@ describe("tracksFromGraph", () => {
 });
 ```
 
-Create `test/graph/talon-shaped.test.ts`:
+Create `test/graph/acme-shaped.test.ts`:
 
 ```ts
 import { describe, it, expect } from "vitest";
 import { trackNames } from "../../src/graph/build-tracks";
-import { modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 
-describe("talon-hub shaped history", () => {
-  const { commits, localTips, remoteTips } = talonShaped();
+describe("acme-hub shaped history", () => {
+  const { commits, localTips, remoteTips } = acmeShaped();
   const { graph, model } = modelFor(commits, localTips, remoteTips);
   const nameOf = (laneIndex: number) => model.tracks.find((t) => t.laneIndex === laneIndex)!.strands[0].name;
 
@@ -804,20 +804,20 @@ describe("talon-hub shaped history", () => {
 
   it("the two zero-commit branches are machine-only stubs on commits main already has", () => {
     const jv = trackNamed(model, "feature/jv-roster-promotion")!;
-    const notify = trackNamed(model, "feature/physical-notify-digest")!;
+    const notify = trackNamed(model, "feature/notify-digest")!;
     expect(jv).toMatchObject({ stub: true, forkHash: "m3", mergeHash: null });
     expect(notify).toMatchObject({ stub: true, forkHash: "m4", mergeHash: null });
     expect(jv.strands.map((s) => s.side)).toEqual(["machine"]);
   });
 
   it("the alias pair is one track: orange-style GitHub name on top, your merge name below, stale local marked", () => {
-    const pair = trackNamed(model, "feature/physical-expiry-tracking")!;
-    expect(pair).toBe(trackNamed(model, "merge/all-features-into-physicals"));
+    const pair = trackNamed(model, "feature/expiry-tracking")!;
+    expect(pair).toBe(trackNamed(model, "merge/all-features-into-app"));
     expect(pair.ticks).toEqual(["x"]);
-    expect(pair.staleLocal).toEqual({ name: "feature/physical-expiry-tracking", tipHash: "m3" });
+    expect(pair.staleLocal).toEqual({ name: "feature/expiry-tracking", tipHash: "m3" });
     expect(pair.strands.map((s) => [s.side, s.name])).toEqual([
-      ["github", "feature/physical-expiry-tracking"],
-      ["machine", "merge/all-features-into-physicals"],
+      ["github", "feature/expiry-tracking"],
+      ["machine", "merge/all-features-into-app"],
     ]);
     // Josh's merge exists only on GitHub, so the GitHub strand runs on to it.
     expect(pair.strands[0].runsOnTo).toBe("j");
@@ -830,9 +830,9 @@ describe("talon-hub shaped history", () => {
     expect(names).toEqual([
       "main",
       "feature/jv-roster-promotion",
-      "feature/physical-notify-digest",
+      "feature/notify-digest",
       "newest-as-of-8/26",
-      "feature/physical-expiry-tracking",
+      "feature/expiry-tracking",
       "feature/standings-inclusion",
       "feature/tryout-event-builder",
     ]);
@@ -854,7 +854,7 @@ describe("talon-hub shaped history", () => {
 
 - [ ] **Step 3: Run the tests to verify they fail**
 
-Run: `npx vitest run test/graph/build-tracks.test.ts test/graph/talon-shaped.test.ts`
+Run: `npx vitest run test/graph/build-tracks.test.ts test/graph/acme-shaped.test.ts`
 Expected: FAIL: `trackNames` / `tracksFromGraph` are not exported; alias tests find 3 tracks instead of 2.
 
 - [ ] **Step 4: Implement the alias pass, `trackNames`, `tracksFromGraph`**
@@ -999,8 +999,8 @@ export function tracksFromGraph(graph: CommitGraph): TrackModel {
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
-Run: `npx vitest run test/graph/build-tracks.test.ts test/graph/talon-shaped.test.ts`
-Expected: PASS. If the row-order assertion in `talon-shaped.test.ts` fails, print `model.rowOrder.map(nameOf)` and check against the walk order derived in the fixture's header comment before changing anything; the expected order was worked out by hand from `build-graph.ts` (trunk children ranked by when they landed: jv Aug 21, notify Aug 24, newest Aug 29, expiry Sep 6; standings and tryout hang under the track their merge went through).
+Run: `npx vitest run test/graph/build-tracks.test.ts test/graph/acme-shaped.test.ts`
+Expected: PASS. If the row-order assertion in `acme-shaped.test.ts` fails, print `model.rowOrder.map(nameOf)` and check against the walk order derived in the fixture's header comment before changing anything; the expected order was worked out by hand from `build-graph.ts` (trunk children ranked by when they landed: jv Aug 21, notify Aug 24, newest Aug 29, expiry Sep 6; standings and tryout hang under the track their merge went through).
 
 - [ ] **Step 6: Full suite and types**
 
@@ -1010,7 +1010,7 @@ Expected: green.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add src/graph/build-tracks.ts test/graph/track-fixtures.ts test/graph/build-tracks.test.ts test/graph/talon-shaped.test.ts
+git add src/graph/build-tracks.ts test/graph/track-fixtures.ts test/graph/build-tracks.test.ts test/graph/acme-shaped.test.ts
 git commit -m "$(cat <<'EOF'
 feat: alias pairs, stale local names, row order and rail names for tracks
 
@@ -1333,7 +1333,7 @@ Create `test/graph/track-scene.test.ts`:
 import { describe, it, expect } from "vitest";
 import { buildScene, naturalRowsHeight, describeTrackAt, ROW_PX, ROW_TWO_NAMES_PX } from "../../src/graph/track-scene";
 import { tracksFromGraph } from "../../src/graph/build-tracks";
-import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { commit, modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 import type { CommitGraph } from "../../src/types";
 
 const DAY = 86_400_000;
@@ -1375,7 +1375,7 @@ describe("buildScene rows", () => {
   });
 
   it("gives a track that carries two names a taller row", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     const pair = scene.rows.find((r) => r.names.length === 2)!;
     expect(pair.height).toBe(ROW_TWO_NAMES_PX);
@@ -1403,7 +1403,7 @@ describe("buildScene strands", () => {
   });
 
   it("starts the trunk at its first commit and ends each side at that side's tip", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips), { pxPerDay: 1 });
     const trunk = scene.rows[0];
     const start = Date.parse(graph.commits.find((c) => c.hash === "m1")!.authorDate);
@@ -1413,7 +1413,7 @@ describe("buildScene strands", () => {
   });
 
   it("draws a stub 14px long at the commit it points to", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     const jv = scene.rows.find((r) => r.names[0].name === "feature/jv-roster-promotion")!;
     expect(jv.stub).toBe(true);
@@ -1439,7 +1439,7 @@ describe("buildScene strands", () => {
   });
 
   it("does not pinch where only one strand exists at the attach point", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     // main's machine strand stops at m2; every branch attaches after that
     expect(scene.rows[0].zones).toEqual([]);
@@ -1464,10 +1464,10 @@ describe("buildScene strands", () => {
   });
 
   it("marks your stale copy of a GitHub name with a short dashed stub on the pair's track", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     const pair = scene.rows.find((r) => r.names.length === 2)!;
-    expect(pair.staleStub).toMatchObject({ name: "feature/physical-expiry-tracking", hash: "m3" });
+    expect(pair.staleStub).toMatchObject({ name: "feature/expiry-tracking", hash: "m3" });
     expect(pair.staleStub!.x1 - pair.staleStub!.x0).toBe(14);
     expect(scene.connectors.some((c) => c.kind === "stale")).toBe(true);
   });
@@ -1487,7 +1487,7 @@ describe("buildScene connectors", () => {
   });
 
   it("a stub gets a fork connector and no merge connector", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     const jvLane = trackNamed(modelFor(f.commits, f.localTips, f.remoteTips).model, "feature/jv-roster-promotion")!.laneIndex;
     expect(scene.connectors.filter((c) => c.laneIndex === jvLane).map((c) => c.kind)).toEqual(["fork"]);
@@ -1544,7 +1544,7 @@ describe("buildScene ticks", () => {
 
 describe("buildScene newest line", () => {
   it("sits at your newest commit and says how many commits GitHub has past it", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     expect(scene.newestLine!.label).toMatch(/^your newest commit · /);
     expect(scene.newestLine!.hover).toContain("2 newer commits"); // j and top
@@ -2492,7 +2492,7 @@ Create `test/views/track-rail.test.ts`:
 import { describe, it, expect, vi } from "vitest";
 import { buildScene } from "../../src/graph/track-scene";
 import { drawTrackRail, railWidthFor, type RailEnv } from "../../src/views/track-rail";
-import { commit, modelFor, talonShaped } from "../graph/track-fixtures";
+import { commit, modelFor, acmeShaped } from "../graph/track-fixtures";
 
 const DAY = 86_400_000;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -2519,29 +2519,29 @@ function draw(f: ReturnType<typeof modelFor>, over: Partial<RailEnv> = {}) {
   drawTrackRail(svg, sceneOf(f), env(railWidthFor(f.model), over));
   return svg;
 }
-const talon = () => {
-  const t = talonShaped();
+const acme = () => {
+  const t = acmeShaped();
   return modelFor(t.commits, t.localTips, t.remoteTips);
 };
 
 describe("rail", () => {
   it("has one row per track, level with it, trunk first", () => {
-    const svg = draw(talon());
+    const svg = draw(acme());
     const rows = [...svg.querySelectorAll(".cd-rail-row")];
     expect(rows).toHaveLength(7);
     expect(rows[0].getAttribute("data-branch")).toBe("main");
   });
 
   it("lists both names of a two-name track, each in its own colour", () => {
-    const svg = draw(talon());
-    const pair = svg.querySelector('.cd-rail-row[data-branch="feature/physical-expiry-tracking"]')!;
+    const svg = draw(acme());
+    const pair = svg.querySelector('.cd-rail-row[data-branch="feature/expiry-tracking"]')!;
     const names = [...pair.querySelectorAll("text.cd-rail-name")];
-    expect(names.map((n) => n.textContent)).toEqual(["feature/physical-expiry-tracking", "merge/all-features-into-physicals"]);
+    expect(names.map((n) => n.textContent)).toEqual(["feature/expiry-tracking", "merge/all-features-into-app"]);
     expect(names[0].getAttribute("class")).not.toBe(names[1].getAttribute("class"));
   });
 
   it("writes where a one-sided name exists, under the name, and nowhere else", () => {
-    const svg = draw(talon());
+    const svg = draw(acme());
     const notes = [...svg.querySelectorAll("text.cd-rail-note")].map((n) => n.textContent);
     expect(notes).toContain("name only on your machine");
     expect(notes).toContain("name only on GitHub");
@@ -2555,7 +2555,7 @@ describe("rail", () => {
   });
 
   it("is wide enough for the longest name or note, and zero for an empty model", () => {
-    expect(railWidthFor(talon().model)).toBeGreaterThan(22 + "merge/all-features-into-physicals".length * 7 - 40);
+    expect(railWidthFor(acme().model)).toBeGreaterThan(22 + "merge/all-features-into-app".length * 7 - 40);
     expect(railWidthFor({ tracks: [], rowOrder: [], hasGithub: false })).toBe(0);
   });
 
@@ -2573,7 +2573,7 @@ describe("rail", () => {
 
   it("lights a track's connectors while its row is hovered and puts them back after", () => {
     const focus = vi.fn();
-    const svg = draw(talon(), { focusLane: focus });
+    const svg = draw(acme(), { focusLane: focus });
     const row = svg.querySelector('.cd-rail-row[data-branch="feature/standings-inclusion"]')!;
     row.dispatchEvent(new MouseEvent("mouseenter"));
     row.dispatchEvent(new MouseEvent("mouseleave"));
@@ -2582,7 +2582,7 @@ describe("rail", () => {
 
   it("makes a merged row a keyboard-operable button that goes to where it merged", () => {
     const goTo = vi.fn();
-    const svg = draw(talon(), { canGoTo: () => true, goTo });
+    const svg = draw(acme(), { canGoTo: () => true, goTo });
     const row = svg.querySelector('.cd-rail-row[data-branch="feature/standings-inclusion"]')!;
     expect(row.getAttribute("role")).toBe("button");
     expect(row.getAttribute("tabindex")).toBe("0");
@@ -2592,17 +2592,17 @@ describe("rail", () => {
   });
 
   it("does not turn a row into a button when there is nowhere to go", () => {
-    const svg = draw(talon());
+    const svg = draw(acme());
     expect(svg.querySelector('.cd-rail-row[data-branch="main"]')!.getAttribute("role")).toBeNull();
   });
 
   it("marks a branch that has an active worktree with a folder", () => {
-    const svg = draw(talon(), { worktreeBranches: new Set(["feature/standings-inclusion"]) });
+    const svg = draw(acme(), { worktreeBranches: new Set(["feature/standings-inclusion"]) });
     expect(svg.querySelectorAll(".cd-rail-worktree")).toHaveLength(1);
   });
 
   it("is painted last so it hides anything panned underneath it: one group with a background", () => {
-    const svg = draw(talon());
+    const svg = draw(acme());
     expect(svg.querySelectorAll("g.cd-rail")).toHaveLength(1);
     expect(svg.querySelector("g.cd-rail rect.cd-rail-bg")).not.toBeNull();
   });
@@ -3341,7 +3341,7 @@ Create `test/views/track-graph-mount.test.ts`:
 ```ts
 import { describe, it, expect } from "vitest";
 import { renderRepoDetail, type RepoDetailData } from "../../src/views/repo-detail-render";
-import { commit, modelFor, talonShaped } from "../graph/track-fixtures";
+import { commit, modelFor, acmeShaped } from "../graph/track-fixtures";
 
 const callbacks = { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c: string) => c };
 function render(data: Partial<RepoDetailData> & Pick<RepoDetailData, "graph">): HTMLElement {
@@ -3350,21 +3350,21 @@ function render(data: Partial<RepoDetailData> & Pick<RepoDetailData, "graph">): 
   renderRepoDetail(container, { repoName: "r", repoPath: "/r", originHash: null, ahead: 0, fileTree: [], now: Date.parse("2026-09-30T00:00:00Z"), ...data }, callbacks);
   return container;
 }
-const talon = () => {
-  const t = talonShaped();
+const acme = () => {
+  const t = acmeShaped();
   return modelFor(t.commits, t.localTips, t.remoteTips).graph;
 };
 
 describe("the tracks graph in the page", () => {
   it("draws one strand per name per track and one rail row per track", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     // main 2, jv 1, notify 1, newest 1, the alias pair 2, standings 1, tryout 1 (the stale stub is excluded)
     expect(c.querySelectorAll("path.cd-strand:not(.cd-strand-stale)")).toHaveLength(9);
     expect(c.querySelectorAll(".cd-rail-row")).toHaveLength(7);
   });
 
   it("draws the vertical newest-commit line and no sync bands, bubbles or view switch", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     expect(c.querySelector(".cd-newest-line")).not.toBeNull();
     for (const gone of [".cd-sync-zone", ".cd-capsule", ".cd-view-switch", ".cd-newest-local", ".cd-cluster-popup"]) {
       expect(c.querySelector(gone)).toBeNull();
@@ -3372,7 +3372,7 @@ describe("the tracks graph in the page", () => {
   });
 
   it("draws no commits at the whole-timeline zoom and shows the zoomed-out legend", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     expect(c.querySelectorAll("g.cd-tick")).toHaveLength(0);
     expect((c.querySelector(".cd-legend-out") as HTMLElement).hidden).toBe(false);
   });
@@ -3412,7 +3412,7 @@ describe("the tracks graph in the page", () => {
 });
 ```
 
-If the strand count disagrees, recount against the talon fixture's header comment and fix the test to the counted value rather than the other way round.
+If the strand count disagrees, recount against the acme fixture's header comment and fix the test to the counted value rather than the other way round.
 
 Now bring the existing view tests in line. Run `npx vitest run test/views` and handle every failure with this table. **Rule: a test is deleted only if its feature is in the "Removed" column; every other failing test is rewritten to assert the same behaviour against the new DOM.**
 
@@ -3558,7 +3558,7 @@ EOF
 )"
 ```
 
-**Merge group C done here.** Merge back, `npm test`, `npm run build`, then **stop and ask the user for a screenshot** of talon-hub in Obsidian after reloading the plugin: this is the first time pixels change. Look at: strand positions, pinch look, connector corners, rail width, legend wrap, the vertical line label. Fix spacing constants (`STRAND_OFFSET_PX`, `TOP_MARGIN_PX`, rail widths, tick sizes) from what the screenshot shows, not from guesses; keep tick sizes at or above 15/22px.
+**Merge group C done here.** Merge back, `npm test`, `npm run build`, then **stop and ask the user for a screenshot** of acme-hub in Obsidian after reloading the plugin: this is the first time pixels change. Look at: strand positions, pinch look, connector corners, rail width, legend wrap, the vertical line label. Fix spacing constants (`STRAND_OFFSET_PX`, `TOP_MARGIN_PX`, rail widths, tick sizes) from what the screenshot shows, not from guesses; keep tick sizes at or above 15/22px.
 
 ---
 
@@ -3833,7 +3833,7 @@ import { execFileSync } from "node:child_process";
 import { getCommitLog, getBranchTips, getRemoteBranchTips, getReachableHashes, pickTrunkBranch } from "../src/scanner/git-log";
 import { buildGraphForView, hasRemoteTrunk } from "../src/graph/graph-view";
 
-const REPOS = ["/Users/example/dev/Coding/talon-hub", "/Users/example/dev/Coding/obsidian-coding-dashboard"];
+const REPOS = ["/Users/example/dev/Coding/acme-hub", "/Users/example/dev/Coding/obsidian-coding-dashboard"];
 
 for (const repo of REPOS) {
   it(`track model matches git for ${repo}`, async () => {
@@ -3882,7 +3882,7 @@ for (const repo of REPOS) {
 - [ ] **Step 2: Run it and compare with the verified facts**
 
 Run: `npx vitest run test/diag.test.ts`
-Expected: both repos pass the name checks. For talon-hub compare the printed values with the spec's "Verified facts": 7 tracks, 2 stubs, one pair `[feature/physical-expiry-tracking, merge/all-features-into-physicals]`, `newestLocalHash` starting `8664f31`, `githubNewestHash` starting `3fb5ca8`, 114 commits with side `github`, 0 `local`, 592 `shared`, `rowOrder` starting `main`. The second repo (this one) has no GitHub remote: `remote: false`, only machine strands, no `githubNewestHash`. Any disagreement is a bug in the model or a changed repo; look at it before touching tests. Do not run any git command that writes, and do not touch the talon-hub worktrees.
+Expected: both repos pass the name checks. For acme-hub compare the printed values with the spec's "Verified facts": 7 tracks, 2 stubs, one pair `[feature/expiry-tracking, merge/all-features-into-app]`, `newestLocalHash` starting `8664f31`, `githubNewestHash` starting `3fb5ca8`, 114 commits with side `github`, 0 `local`, 592 `shared`, `rowOrder` starting `main`. The second repo (this one) has no GitHub remote: `remote: false`, only machine strands, no `githubNewestHash`. Any disagreement is a bug in the model or a changed repo; look at it before touching tests. Do not run any git command that writes, and do not touch the acme-hub worktrees.
 
 - [ ] **Step 3: Delete the diagnostic and rebuild**
 
@@ -3896,7 +3896,7 @@ Expected: green; `git status` shows no `diag.test.ts`.
 
 - [ ] **Step 4: Ask the user for the final screenshot**
 
-Say, in caveman style: rebuilt; reload plugin in Obsidian; open talon-hub; need screenshot zoomed out and one zoomed in (a stretch around Sep 3 shows the alias pair, the merge ticks and the vertical line). Name what to look at: strand positions and dashes, pinch near attach points, stub row spacing, rail width and the "name only on…" lines, legend wrap, tick size (15px/22px must not read as too small), the vertical line label at "your newest commit · Sep 3". Do not claim visual correctness.
+Say, in caveman style: rebuilt; reload plugin in Obsidian; open acme-hub; need screenshot zoomed out and one zoomed in (a stretch around Sep 3 shows the alias pair, the merge ticks and the vertical line). Name what to look at: strand positions and dashes, pinch near attach points, stub row spacing, rail width and the "name only on…" lines, legend wrap, tick size (15px/22px must not read as too small), the vertical line label at "your newest commit · Sep 3". Do not claim visual correctness.
 
 - [ ] **Step 5: Merge group D back and record follow-ups**
 
@@ -3930,7 +3930,7 @@ Say, in caveman style: rebuilt; reload plugin in Obsidian; open talon-hub; need 
 | Components table | File Structure section |
 | Reduced motion, theme tokens, no native dialogs, read-only | Global Constraints; Tasks 3, 5, 9 |
 | Performance (no per-commit work zoomed out; render key) | Task 4 test, Task 7 note |
-| Testing: per-rule tests, talon-shaped fixture, happy-dom renderer tests, real-repo diag deleted before commit | Tasks 1-2, 4-6, 8, 11 |
+| Testing: per-rule tests, acme-shaped fixture, happy-dom renderer tests, real-repo diag deleted before commit | Tasks 1-2, 4-6, 8, 11 |
 | Phasing 1-4 | Groups A (1), B+C (2-3), D (4) |
 | Edge cases: >7 colours repeat (existing `colorSlot`), diverged, no remote, detached worktrees not drawn, squash not detected | Task 1 (diverged), Task 5/6/8 (no remote); the rest unchanged by design |
 

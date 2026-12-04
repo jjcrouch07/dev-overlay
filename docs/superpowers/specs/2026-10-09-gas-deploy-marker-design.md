@@ -21,15 +21,15 @@ This answers "did I forget to push or deploy?" at a glance.
 
 ## Facts checked while designing
 
-- Seven repos have a root `.clasp.json`: Doc-To-Form-To-PDF (`rootDir "."`) and
-  hcs-custom-forms, Library Cart Checkout, MACS-Auth, MACS-Registration-Form,
-  MACS-Registration-Web, Parent-Teacher Conference Scheduling (all `rootDir ""`).
-  hcs-custom-forms' root script is the legacy one. Its newer scripts live in `apps/*`
+- Seven repos have a root `.clasp.json`: Sample-Docs-App (`rootDir "."`) and
+  custom-forms, Sample Checkout App, Sample-Auth, Sample-Form,
+  Sample-Web, Sample Scheduling App (all `rootDir ""`).
+  custom-forms' root script is the legacy one. Its newer scripts live in `apps/*`
   (builder, chooser, runner-*), each with its own `.clasp.json`, and its deploy scripts run a
   build step before `clasp push`.
 - clasp 3.3.0 is installed and logged in (`~/.clasprc.json`).
 - `clasp deployments` lists each deployment as `- <id> @<version|HEAD> - <description>`.
-  hcs-custom-forms' root script has 10.
+  custom-forms' root script has 10.
 - `clasp pull --versionNumber N` run in a scratch folder (with a copy of `.clasp.json`) fetched
   version 97's 22 files and wrote nothing to the repo.
 - Repos record no deploy tags or commits, and clasp gives no deploy time. Dates are therefore
@@ -131,7 +131,7 @@ cards, deploying from the dashboard, marker styles A and C, and parsing `.claspi
 
 ## Risks
 
-- hcs-custom-forms apps: if the built files that `tools/wrap.js` produces are not committed,
+- custom-forms apps: if the built files that `tools/wrap.js` produces are not committed,
   those apps show "no match" until they are. The bar then names the differing files, which is
   the right signal, but it needs checking per app when built.
 - Line endings or trailing-newline changes by Apps Script would show as no match. Checked on
