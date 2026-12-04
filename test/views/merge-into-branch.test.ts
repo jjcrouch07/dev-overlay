@@ -6,7 +6,7 @@ import { formatCommitDate } from "../../src/format";
 import type { CommitGraph, RepoDetailData } from "../../src/views/repo-detail-render";
 
 const both = { onMachine: true, onGithub: true };
-const entryM1 = { hash: "m1", message: "merge combined", authorName: "Josh May", authorDate: "2026-01-10T00:00:00Z", onYourMain: false, onGithubMain: true };
+const entryM1 = { hash: "m1", message: "merge combined", authorName: "Alex Doe", authorDate: "2026-01-10T00:00:00Z", onYourMain: false, onGithubMain: true };
 const stepX1 = { hash: "x1", message: "Merge inner into combined", authorName: "Jane", authorDate: "2026-01-08T00:00:00Z" };
 
 // main: c1, m1 (Josh merged "combined" into main, GitHub only). "combined": x1, where Jane merged "inner" into it.

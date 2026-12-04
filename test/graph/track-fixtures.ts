@@ -42,16 +42,16 @@ export function modelFor(
 }
 
 /**
- * A trimmed history that reproduces the verified facts about ~/dev/Coding/talon-hub (spec: "Verified
+ * A trimmed history that reproduces the verified facts about ~/dev/Coding/acme-hub (spec: "Verified
  * facts"). No real messages or authors. Names of commits are the hashes below.
  *   m1..m5  trunk (m2 = your local main, m3 = jv + stale local expiry-tracking, m4 = notify, m5 = merges n1)
  *   s1, t1  standings / tryout, local-only names (t1 sits on s1)
  *   n1      newest-as-of-8/26, a GitHub-only name whose commit you hold
- *   x       your own merge of m5 and t1 (Sep 3): local `merge/all-features-into-physicals`
- *           and GitHub `feature/physical-expiry-tracking`
+ *   x       your own merge of m5 and t1 (Sep 3): local `merge/all-features-into-app`
+ *           and GitHub `feature/expiry-tracking`
  *   j       Josh's merge of x into trunk (Sep 6), only on GitHub; top = newest on GitHub
  */
-export function talonShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; remoteTips: BranchTip[] } {
+export function acmeShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; remoteTips: BranchTip[] } {
   const commits = [
     commit("m1", [], "2026-07-08T12:00:00Z"),
     commit("m2", ["m1"], "2026-08-20T12:00:00Z"),
@@ -67,16 +67,16 @@ export function talonShaped(): { commits: CommitInfo[]; localTips: BranchTip[]; 
   ];
   const localTips: BranchTip[] = [
     { name: "main", tipHash: "m2" },
-    { name: "feature/physical-expiry-tracking", tipHash: "m3" },
+    { name: "feature/expiry-tracking", tipHash: "m3" },
     { name: "feature/jv-roster-promotion", tipHash: "m3" },
-    { name: "feature/physical-notify-digest", tipHash: "m4" },
+    { name: "feature/notify-digest", tipHash: "m4" },
     { name: "feature/standings-inclusion", tipHash: "s1" },
     { name: "feature/tryout-event-builder", tipHash: "t1" },
-    { name: "merge/all-features-into-physicals", tipHash: "x" },
+    { name: "merge/all-features-into-app", tipHash: "x" },
   ];
   const remoteTips: BranchTip[] = [
     { name: "main", tipHash: "top" },
-    { name: "feature/physical-expiry-tracking", tipHash: "x" },
+    { name: "feature/expiry-tracking", tipHash: "x" },
     { name: "newest-as-of-8/26", tipHash: "n1" },
   ];
   return { commits, localTips, remoteTips };

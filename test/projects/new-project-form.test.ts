@@ -29,7 +29,7 @@ function setup(over: Partial<FormDeps> = {}, steps?: Step[]) {
     ),
     checkAvailable: vi.fn(async () => null),
     buildSteps: vi.fn(() => steps ?? defaultSteps),
-    loadFolders: vi.fn(async () => ["HCS", "Personal"]),
+    loadFolders: vi.fn(async () => ["Work", "Personal"]),
     describePath: (folder, name) => `~/dev/Coding/${folder}/${name}`,
     onDone: vi.fn(),
     ...over,
@@ -311,7 +311,7 @@ describe("the folder", () => {
     await flush();
     const select = q<HTMLSelectElement>(root, ".cd-np-folder");
     expect(select.value).toBe("");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Choose a folder…", "HCS", "Personal", "New folder…"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Choose a folder…", "Work", "Personal", "New folder…"]);
   });
 
   it("Review stays off until a folder is chosen, on both tabs", async () => {
@@ -320,17 +320,17 @@ describe("the folder", () => {
     type(q(root, ".cd-np-name"), "proj");
     type(q(root, ".cd-np-desc"), "A thing");
     expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(true);
-    chooseFolder(root, "HCS");
+    chooseFolder(root, "Work");
     expect(q<HTMLButtonElement>(root, ".cd-np-next").disabled).toBe(false);
   });
 
   it("clone needs a folder too, and keeps the choice made on the Create tab", async () => {
     const { root } = setup();
     await flush();
-    chooseFolder(root, "HCS");
+    chooseFolder(root, "Work");
     click(root, '.cd-np-tab[data-tab="clone"]');
     await flush();
-    expect(q<HTMLSelectElement>(root, ".cd-np-folder").value).toBe("HCS");
+    expect(q<HTMLSelectElement>(root, ".cd-np-folder").value).toBe("Work");
     const owner = q<HTMLSelectElement>(root, ".cd-np-owner");
     owner.value = "acme";
     owner.dispatchEvent(new Event("change"));
@@ -344,11 +344,11 @@ describe("the folder", () => {
   it("sends the chosen folder with the request and shows it in the summary", async () => {
     const { root, deps } = setup();
     await flush();
-    await fillCreate(root, "proj", "A thing", "HCS");
+    await fillCreate(root, "proj", "A thing", "Work");
     click(root, ".cd-np-next");
     await flush();
-    expect(deps.checkAvailable).toHaveBeenCalledWith(expect.objectContaining({ kind: "create", folder: "HCS", name: "proj" }));
-    expect(q(root, ".cd-np-summary").textContent).toContain("~/dev/Coding/HCS/proj");
+    expect(deps.checkAvailable).toHaveBeenCalledWith(expect.objectContaining({ kind: "create", folder: "Work", name: "proj" }));
+    expect(q(root, ".cd-np-summary").textContent).toContain("~/dev/Coding/Work/proj");
   });
 
   it("New folder reveals a text box; a valid name is trimmed into the request", async () => {

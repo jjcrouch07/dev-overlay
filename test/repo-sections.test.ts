@@ -12,9 +12,9 @@ describe("sectionsFor", () => {
   });
 
   it("makes a section per subfolder sorted by name, then Other for repos loose at the top", () => {
-    const s = sectionsFor([r("x", "Personal"), r("loose"), r("y", "hcs"), r("z", "Personal")]);
-    expect(s.map((x) => x.name)).toEqual(["hcs", "Personal", "Other"]);
-    expect(s.map((x) => x.id)).toEqual(["hcs", "Personal", null]);
+    const s = sectionsFor([r("x", "Personal"), r("loose"), r("y", "alpha"), r("z", "Personal")]);
+    expect(s.map((x) => x.name)).toEqual(["alpha", "Personal", "Other"]);
+    expect(s.map((x) => x.id)).toEqual(["alpha", "Personal", null]);
     expect(s[1].repos.map((x) => x.name)).toEqual(["x", "z"]);
     expect(s[2].repos.map((x) => x.name)).toEqual(["loose"]);
   });

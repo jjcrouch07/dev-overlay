@@ -2,9 +2,9 @@ import { describe, it, expect } from "vitest";
 import { buildLedger } from "../../src/graph/ledger-model";
 import { highlightFor } from "../../src/graph/ledger-highlight";
 import { makeReach } from "../../src/graph/reach";
-import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { commit, modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 
-const f = talonShaped();
+const f = acmeShaped();
 const { graph, model } = modelFor(f.commits, f.localTips, f.remoteTips);
 const ledger = buildLedger(graph, model);
 const reach = makeReach(graph);
@@ -49,7 +49,7 @@ describe("highlightFor, names", () => {
     expect(sorted(h.neutral)).toEqual(["m1", "m2", "m3"]);
     expect(h.ring).toBe("m3");
     expect(h.bandEndHash).toBe("m3");
-    const notify = ledger.names.find((n) => n.name === "feature/physical-notify-digest")!;
+    const notify = ledger.names.find((n) => n.name === "feature/notify-digest")!;
     expect(sorted(at(notify.id).neutral)).toEqual(["m1", "m2", "m3", "m4"]);
   });
 });
@@ -128,7 +128,7 @@ describe("highlightFor, how commits reached a branch", () => {
   });
 
   it("joins a branch to the nearest branch it went into, not the one the model picked as its single merge", () => {
-    // like talon-hub: standings went into newest, newest into exp, exp into main; exp's own merge also contains standings
+    // like acme-hub: standings went into newest, newest into exp, exp into main; exp's own merge also contains standings
     const d = [
       commit("m1", [], "2026-02-01T00:00:00Z"),
       commit("m2", ["m1"], "2026-02-02T00:00:00Z"),
@@ -160,7 +160,7 @@ describe("highlightFor, how commits reached a branch", () => {
   });
 
   it("a branch that went into main and also into a branch that never reached main goes on to main", () => {
-    // like hcs response-sheet-v3: main merged it (m4), and an unmerged mirror branch merged it later (mr)
+    // like work response-sheet-v3: main merged it (m4), and an unmerged mirror branch merged it later (mr)
     const d = [
       commit("m1", [], "2026-02-01T00:00:00Z"),
       commit("m2", ["m1"], "2026-02-02T00:00:00Z"),

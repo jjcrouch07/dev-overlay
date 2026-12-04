@@ -12,7 +12,7 @@ import type { RepoServices } from "../../src/server/repo-services";
 const repo = (name: string, path: string, extraWorktree?: string): RepoSummary => ({
   name,
   path,
-  group: "HCS",
+  group: "Work",
   activity: "idle",
   worktrees: [
     { path, branch: "main", isMain: true, lastCommitHash: "abc1234", lastCommitMessage: "hi", lastCommitDate: "2026-11-01T00:00:00Z" },
@@ -51,7 +51,7 @@ describe("server", () => {
     await symlink(join(tmpdir(), "coding-dashboard-outside.txt"), join(dir, "link.txt"));
     deps = {
       getRepos: async () => [
-        repo("forms", "/v/HCS/forms", "/v/HCS/forms/.claude/worktrees/feat"),
+        repo("forms", "/v/Work/forms", "/v/Work/forms/.claude/worktrees/feat"),
         repo("real", dir),
       ],
       getRepoDetail: async (r, worktreePath) => {
@@ -83,7 +83,7 @@ describe("server", () => {
         },
         fetchOrigin: async (r) => {
           calls.push(`fetch ${r.path}`);
-          return r.path === "/v/HCS/forms" ? { ok: true } : { ok: false, reason: "auth", message: "fatal: https://token@host/x.git denied" };
+          return r.path === "/v/Work/forms" ? { ok: true } : { ok: false, reason: "auth", message: "fatal: https://token@host/x.git denied" };
         },
         github: async () => ({ state: "disabled" }),
         gitlab: async () => [],
@@ -141,13 +141,13 @@ describe("server", () => {
   });
 
   it("starts Claude in a repo it scanned, or in one of that repo's worktrees", async () => {
-    expect((await post({ path: "/v/HCS/forms" })).status).toBe(200);
-    expect((await post({ path: "/v/HCS/forms/.claude/worktrees/feat" })).status).toBe(200);
-    expect(started).toEqual(["/v/HCS/forms", "/v/HCS/forms/.claude/worktrees/feat"]);
+    expect((await post({ path: "/v/Work/forms" })).status).toBe(200);
+    expect((await post({ path: "/v/Work/forms/.claude/worktrees/feat" })).status).toBe(200);
+    expect(started).toEqual(["/v/Work/forms", "/v/Work/forms/.claude/worktrees/feat"]);
   });
 
   it("never starts Claude in a path it did not scan", async () => {
-    for (const path of ["/etc", "/v/HCS/forms/../../..", "/v/HCS", "", 5, null]) {
+    for (const path of ["/etc", "/v/Work/forms/../../..", "/v/Work", "", 5, null]) {
       const res = await post({ path });
       expect(res.status).toBe(400);
     }
@@ -158,20 +158,20 @@ describe("server", () => {
     const res = await fetch(`${base}/api/start-claude`, {
       method: "POST",
       headers: { "content-type": "text/plain" },
-      body: JSON.stringify({ path: "/v/HCS/forms" }),
+      body: JSON.stringify({ path: "/v/Work/forms" }),
     });
     expect(res.status).toBe(403);
     expect(started).toEqual([]);
   });
 
   it("refuses a request from another origin", async () => {
-    const res = await post({ path: "/v/HCS/forms" }, { origin: "https://evil.example" });
+    const res = await post({ path: "/v/Work/forms" }, { origin: "https://evil.example" });
     expect(res.status).toBe(403);
     expect(started).toEqual([]);
   });
 
   it("accepts the page's own origin", async () => {
-    expect((await post({ path: "/v/HCS/forms" }, { origin: base })).status).toBe(200);
+    expect((await post({ path: "/v/Work/forms" }, { origin: base })).status).toBe(200);
   });
 
   it("refuses a Host header it doesn't own (DNS rebinding), even for reads", async () => {
@@ -197,7 +197,7 @@ describe("server", () => {
     deps.startClaude = async () => {
       throw new Error("cmux is not running");
     };
-    const res = await post({ path: "/v/HCS/forms" });
+    const res = await post({ path: "/v/Work/forms" });
     expect(res.status).toBe(500);
     expect(((await res.json()) as { error: string }).error).toBe("cmux is not running");
   });
@@ -215,23 +215,23 @@ describe("server", () => {
     const get = (query: string) => fetch(`${base}/api/repo?${query}`);
 
     it("returns the detail of a scanned repo, on its main folder by default", async () => {
-      const res = await get("path=" + encodeURIComponent("/v/HCS/forms"));
+      const res = await get("path=" + encodeURIComponent("/v/Work/forms"));
       expect(res.status).toBe(200);
       const body = (await res.json()) as { detail: { repoName: string } };
       expect(body.detail.repoName).toBe("forms");
-      expect(detailCalls).toEqual([["/v/HCS/forms", "/v/HCS/forms"]]);
+      expect(detailCalls).toEqual([["/v/Work/forms", "/v/Work/forms"]]);
     });
 
     it("can show one of the repo's worktrees", async () => {
-      const wt = "/v/HCS/forms/.claude/worktrees/feat";
-      expect((await get(`path=${encodeURIComponent("/v/HCS/forms")}&worktree=${encodeURIComponent(wt)}`)).status).toBe(200);
-      expect(detailCalls).toEqual([["/v/HCS/forms", wt]]);
+      const wt = "/v/Work/forms/.claude/worktrees/feat";
+      expect((await get(`path=${encodeURIComponent("/v/Work/forms")}&worktree=${encodeURIComponent(wt)}`)).status).toBe(200);
+      expect(detailCalls).toEqual([["/v/Work/forms", wt]]);
     });
 
     it("refuses a repo or worktree it did not scan", async () => {
       expect((await get("path=" + encodeURIComponent("/etc"))).status).toBe(400);
       expect((await get("")).status).toBe(400);
-      expect((await get(`path=${encodeURIComponent("/v/HCS/forms")}&worktree=${encodeURIComponent("/etc")}`)).status).toBe(400);
+      expect((await get(`path=${encodeURIComponent("/v/Work/forms")}&worktree=${encodeURIComponent("/etc")}`)).status).toBe(400);
       expect(detailCalls).toEqual([]);
     });
 
@@ -239,7 +239,7 @@ describe("server", () => {
       deps.getRepoDetail = async () => {
         throw new Error("git is not installed");
       };
-      const res = await get("path=" + encodeURIComponent("/v/HCS/forms"));
+      const res = await get("path=" + encodeURIComponent("/v/Work/forms"));
       expect(res.status).toBe(500);
       expect(((await res.json()) as { error: string }).error).toBe("git is not installed");
     });
@@ -249,20 +249,20 @@ describe("server", () => {
     const get = (path: string, hash: string) => fetch(`${base}/api/commit-files?path=${encodeURIComponent(path)}&hash=${encodeURIComponent(hash)}`);
 
     it("lists a commit's files for a scanned repo", async () => {
-      const res = await get("/v/HCS/forms", "abc1234");
+      const res = await get("/v/Work/forms", "abc1234");
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ files: [{ path: "/v/HCS/forms:abc1234", add: 3, del: null }] });
+      expect(await res.json()).toEqual({ files: [{ path: "/v/Work/forms:abc1234", add: 3, del: null }] });
     });
 
     it("refuses a repo the dashboard does not list, and a hash that is not hex", async () => {
       expect((await get("/etc", "abc1234")).status).toBe(400);
-      expect((await get("/v/HCS/forms", "--output=/tmp/x")).status).toBe(400);
-      expect((await get("/v/HCS/forms", "ABC1234")).status).toBe(400);
-      expect((await get("/v/HCS/forms", "abc")).status).toBe(400);
+      expect((await get("/v/Work/forms", "--output=/tmp/x")).status).toBe(400);
+      expect((await get("/v/Work/forms", "ABC1234")).status).toBe(400);
+      expect((await get("/v/Work/forms", "abc")).status).toBe(400);
     });
 
     it("answers 404 when git does not know the commit", async () => {
-      expect((await get("/v/HCS/forms", "deadbee")).status).toBe(404);
+      expect((await get("/v/Work/forms", "deadbee")).status).toBe(404);
     });
 
     it("only answers GET", async () => {
@@ -306,16 +306,16 @@ describe("server", () => {
       });
 
     it("stores a folder inside a scanned repo and says which repo it is", async () => {
-      const res = await push({ cwd: "/v/HCS/forms/src" });
+      const res = await push({ cwd: "/v/Work/forms/src" });
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true, focused: { repo: "/v/HCS/forms", worktree: null } });
-      expect(focusPushed).toEqual(["/v/HCS/forms/src"]);
-      expect(await (await fetch(base + "/api/focused")).json()).toEqual({ focused: { repo: "/v/HCS/forms", worktree: null } });
+      expect(await res.json()).toEqual({ ok: true, focused: { repo: "/v/Work/forms", worktree: null } });
+      expect(focusPushed).toEqual(["/v/Work/forms/src"]);
+      expect(await (await fetch(base + "/api/focused")).json()).toEqual({ focused: { repo: "/v/Work/forms", worktree: null } });
     });
 
     it("recognises a linked worktree", async () => {
-      const res = await push({ cwd: "/v/HCS/forms/.claude/worktrees/feat/src" });
-      expect(((await res.json()) as { focused: unknown }).focused).toEqual({ repo: "/v/HCS/forms", worktree: "/v/HCS/forms/.claude/worktrees/feat" });
+      const res = await push({ cwd: "/v/Work/forms/.claude/worktrees/feat/src" });
+      expect(((await res.json()) as { focused: unknown }).focused).toEqual({ repo: "/v/Work/forms", worktree: "/v/Work/forms/.claude/worktrees/feat" });
     });
 
     it("a folder outside every repo clears the focus instead of storing the path", async () => {
@@ -326,13 +326,13 @@ describe("server", () => {
     });
 
     it("refuses without the custom header (a cross-site form can't send it)", async () => {
-      const res = await fetch(`${base}/api/focus`, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ cwd: "/v/HCS/forms" }) });
+      const res = await fetch(`${base}/api/focus`, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ cwd: "/v/Work/forms" }) });
       expect(res.status).toBe(403);
       expect(focusPushed).toEqual([]);
     });
 
     it("refuses a request from another origin", async () => {
-      expect((await push({ cwd: "/v/HCS/forms" }, { origin: "https://evil.example" })).status).toBe(403);
+      expect((await push({ cwd: "/v/Work/forms" }, { origin: "https://evil.example" })).status).toBe(403);
       expect(focusPushed).toEqual([]);
     });
 
@@ -343,7 +343,7 @@ describe("server", () => {
     });
 
     it("refuses a body that is too large", async () => {
-      expect((await push({ cwd: "/v/HCS/forms/" + "a".repeat(5000) })).status).toBe(413);
+      expect((await push({ cwd: "/v/Work/forms/" + "a".repeat(5000) })).status).toBe(413);
       expect(focusPushed).toEqual([]);
     });
   });
@@ -357,55 +357,55 @@ describe("server", () => {
       });
 
     it("hides a listed repo and asks for a fresh scan, but not an unknown path or a worktree", async () => {
-      expect((await act("/api/hide", { path: "/v/HCS/forms" })).status).toBe(200);
-      expect(calls).toEqual(["hide /v/HCS/forms"]);
+      expect((await act("/api/hide", { path: "/v/Work/forms" })).status).toBe(200);
+      expect(calls).toEqual(["hide /v/Work/forms"]);
       expect(changed).toBe(1);
       expect((await act("/api/hide", { path: "/etc" })).status).toBe(400);
-      expect((await act("/api/hide", { path: "/v/HCS/forms/.claude/worktrees/feat" })).status).toBe(400);
+      expect((await act("/api/hide", { path: "/v/Work/forms/.claude/worktrees/feat" })).status).toBe(400);
       expect(calls).toHaveLength(1);
     });
 
     it("needs the header and our origin for every action", async () => {
-      expect((await act("/api/hide", { path: "/v/HCS/forms" }, { "x-coding-dashboard": "0" })).status).toBe(403);
-      expect((await act("/api/trunk", { path: "/v/HCS/forms", branch: "dev" }, { origin: "http://evil.example" })).status).toBe(403);
-      expect((await act("/api/delete", { path: "/v/HCS/forms", name: "forms" }, { "x-coding-dashboard": "" })).status).toBe(403);
+      expect((await act("/api/hide", { path: "/v/Work/forms" }, { "x-coding-dashboard": "0" })).status).toBe(403);
+      expect((await act("/api/trunk", { path: "/v/Work/forms", branch: "dev" }, { origin: "http://evil.example" })).status).toBe(403);
+      expect((await act("/api/delete", { path: "/v/Work/forms", name: "forms" }, { "x-coding-dashboard": "" })).status).toBe(403);
       expect(calls).toEqual([]);
     });
 
     it("saves or clears a trunk and rejects odd branch names", async () => {
-      expect((await act("/api/trunk", { path: "/v/HCS/forms", branch: "dev" })).status).toBe(200);
-      expect((await act("/api/trunk", { path: "/v/HCS/forms", branch: null })).status).toBe(200);
+      expect((await act("/api/trunk", { path: "/v/Work/forms", branch: "dev" })).status).toBe(200);
+      expect((await act("/api/trunk", { path: "/v/Work/forms", branch: null })).status).toBe(200);
       for (const branch of ["", "-x", 5, "a".repeat(300)]) {
-        expect((await act("/api/trunk", { path: "/v/HCS/forms", branch })).status).toBe(400);
+        expect((await act("/api/trunk", { path: "/v/Work/forms", branch })).status).toBe(400);
       }
-      expect(calls).toEqual(["trunk /v/HCS/forms dev", "trunk /v/HCS/forms null"]);
+      expect(calls).toEqual(["trunk /v/Work/forms dev", "trunk /v/Work/forms null"]);
     });
 
     it("deletes only when the typed name matches", async () => {
-      expect((await act("/api/delete", { path: "/v/HCS/forms", name: "form" })).status).toBe(400);
+      expect((await act("/api/delete", { path: "/v/Work/forms", name: "form" })).status).toBe(400);
       expect(calls).toEqual([]);
-      expect((await act("/api/delete", { path: "/v/HCS/forms", name: "forms" })).status).toBe(200);
-      expect(calls).toEqual(["delete /v/HCS/forms"]);
+      expect((await act("/api/delete", { path: "/v/Work/forms", name: "forms" })).status).toBe(200);
+      expect(calls).toEqual(["delete /v/Work/forms"]);
       expect(changed).toBe(1);
     });
 
     it("lists hidden repos and unhides only one that is hidden", async () => {
       expect(await (await fetch(base + "/api/hidden")).json()).toEqual({ hidden: [{ path: "/v/old", name: "old" }] });
-      expect((await act("/api/unhide", { path: "/v/HCS/forms" })).status).toBe(400);
+      expect((await act("/api/unhide", { path: "/v/Work/forms" })).status).toBe(400);
       expect((await act("/api/unhide", { path: "/v/old" })).status).toBe(200);
       expect(calls).toEqual(["unhide /v/old"]);
       expect(changed).toBe(1);
     });
 
     it("fetches origin for a listed repo", async () => {
-      expect(await (await act("/api/fetch-origin", { path: "/v/HCS/forms" })).json()).toEqual({ ok: true });
+      expect(await (await act("/api/fetch-origin", { path: "/v/Work/forms" })).json()).toEqual({ ok: true });
       expect((await act("/api/fetch-origin", { path: "/nope" })).status).toBe(400);
       const failed = await (await act("/api/fetch-origin", { path: dir })).json();
       expect(failed).toEqual({ ok: false, reason: "auth" }); // no git message, which can hold a token
     });
 
     it("serves the lookups for a listed repo only, by GET", async () => {
-      const q = (p: string) => `${base}${p}?path=${encodeURIComponent("/v/HCS/forms")}`;
+      const q = (p: string) => `${base}${p}?path=${encodeURIComponent("/v/Work/forms")}`;
       expect(await (await fetch(q("/api/github"))).json()).toEqual({ state: "disabled" });
       expect(await (await fetch(q("/api/gitlab"))).json()).toEqual({ prs: [] });
       expect(await (await fetch(q("/api/gas"))).json()).toEqual({ gas: null });

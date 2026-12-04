@@ -1,6 +1,6 @@
 # Far view: commits as bars that split into ticks
 
-Mockups: "Far View Real Data" and "Bars To Ticks" artifacts (talon-hub's real history). Follow-up to
+Mockups: "Far View Real Data" and "Bars To Ticks" artifacts (acme-hub's real history). Follow-up to
 `2026-10-02-sync-tracks-graph-design.md`.
 
 ## Problem

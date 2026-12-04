@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { makeReach } from "../../src/graph/reach";
-import { modelFor, talonShaped } from "./track-fixtures";
+import { modelFor, acmeShaped } from "./track-fixtures";
 
-// talonShaped: m1..m5 trunk; s1 (standings) forks m3; t1 (tryout) sits on s1; n1 (newest) forks m4 and is merged by m5;
+// acmeShaped: m1..m5 trunk; s1 (standings) forks m3; t1 (tryout) sits on s1; n1 (newest) forks m4 and is merged by m5;
 // x merges m5 and t1; j merges m5 and x; top follows j.
-const f = talonShaped();
+const f = acmeShaped();
 const { graph } = modelFor(f.commits, f.localTips, f.remoteTips);
 const reach = makeReach(graph);
 

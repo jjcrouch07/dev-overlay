@@ -3,7 +3,7 @@
 ## Purpose
 
 The repo-detail commit graph must answer, in plain words and accurately, two questions for a
-real repo (`~/dev/Coding/talon-hub` is the test case): **where is my machine compared with
+real repo (`~/dev/Coding/acme-hub` is the test case): **where is my machine compared with
 GitHub, and which branch names exist where.** Today it answers them with sync bands, capsule
 outlines, a "YOUR NEWEST LOCAL" ring, a three-way view switch and per-lane chips. Each round of
 testing produced another overlay, and the result is hard to read: the same fact is spread over
@@ -15,7 +15,7 @@ machine. Where a strand exists, that name exists on that side.** Commits are not
 zoom in, and then they are ticks at their exact time. Everything else (merge points, stale
 names, branches nobody used) falls out of those rules.
 
-The design was settled by mockups against real talon-hub data (private artifacts, listed under
+The design was settled by mockups against real acme-hub data (private artifacts, listed under
 References) and corrected against the repo with read-only git commands. Where the real data
 disagreed with an earlier mockup, the real data won. It is recorded below.
 
@@ -52,22 +52,22 @@ fixtures must reproduce them. All read from git on 2026-10-02.
 - 710 commits in the log, 706 drawn. 592 on both sides, 114 only on GitHub, **0 only on your
   machine**. Jul 8 → Sep 22 (GitHub's newest commit `3fb5ca8`).
 - `main` lane: 673 commits, up to 61 in one day. 559 shared (Jul 8 → Aug 29), 114 GitHub-only
-  (Aug 30 → Sep 22). The other 33 drawn commits sit on four lanes: `newest-as-of-8/26` 22, `feature/standings-inclusion` 9, `feature/tryout-event-builder` 1, `feature/physical-expiry-tracking` 1 (`8664f31`).
+  (Aug 30 → Sep 22). The other 33 drawn commits sit on four lanes: `newest-as-of-8/26` 22, `feature/standings-inclusion` 9, `feature/tryout-event-builder` 1, `feature/expiry-tracking` 1 (`8664f31`).
 - Your local `main` points at `c897469` (Aug 20), 275 commits behind GitHub's. 161 of those 275
   are already on your machine through other branches. It is 0 commits ahead, so it would
   fast-forward.
 - The newest commit on your machine is `8664f31` (Sep 3), your own merge of
-  `feature/tryout-event-builder` and `feature/standings-inclusion` into Josh May's
+  `feature/tryout-event-builder` and `feature/standings-inclusion` into Alex Doe's
   `741663b`. The next newest is a pulled commit, `741663b` (Aug 29).
-- `8664f31` is `merge/all-features-into-physicals` on your machine and
-  `feature/physical-expiry-tracking` on GitHub. Same commit, two names. Your local
-  `feature/physical-expiry-tracking` still points at `3a4a57d` (Aug 21), 141 commits behind
+- `8664f31` is `merge/all-features-into-app` on your machine and
+  `feature/expiry-tracking` on GitHub. Same commit, two names. Your local
+  `feature/expiry-tracking` still points at `3a4a57d` (Aug 21), 141 commits behind
   GitHub's, all 141 on your machine already.
-- `feature/jv-roster-promotion` (`3a4a57d`) and `feature/physical-notify-digest` (`6c1c7d8`)
+- `feature/jv-roster-promotion` (`3a4a57d`) and `feature/notify-digest` (`6c1c7d8`)
   have **no commits of their own**. Their tips are commits already in GitHub's `main`. Neither
-  was ever committed to after creation. (`physical-notify-digest`'s worktree has uncommitted
+  was ever committed to after creation. (`notify-digest`'s worktree has uncommitted
   changes; see Open questions.)
-- Every branch tip is in GitHub's `main`, through one commit: Josh May's `70a985e` (Sep 6),
+- Every branch tip is in GitHub's `main`, through one commit: Alex Doe's `70a985e` (Sep 6),
   which exists only on GitHub. None are in your local `main`.
 - `feature/standings-inclusion` (9 commits, all Aug 24) and `feature/tryout-event-builder`
   (1 commit) exist only on your machine by name. `newest-as-of-8/26` exists only on GitHub by
@@ -166,11 +166,11 @@ is read from where the stub attaches. Stubs make no claim about time; their leng
 
 When a local-only branch name L has the same tip commit as GitHub's branch G (different names),
 and G's own local copy, if any, points somewhere else, L is drawn as **G's bottom strand** on
-G's track. The track shows two names, one per side. In talon-hub: G =
-`feature/physical-expiry-tracking` (orange, top), L = `merge/all-features-into-physicals`
+G's track. The track shows two names, one per side. In acme-hub: G =
+`feature/expiry-tracking` (orange, top), L = `merge/all-features-into-app`
 (yellow, bottom). No stub row for L.
 
-G's stale local copy (`feature/physical-expiry-tracking` at `3a4a57d`) is drawn as a short
+G's stale local copy (`feature/expiry-tracking` at `3a4a57d`) is drawn as a short
 dashed stub on G's track, attached at the commit it points to, in G's color. That stub is the
 one place a name pointer is drawn apart from a track's own extent: it says "your copy of this
 name stops here".
@@ -180,7 +180,7 @@ name stops here".
 A branch that reached the trunk through other branches keeps the existing `mergedInto` and
 `route` data. A merge connector lands on `mergedInto.hash` when it is drawn, otherwise on the
 trunk merge commit (existing fallback). The merge-route sentence from `describeMergeRoute`
-becomes the hover text on the merge connector. A merge that only GitHub has (talon-hub's
+becomes the hover text on the merge connector. A merge that only GitHub has (acme-hub's
 `70a985e`) is carried by the top strand running on alone to it: the machine strand ends at the
 branch's local tip, the GitHub strand continues, then the corner rises into the trunk.
 
@@ -322,7 +322,7 @@ read alone, rather than recreating one large file.
 - Behind and nothing local: the GitHub strand runs on past a machine strand that stopped. Zoomed
   in, the commits in the gap reach up only.
 - Ahead (unpushed commits): the machine strand runs past the GitHub strand, and the commits past
-  it reach down only. This case does not occur in talon-hub and needs a synthetic fixture.
+  it reach down only. This case does not occur in acme-hub and needs a synthetic fixture.
 - Fast-forwarding your local `main` to GitHub's: its machine strand extends to Sep 22 and the
   vertical line moves to Sep 22. Nothing else changes.
 - No GitHub remote: no top strands, no vertical line, no legend entries for GitHub.
@@ -343,7 +343,7 @@ read alone, rather than recreating one large file.
 ## Performance
 
 Ticks are drawn only for commits inside the visible window (the existing visible-range
-mechanism). The trunk has 673 commits in talon-hub; a repo with tens of thousands must not
+mechanism). The trunk has 673 commits in acme-hub; a repo with tens of thousands must not
 build a path or tick per commit when zoomed out. The track model is built once per data change
 and keyed as `repoDetailRenderKey` is today so the 15s poll does not redraw an unchanged graph.
 
@@ -354,14 +354,14 @@ TDD, failing test first, per the repo's convention.
 - `build-tracks.test.ts`: one test per rule above, on small synthetic histories (a stale local
   name, an alias pair, a zero-commit stub, both-sides-differ, a local-only branch with unpushed
   commits, no remote, a trunk behind with commits held elsewhere).
-- A **talon-hub-shaped fixture**: a trimmed synthetic history that reproduces the verified facts
-  (stale `physical-expiry-tracking`, the `8664f31` alias pair, two zero-commit stubs, the Josh
+- A **acme-hub-shaped fixture**: a trimmed synthetic history that reproduces the verified facts
+  (stale `expiry-tracking`, the `8664f31` alias pair, two zero-commit stubs, the Josh
   merge that only GitHub has). No real commit messages or authors are committed.
 - Renderer tests with happy-dom: strand count per track, which side's strand exists, pinch at an
   attach point only when both strands exist, connectors land on the exact commit x, ticks
   absent below the threshold and present above it, the vertical line at the right commit.
 - CSS and layout are invisible to vitest. Final verification is the user's screenshot in
-  Obsidian, and a throwaway diagnostic against `~/dev/Coding/talon-hub` (deleted before commit)
+  Obsidian, and a throwaway diagnostic against `~/dev/Coding/acme-hub` (deleted before commit)
   that compares the track model with plain git, as was done for the mockups.
 
 ## Phasing
@@ -370,7 +370,7 @@ TDD, failing test first, per the repo's convention.
 2. `track-graph-render.ts` mounted behind the existing view, replacing the graph; delete the old
    graph code and its tests in the same change so the repo never carries both.
 3. Styles and legend; remove the view switch.
-4. Real-repo check against talon-hub and a second repo.
+4. Real-repo check against acme-hub and a second repo.
 
 One plan, ordered tasks; each task leaves `npm test` and `tsc --noEmit` green and `main.js`
 rebuilt on `main`.
@@ -385,7 +385,7 @@ rebuilt on `main`.
 - Force-pushed branches: the two tips are unrelated, so the diverged rule applies.
 - Several stubs or names on one commit: connectors from the same commit share one vertical;
   fixed 14px stubs do not overlap each other because they are on separate rows.
-- At the whole-timeline zoom, stubs and short branches (talon-hub's standings, nine commits in
+- At the whole-timeline zoom, stubs and short branches (acme-hub's standings, nine commits in
   one day) are mostly connector. They read correctly when zoomed in.
 - Squash merges are not detected: a squashed branch looks unmerged.
 
@@ -400,13 +400,13 @@ rebuilt on `main`.
    `main` and to every branch that grew from it. It is drawn once, as `main` (the existing
    first-claim rule: the trunk claims a commit first). Branches that only point into that
    stretch are stubs. Example: the history up to Aug 21 is `main`'s, even though `jv-roster-promotion`
-   and your local `physical-expiry-tracking` also point at its end.
+   and your local `expiry-tracking` also point at its end.
 4. **The attention banner is kept as it is.** It is the bar above the graph that lists branches
    not merged into the trunk and branches with commits that are on no GitHub branch
    (`branch-attention.ts`, `.cd-attention-*`). The new drawing shows the same facts only when
    zoomed in (a tick that reaches down only, a track with no merge connector), so at whole-timeline
    zoom the banner is the only summary of "work that exists only here" and "not merged". In
-   talon-hub today it has little to say because every branch is merged and nothing is unpublished.
+   acme-hub today it has little to say because every branch is merged and nothing is unpublished.
 5. **Tick fade-in thresholds** (30 and 60 px/day) are accepted as drawn. **Tick size** was
    raised (see Commits). The stub length (14px) stays; tune on the real view.
 6. **Rendered look** was reviewed by the user on the real-data mockup and accepted. It is a
@@ -416,7 +416,7 @@ rebuilt on `main`.
 
 ## References
 
-Private mockups made during design (real talon-hub data where noted):
+Private mockups made during design (real acme-hub data where noted):
 - Real timeline, current: `https://claude.ai/artifact/BdACwMZE2ZmAboGGmPFiCM`
 - Names on one track, two colors: `https://claude.ai/artifact/CtsEE1AAMyz5FAxJ17PMLH`
 - Name-placement options (A rejected; E, F, G on graph): `https://claude.ai/artifact/MropAkibZtwSWFED3vcnoZ`

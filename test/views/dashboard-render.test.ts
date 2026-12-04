@@ -143,21 +143,21 @@ describe("renderDashboard: row details", () => {
 });
 
 describe("renderDashboard: groups", () => {
-  const list = [repo("a", { group: "Personal" }), repo("b", { group: "HCS" }), repo("c"), repo("d", { group: "HCS" })];
+  const list = [repo("a", { group: "Personal" }), repo("b", { group: "Alpha" }), repo("c"), repo("d", { group: "Alpha" })];
 
   it("draws one card per subfolder by name, then Other, each with a coloured square and a repo count", () => {
     const container = document.createElement("div");
     renderDashboard(container, list, noop);
     const cards = [...container.querySelectorAll<HTMLElement>(".cd-group")];
-    expect(cards.map((c) => c.querySelector(".cd-group-name")!.textContent)).toEqual(["HCS", "Personal", "Other"]);
+    expect(cards.map((c) => c.querySelector(".cd-group-name")!.textContent)).toEqual(["Alpha", "Personal", "Other"]);
     expect(cards.map((c) => c.querySelector(".cd-group-count")!.textContent)).toEqual(["2 repos", "1 repo", "1 repo"]);
-    expect(cards[0].style.getPropertyValue("--cd-group-color")).toBe(groupColor("HCS"));
-    expect(cards[0].dataset.groupId).toBe("HCS");
+    expect(cards[0].style.getPropertyValue("--cd-group-color")).toBe(groupColor("Alpha"));
+    expect(cards[0].dataset.groupId).toBe("Alpha");
     expect([...cards[0].querySelectorAll(".cd-row-name")].map((n) => n.textContent)).toEqual(["b", "d"]);
   });
 
   it("lists every repo of a group, however many: nothing is folded away", () => {
-    const many = Array.from({ length: 30 }, (_, i) => repo(`r${i}`, { group: "HCS" }));
+    const many = Array.from({ length: 30 }, (_, i) => repo(`r${i}`, { group: "Alpha" }));
     const container = document.createElement("div");
     renderDashboard(container, many, noop);
     expect(container.querySelectorAll(".cd-group-row")).toHaveLength(30);

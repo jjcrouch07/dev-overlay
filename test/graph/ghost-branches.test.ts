@@ -18,7 +18,7 @@ const find = (commits: CommitInfo[], localTips: BranchTip[], remoteTips: BranchT
 
 describe("parseBranchName", () => {
   it("reads each merge message format", () => {
-    expect(parseBranchName("Merge feature/hcs-sso-handoff: hcs-custom-forms SSO handoff")).toBe("feature/hcs-sso-handoff");
+    expect(parseBranchName("Merge feature/sso-handoff: custom-forms SSO handoff")).toBe("feature/sso-handoff");
     expect(parseBranchName("Merge branch 'feature/x' into main")).toBe("feature/x");
     expect(parseBranchName("Merge remote-tracking branch 'origin/dev'")).toBe("origin/dev");
     expect(parseBranchName("Merge pull request #12 from acme/feature/x")).toBe("feature/x");

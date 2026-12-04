@@ -132,11 +132,11 @@ Create `test/graph/reach.test.ts`:
 ```ts
 import { describe, it, expect } from "vitest";
 import { makeReach } from "../../src/graph/reach";
-import { modelFor, talonShaped } from "./track-fixtures";
+import { modelFor, acmeShaped } from "./track-fixtures";
 
-// talonShaped: m1..m5 trunk; s1 (standings) forks m3; t1 (tryout) sits on s1; n1 (newest) forks m4 and is merged by m5;
+// acmeShaped: m1..m5 trunk; s1 (standings) forks m3; t1 (tryout) sits on s1; n1 (newest) forks m4 and is merged by m5;
 // x merges m5 and t1; j merges m5 and x; top follows j.
-const f = talonShaped();
+const f = acmeShaped();
 const { graph } = modelFor(f.commits, f.localTips, f.remoteTips);
 const reach = makeReach(graph);
 
@@ -251,7 +251,7 @@ export interface LedgerBranchRow {
   forkHash: string | null; mergeHash: string | null;
   targetLane: number | null;                // lane the merge lands on; 0 = main; null = not merged
   inMain: boolean;                          // the merge chain reaches main
-  endedText: string;                        // "→ physical-expiry-tracking · Sep 3", "" when not merged
+  endedText: string;                        // "→ expiry-tracking · Sep 3", "" when not merged
   where: string; tips: string[];
 }
 export interface LedgerNameRow {
@@ -285,13 +285,13 @@ Create `test/graph/ledger-model.test.ts`:
 import { describe, it, expect } from "vitest";
 import { buildLedger } from "../../src/graph/ledger-model";
 import { formatShortDate } from "../../src/format";
-import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { commit, modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 
-// talonShaped tracks (lane: name): 1 newest-as-of-8/26 (GitHub only, forks m4, merged by m5 on main);
-// 6 the alias pair feature/physical-expiry-tracking | merge/all-features-into-physicals (own commit x, forks m5, merged by j);
+// acmeShaped tracks (lane: name): 1 newest-as-of-8/26 (GitHub only, forks m4, merged by m5 on main);
+// 6 the alias pair feature/expiry-tracking | merge/all-features-into-app (own commit x, forks m5, merged by j);
 // 2 standings (machine only, forks m3, merged into x); 4 tryout (machine only, forks off s1 which is standings', merged into x);
 // 3 and 5 are stubs on main commits m4 and m3.
-const f = talonShaped();
+const f = acmeShaped();
 const { graph, model } = modelFor(f.commits, f.localTips, f.remoteTips);
 const ledger = buildLedger(graph, model);
 const date = (hash: string) => formatShortDate(graph.commits.find((c) => c.hash === hash)!.authorDate);
@@ -306,13 +306,13 @@ describe("buildLedger rows", () => {
     const byId = Object.fromEntries(ledger.branches.map((r) => [r.id, r]));
     expect(byId["lane:1"].startedFrom).toBe(`main · ${date("m4")}`);
     expect(byId["lane:1"].endedText).toBe(`→ main · ${date("m5")}`);
-    expect(byId["lane:2"].endedText).toBe(`→ feature/physical-expiry-tracking · ${date("x")}`);
+    expect(byId["lane:2"].endedText).toBe(`→ feature/expiry-tracking · ${date("x")}`);
     // tryout forked off the standings branch's commit, not off main
     expect(byId["lane:4"].startedFrom).toBe(`feature/standings-inclusion · ${date("s1")}`);
     expect(byId["lane:4"].parentLane).toBe(2);
   });
 
-  it("every branch in talonShaped reaches main", () => {
+  it("every branch in acmeShaped reaches main", () => {
     expect(ledger.branches.every((r) => r.inMain)).toBe(true);
   });
 
@@ -322,7 +322,7 @@ describe("buildLedger rows", () => {
     expect(standings.tips).toEqual(["s1"]);
     const pair = ledger.branches.find((r) => r.id === "lane:6")!;
     expect(pair.tips).toEqual(["x"]);
-    expect(pair.names.map((n) => n.name)).toEqual(["feature/physical-expiry-tracking", "merge/all-features-into-physicals"]);
+    expect(pair.names.map((n) => n.name)).toEqual(["feature/expiry-tracking", "merge/all-features-into-app"]);
   });
 
   it("says which side has it, and flags a stale copy", () => {
@@ -330,14 +330,14 @@ describe("buildLedger rows", () => {
     expect(byId["lane:1"].where).toBe("only on GitHub");
     expect(byId["lane:2"].where).toBe("only on your machine");
     expect(byId["lane:6"].where).toContain("GitHub and your machine");
-    expect(byId["lane:6"].where).toContain("your copy of feature/physical-expiry-tracking is at a different commit");
+    expect(byId["lane:6"].where).toContain("your copy of feature/expiry-tracking is at a different commit");
     expect(ledger.mainWhere).toBe("GitHub and your machine, at different commits");
   });
 
   it("lists names on main commits, oldest commit first, each with its date and side", () => {
     expect(ledger.names.map((n) => [n.name, n.hash, n.onMain, n.where, n.dateText])).toEqual([
       ["feature/jv-roster-promotion", "m3", true, "only on your machine", date("m3")],
-      ["feature/physical-notify-digest", "m4", true, "only on your machine", date("m4")],
+      ["feature/notify-digest", "m4", true, "only on your machine", date("m4")],
     ]);
     expect(ledger.names[0].id).toBe("name:feature/jv-roster-promotion@m3");
     expect(ledger.names[0].tips).toEqual(["m3"]);
@@ -608,7 +608,7 @@ export function buildLedger(graph: CommitGraph, model: TrackModel): Ledger {
 - [ ] **Step 4: Run them to see them pass**
 
 Run: `npx vitest run test/format.test.ts test/graph/ledger-model.test.ts`
-Expected: PASS. If the stale-copy assertion fails because `talonShaped` has no `staleLocal` on the pair, print `trackNamed(model, "merge/all-features-into-physicals")` and adjust only that expectation.
+Expected: PASS. If the stale-copy assertion fails because `acmeShaped` has no `staleLocal` on the pair, print `trackNamed(model, "merge/all-features-into-app")` and adjust only that expectation.
 
 - [ ] **Step 5: Commit**
 
@@ -650,9 +650,9 @@ import { describe, it, expect } from "vitest";
 import { buildLedger } from "../../src/graph/ledger-model";
 import { highlightFor } from "../../src/graph/ledger-highlight";
 import { makeReach } from "../../src/graph/reach";
-import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { commit, modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 
-const f = talonShaped();
+const f = acmeShaped();
 const { graph, model } = modelFor(f.commits, f.localTips, f.remoteTips);
 const ledger = buildLedger(graph, model);
 const reach = makeReach(graph);
@@ -697,7 +697,7 @@ describe("highlightFor, names", () => {
     expect(sorted(h.neutral)).toEqual(["m1", "m2", "m3"]);
     expect(h.ring).toBe("m3");
     expect(h.bandEndHash).toBe("m3");
-    const notify = ledger.names.find((n) => n.name === "feature/physical-notify-digest")!;
+    const notify = ledger.names.find((n) => n.name === "feature/notify-digest")!;
     expect(sorted(at(notify.id).neutral)).toEqual(["m1", "m2", "m3", "m4"]);
   });
 });
@@ -790,7 +790,7 @@ export function highlightFor(graph: CommitGraph, model: TrackModel, ledger: Ledg
 - [ ] **Step 4: Run them to see them pass**
 
 Run: `npx vitest run test/graph/ledger-highlight.test.ts`
-Expected: PASS (7 tests). If the alias-pair expectation differs, print `[...reach(["x"])]` and compare with the `talonShaped` doc comment in `track-fixtures.ts` before changing anything: the rule is "reachable from the tip and drawn on main".
+Expected: PASS (7 tests). If the alias-pair expectation differs, print `[...reach(["x"])]` and compare with the `acmeShaped` doc comment in `track-fixtures.ts` before changing anything: the rule is "reachable from the tip and drawn on main".
 
 - [ ] **Step 5: Commit**
 
@@ -840,7 +840,7 @@ Create `test/graph/ledger-scene.test.ts`:
 import { describe, it, expect } from "vitest";
 import { buildLedger } from "../../src/graph/ledger-model";
 import { buildLedgerScene, LEDGER_HEADER_PX, LEDGER_ROW_PX, LEDGER_SEPARATOR_PX } from "../../src/graph/ledger-scene";
-import { commit, modelFor, talonShaped } from "./track-fixtures";
+import { commit, modelFor, acmeShaped } from "./track-fixtures";
 
 const DAY = 86_400_000;
 
@@ -853,14 +853,14 @@ function build(graphAndModel: ReturnType<typeof modelFor>, opts: { pxPerDay?: nu
   const scene = buildLedgerScene({ graph, model, ledger, xOfMs, pxPerDay, top: 20, left: opts.left ?? 0, right: opts.right ?? 100000 });
   return { graph, model, ledger, scene, xOfMs };
 }
-const talon = () => {
-  const f = talonShaped();
+const acme = () => {
+  const f = acmeShaped();
   return build(modelFor(f.commits, f.localTips, f.remoteTips));
 };
 
 describe("buildLedgerScene rows", () => {
   it("stacks main, the branches, a separator and the names, each branch row LEDGER_ROW_PX tall", () => {
-    const { scene, ledger } = talon();
+    const { scene, ledger } = acme();
     expect(scene.rows.map((r) => r.id)).toEqual(["main", ...ledger.branches.map((r) => r.id), ...ledger.names.map((r) => r.id)]);
     const main = scene.rows[0];
     expect(main.top).toBe(20 + LEDGER_HEADER_PX);
@@ -877,7 +877,7 @@ describe("buildLedgerScene rows", () => {
   });
 
   it("main's row is the existing trunk row, so its marks are the trunk's commits", () => {
-    const { scene, model } = talon();
+    const { scene, model } = acme();
     expect(scene.trunk.rows).toHaveLength(1);
     expect(scene.trunk.rows[0].laneIndex).toBe(0);
     expect(scene.rows[0].y).toBe(scene.trunk.rows[0].y);
@@ -897,7 +897,7 @@ describe("buildLedgerScene rows", () => {
 
 describe("buildLedgerScene branch rows", () => {
   it("a bar runs from the fork to the merge, and rings mark merges into main only", () => {
-    const { scene, xOfMs, graph } = talon();
+    const { scene, xOfMs, graph } = acme();
     const xAt = (hash: string) => xOfMs(Date.parse(graph.commits.find((c) => c.hash === hash)!.authorDate));
     const standings = scene.bars.find((b) => b.rowId === "lane:2")!;
     expect(standings.x0).toBeCloseTo(xAt("m3"));
@@ -923,7 +923,7 @@ describe("buildLedgerScene branch rows", () => {
   });
 
   it("name rows get a mark at the commit they point at", () => {
-    const { scene, xOfMs, graph } = talon();
+    const { scene, xOfMs, graph } = acme();
     const marks = scene.nameMarks.map((m) => [m.hash, m.onMain]);
     expect(marks).toEqual([["m3", true], ["m4", true]]);
     const m3 = scene.nameMarks[0];
@@ -931,7 +931,7 @@ describe("buildLedgerScene branch rows", () => {
   });
 
   it("xOfHash answers for any commit and is undefined for an unknown one", () => {
-    const { scene } = talon();
+    const { scene } = acme();
     expect(scene.xOfHash("m1")).toBeTypeOf("number");
     expect(scene.xOfHash("nope")).toBeUndefined();
   });
@@ -1156,13 +1156,13 @@ import { buildLedgerScene } from "../../src/graph/ledger-scene";
 import { highlightFor } from "../../src/graph/ledger-highlight";
 import { makeReach } from "../../src/graph/reach";
 import { columnLayout, drawLedger, type LedgerDrawEnv } from "../../src/views/ledger-draw";
-import { modelFor, talonShaped } from "../graph/track-fixtures";
+import { modelFor, acmeShaped } from "../graph/track-fixtures";
 
 const DAY = 86_400_000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function setup(over: { yScale?: number; isDimmed?: (h: string) => boolean; width?: number } = {}) {
-  const f = talonShaped();
+  const f = acmeShaped();
   const { graph, model } = modelFor(f.commits, f.localTips, f.remoteTips);
   const ledger = buildLedger(graph, model);
   const reach = makeReach(graph);
@@ -1208,7 +1208,7 @@ describe("drawLedger structure", () => {
     const { svg } = setup();
     const row = svg.querySelector('g.cd-ledger-leftrow[data-row-id="lane:2"]')!;
     expect(row.textContent).toContain("feature/standings-inclusion");
-    expect(row.textContent).toContain("feature/physical-expiry-tracking");
+    expect(row.textContent).toContain("feature/expiry-tracking");
     const right = svg.querySelector('g.cd-ledger-rightrow[data-row-id="lane:2"]')!;
     expect(right.textContent).toContain("in main");
     expect(right.textContent).toContain("only on your machine");
@@ -1647,7 +1647,7 @@ Create `test/views/ledger-mount.test.ts`:
 ```ts
 import { describe, it, expect } from "vitest";
 import { renderRepoDetail, type RepoDetailData } from "../../src/views/repo-detail-render";
-import { modelFor, talonShaped } from "../graph/track-fixtures";
+import { modelFor, acmeShaped } from "../graph/track-fixtures";
 
 const callbacks = { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c: string) => c };
 function render(data: Partial<RepoDetailData> & Pick<RepoDetailData, "graph">): HTMLElement {
@@ -1656,15 +1656,15 @@ function render(data: Partial<RepoDetailData> & Pick<RepoDetailData, "graph">): 
   renderRepoDetail(container, { repoName: "r", repoPath: "/r", originHash: null, ahead: 0, fileTree: [], now: Date.parse("2026-09-30T00:00:00Z"), ...data }, callbacks);
   return container;
 }
-const talon = () => {
-  const t = talonShaped();
+const acme = () => {
+  const t = acmeShaped();
   return modelFor(t.commits, t.localTips, t.remoteTips).graph;
 };
 const fire = (el: Element, type: string) => el.dispatchEvent(new Event(type));
 
 describe("the ledger on the page", () => {
   it("draws main's row, a row per branch with commits, a row per name, and the headings", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     expect(c.querySelectorAll("g.cd-ledger-row")).toHaveLength(4 + 2);
     expect(c.querySelector('g.cd-ledger-leftrow[data-row-id="main"]')).not.toBeNull();
     // happy-dom has no layout, so the page measures 800px wide: the Started from and Where columns are dropped (see columnLayout)
@@ -1674,20 +1674,20 @@ describe("the ledger on the page", () => {
   });
 
   it("no longer draws the rail, the legend, connectors or the focus bar", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     for (const gone of ["g.cd-rail", ".cd-legend", "path.cd-connector", ".cd-focus-bar", "g.cd-rail-focus"]) {
       expect(c.querySelector(gone)).toBeNull();
     }
   });
 
   it("keeps main's own marks and the newest-commit line", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     expect(c.querySelectorAll('g.cd-tick[data-lane="0"]').length).toBeGreaterThan(0);
     expect(c.querySelector(".cd-newest-line")).not.toBeNull();
   });
 
   it("pointing at a branch row lights its commits on main", () => {
-    const c = render({ graph: talon() });
+    const c = render({ graph: acme() });
     fire(c.querySelector('g.cd-ledger-row[data-row-id="lane:2"]')!, "mouseenter");
     expect(c.querySelector("svg.cd-graph-svg")!.classList.contains("cd-ledger-dim")).toBe(true);
     expect(c.querySelectorAll("g.cd-ledger-highlight line.cd-ledger-added").length).toBe(1);
@@ -1921,11 +1921,11 @@ Rewrite `test/views/track-keyboard.test.ts`:
 ```ts
 import { describe, it, expect, vi } from "vitest";
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
-import { modelFor, talonShaped } from "../graph/track-fixtures";
+import { modelFor, acmeShaped } from "../graph/track-fixtures";
 
 const callbacks = { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c: string) => c };
 function render(): HTMLElement {
-  const t = talonShaped();
+  const t = acmeShaped();
   const container = document.createElement("div");
   document.body.appendChild(container);
   renderRepoDetail(container, { repoName: "r", repoPath: "/r", originHash: null, ahead: 0, fileTree: [], graph: modelFor(t.commits, t.localTips, t.remoteTips).graph, now: Date.parse("2026-09-30T00:00:00Z") }, callbacks);
@@ -2084,12 +2084,12 @@ git commit -m "chore: remove the rail, legend and focus mode the ledger replaced
 - [ ] **Step 7: Ask the user for screenshots (the only proof of layout)**
 
 Tell the user to reload the plugin in Obsidian, then send screenshots of:
-1. talon-hub, zoomed all the way out: the ledger rows, the headings, `main`'s bars.
-2. talon-hub, hovering `physical-expiry-tracking`: blue added commit, neutral highlight, dimmed rest, band.
-3. talon-hub, hovering `feature/jv-roster-promotion` (a name): the ring and neutral highlight.
-4. hcs-custom-forms, hovering `response-sheet-v3` and `physicals-mirror` (unmerged).
+1. acme-hub, zoomed all the way out: the ledger rows, the headings, `main`'s bars.
+2. acme-hub, hovering `expiry-tracking`: blue added commit, neutral highlight, dimmed rest, band.
+3. acme-hub, hovering `feature/jv-roster-promotion` (a name): the ring and neutral highlight.
+4. custom-forms, hovering `response-sheet-v3` and `app-mirror` (unmerged).
 5. A narrow pane (drag the pane to under 900px): Started from and Where gone.
-6. Cmd+scroll magnify on talon-hub: both column groups stay pinned and level with their rows.
+6. Cmd+scroll magnify on acme-hub: both column groups stay pinned and level with their rows.
 
 Do not claim the ledger looks right until they have been seen.
 

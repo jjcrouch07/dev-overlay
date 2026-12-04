@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { validateProjectName, validateFolderName } from "../../src/projects/names";
 
 describe("validateProjectName", () => {
-  it.each(["my-project", "a", "Talon2", "my.app_v2", "7days"])("accepts %s", (name) => {
+  it.each(["my-project", "a", "Acme2", "my.app_v2", "7days"])("accepts %s", (name) => {
     expect(validateProjectName(name)).toEqual({ ok: true });
   });
 
@@ -33,7 +33,7 @@ describe("validateProjectName", () => {
 });
 
 describe("validateFolderName", () => {
-  it.each(["HCS", "Personal", "School Work", "my.group_2", "7days"])("accepts %s", (name) => {
+  it.each(["Work", "Personal", "School Work", "my.group_2", "7days"])("accepts %s", (name) => {
     expect(validateFolderName(name)).toEqual({ ok: true });
   });
 

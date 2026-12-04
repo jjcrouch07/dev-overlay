@@ -386,7 +386,7 @@ git commit -m "feat: connectors are dashed, solid or mixed to match their branch
 - [ ] **Step 1:** `ExitWorktree` with action `keep`, then on `main`: `git merge --no-ff worktree-connector-styles` (use the branch name the harness gave).
 - [ ] **Step 2:** `rm .claude/worktrees/connector-styles/node_modules && git worktree remove .claude/worktrees/connector-styles && git branch -d worktree-connector-styles`
 - [ ] **Step 3:** `npm test && npx tsc --noEmit && npm run build`. Expected: all pass, `main.js` rebuilt.
-- [ ] **Step 4:** Ask the user to reload the plugin and send a screenshot of talon-hub (zoomed in) before starting Part B, since the gap size of 2px is a guess. Part B does not depend on the answer; continue unless they ask for a change.
+- [ ] **Step 4:** Ask the user to reload the plugin and send a screenshot of acme-hub (zoomed in) before starting Part B, since the gap size of 2px is a guess. Part B does not depend on the answer; continue unless they ask for a change.
 
 ---
 
@@ -850,12 +850,12 @@ git commit -m "feat: draw focused branch labels, dim context rows, hidden-branch
 - Consumes: nothing new.
 - Produces: `RailEnv.focus?: (laneIndex: number) => void` and `RailEnv.focusedLane?: number | null`. When `focus` is given and `focusedLane` is null/undefined, each rail row gets `g.cd-rail-focus[role=button][tabindex=0][data-lane]`, `aria-label="Focus <names>"`. Click and Enter/Space call `focus(lane)` and do not reach the row's own handlers (so `goTo` does not run).
 
-- [ ] **Step 1: Write the failing tests** (append to `test/views/track-rail.test.ts`; its `env`, `draw`, `talon` helpers exist)
+- [ ] **Step 1: Write the failing tests** (append to `test/views/track-rail.test.ts`; its `env`, `draw`, `acme` helpers exist)
 
 ```ts
 describe("rail focus button", () => {
   it("is on every row when focus is wired, and names the branch", () => {
-    const svg = draw(talon(), { focus: () => {}, focusedLane: null });
+    const svg = draw(acme(), { focus: () => {}, focusedLane: null });
     const buttons = [...svg.querySelectorAll("g.cd-rail-focus")];
     expect(buttons).toHaveLength(svg.querySelectorAll(".cd-rail-row").length);
     expect(buttons[0].getAttribute("role")).toBe("button");
@@ -865,7 +865,7 @@ describe("rail focus button", () => {
   it("calls focus with the lane and not goTo", () => {
     const focus = vi.fn();
     const goTo = vi.fn();
-    const svg = draw(talon(), { focus, goTo, canGoTo: () => true, focusedLane: null });
+    const svg = draw(acme(), { focus, goTo, canGoTo: () => true, focusedLane: null });
     const button = svg.querySelector<SVGGElement>("g.cd-rail-focus")!;
     button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(focus).toHaveBeenCalledWith(Number(button.getAttribute("data-lane")));
@@ -875,15 +875,15 @@ describe("rail focus button", () => {
   it("Enter on the button focuses and does not go to the merge", () => {
     const focus = vi.fn();
     const goTo = vi.fn();
-    const svg = draw(talon(), { focus, goTo, canGoTo: () => true, focusedLane: null });
+    const svg = draw(acme(), { focus, goTo, canGoTo: () => true, focusedLane: null });
     svg.querySelector("g.cd-rail-focus")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(focus).toHaveBeenCalledTimes(1);
     expect(goTo).not.toHaveBeenCalled();
   });
 
   it("is absent while a branch is focused, and when focus is not wired", () => {
-    expect(draw(talon(), { focus: () => {}, focusedLane: 0 }).querySelector("g.cd-rail-focus")).toBeNull();
-    expect(draw(talon()).querySelector("g.cd-rail-focus")).toBeNull();
+    expect(draw(acme(), { focus: () => {}, focusedLane: 0 }).querySelector("g.cd-rail-focus")).toBeNull();
+    expect(draw(acme()).querySelector("g.cd-rail-focus")).toBeNull();
   });
 });
 ```

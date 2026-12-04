@@ -1738,7 +1738,7 @@ git commit -m "feat: check the live Apps Script version in the background and st
 
 - [ ] **Step 1: Real-repo check of the matcher (read-only)**
 
-From the worktree, with a scratch script outside the repo that imports `findGasProjects`, `createClasp`, `checkGasLive`, `orderCandidates` (run with `npx tsx` if present, else `npx vitest` with a throwaway test file in the scratchpad), run `checkGasLive` against `~/dev/Coding/Library Cart Checkout` (a plain `rootDir ""` repo) using `git log --all --format='%H %aI'` for candidates (lane 0 for commits on `main`). Expected: at least the `@HEAD`/latest version resolves to either a commit hash or "matches no commit" with a file list; no exception. Record what it printed. If every version is "no match" for a repo whose last push was committed, line endings are the likely cause: hash after converting `\r\n` to `\n` and re-run; add a test in `test/gas/gas-match.test.ts` for the change.
+From the worktree, with a scratch script outside the repo that imports `findGasProjects`, `createClasp`, `checkGasLive`, `orderCandidates` (run with `npx tsx` if present, else `npx vitest` with a throwaway test file in the scratchpad), run `checkGasLive` against `~/dev/Coding/Sample Checkout App` (a plain `rootDir ""` repo) using `git log --all --format='%H %aI'` for candidates (lane 0 for commits on `main`). Expected: at least the `@HEAD`/latest version resolves to either a commit hash or "matches no commit" with a file list; no exception. Record what it printed. If every version is "no match" for a repo whose last push was committed, line endings are the likely cause: hash after converting `\r\n` to `\n` and re-run; add a test in `test/gas/gas-match.test.ts` for the change.
 
 - [ ] **Step 2: Full verification**
 
@@ -1751,7 +1751,7 @@ From the main checkout: `git merge --no-ff worktree-<name> -m "Merge: live Apps 
 
 - [ ] **Step 4: Hand over for the user's check**
 
-The plugin must be reloaded by the user. Ask them to open `Library Cart Checkout` and `hcs-custom-forms`, and confirm: the text bar appears under the route bar; the teal marker and ring sit on the right commit; behind-main repos show the hatched zone; the monorepo apps may show "matches no commit" (see the spec's Risks) with the differing file names.
+The plugin must be reloaded by the user. Ask them to open `Sample Checkout App` and `custom-forms`, and confirm: the text bar appears under the route bar; the teal marker and ring sit on the right commit; behind-main repos show the hatched zone; the monorepo apps may show "matches no commit" (see the spec's Risks) with the differing file names.
 
 ---
 
