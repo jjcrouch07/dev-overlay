@@ -3833,7 +3833,7 @@ import { execFileSync } from "node:child_process";
 import { getCommitLog, getBranchTips, getRemoteBranchTips, getReachableHashes, pickTrunkBranch } from "../src/scanner/git-log";
 import { buildGraphForView, hasRemoteTrunk } from "../src/graph/graph-view";
 
-const REPOS = ["/Users/josiahcrouch/dev/Coding/talon-hub", "/Users/josiahcrouch/dev/Coding/obsidian-coding-dashboard"];
+const REPOS = ["/Users/example/dev/Coding/talon-hub", "/Users/example/dev/Coding/obsidian-coding-dashboard"];
 
 for (const repo of REPOS) {
   it(`track model matches git for ${repo}`, async () => {

@@ -771,8 +771,8 @@ import {
 
 describe("claude-launcher", () => {
   it("shell-quotes a plain path", () => {
-    expect(shellQuote("/Users/josiahcrouch/dev/Coding/sample-repo")).toBe(
-      "'/Users/josiahcrouch/dev/Coding/sample-repo'"
+    expect(shellQuote("/Users/example/dev/Coding/sample-repo")).toBe(
+      "'/Users/example/dev/Coding/sample-repo'"
     );
   });
 
@@ -781,9 +781,9 @@ describe("claude-launcher", () => {
   });
 
   it("builds an AppleScript do-script command that cds into the repo and runs claude", () => {
-    const script = buildStartClaudeCodeScript("/Users/josiahcrouch/dev/Coding/sample-repo");
+    const script = buildStartClaudeCodeScript("/Users/example/dev/Coding/sample-repo");
     expect(script).toBe(
-      'tell application "Terminal" to do script "cd \'/Users/josiahcrouch/dev/Coding/sample-repo\' && claude"'
+      'tell application "Terminal" to do script "cd \'/Users/example/dev/Coding/sample-repo\' && claude"'
     );
   });
 
@@ -794,12 +794,12 @@ describe("claude-launcher", () => {
       return { stdout: "", stderr: "" };
     };
 
-    await startClaudeCode("/Users/josiahcrouch/dev/Coding/sample-repo", fakeExec);
+    await startClaudeCode("/Users/example/dev/Coding/sample-repo", fakeExec);
 
     expect(calls).toEqual([
       [
         "osascript",
-        ["-e", buildStartClaudeCodeScript("/Users/josiahcrouch/dev/Coding/sample-repo")],
+        ["-e", buildStartClaudeCodeScript("/Users/example/dev/Coding/sample-repo")],
       ],
     ]);
   });

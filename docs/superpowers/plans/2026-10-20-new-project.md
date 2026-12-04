@@ -2204,7 +2204,7 @@ If the owner declines the live check, say plainly that the feature was built and
 
 - [ ] **Step 3: Merge and clean up (no push, no deploy)**
 
-From the main checkout `/Users/josiahcrouch/dev/Coding/obsidian-coding-dashboard`:
+From the main checkout `/Users/example/dev/Coding/obsidian-coding-dashboard`:
 
 ```bash
 git status -sb
