@@ -73,9 +73,9 @@ describe("buildCommitGraph merge point of a branch with two copies", () => {
 
 describe("buildCommitGraph authors", () => {
   it("carries each commit's author name into the graph", () => {
-    const withAuthors = commits.map((c) => ({ ...c, authorName: c.hash === "f1" ? "Josh May" : "jjcrouch07" }));
+    const withAuthors = commits.map((c) => ({ ...c, authorName: c.hash === "f1" ? "Alex Doe" : "jjcrouch07" }));
     const graph = buildCommitGraph(withAuthors, branchTips, "main");
-    expect(graph.commits.find((c) => c.hash === "f1")?.authorName).toBe("Josh May");
+    expect(graph.commits.find((c) => c.hash === "f1")?.authorName).toBe("Alex Doe");
     expect(graph.commits.find((c) => c.hash === "c1")?.authorName).toBe("jjcrouch07");
   });
 });

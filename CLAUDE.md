@@ -12,3 +12,5 @@ Local dashboard of the repos under `~/dev/Coding`: web page (cmux pane) and a ma
   checkout (on `main`), then restart the agents: `launchctl kickstart -k gui/$(id -u)/com.codingdashboard.server` (and `.overlay`).
 - Settings are in `data.json` (gitignored). Never commit it or any `HANDOFF*.md`.
 - Internal names (`com.codingdashboard.*`, `x-coding-dashboard` header, `coding-dashboard-` cmux rule ids) kept from the old project on purpose.
+- Design specs and plans (`docs/superpowers/`) are gitignored on purpose: the repo is public and those notes tend to
+  name real projects and people. Keep them local; never `git add -f` them.

@@ -5,3 +5,6 @@ dist/
 HANDOFF*.md
 data.json
 .claude/worktrees/
+.env
+.env.*
+docs/superpowers/

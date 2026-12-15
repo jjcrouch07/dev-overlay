@@ -11,7 +11,7 @@ export interface FormDeps {
   buildSteps(req: ProjectRequest): Step[];
   /** The folders a project can go in (the coding folder's subfolders). Rejects with a message; the form then only offers a new folder. */
   loadFolders(): Promise<string[]>;
-  /** The folder as shown to the user, e.g. "~/dev/Coding/HCS/name". */
+  /** The folder as shown to the user, e.g. "~/dev/Coding/Work/name". */
   describePath(folder: string, name: string): string;
   /** The user is finished (Done or Close): close the dialog. */
   onDone(): void;

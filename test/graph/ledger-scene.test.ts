@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { buildLedger } from "../../src/graph/ledger-model";
 import { buildLedgerScene, LEDGER_HEADER_PX, LEDGER_ROW_PX, LEDGER_SEPARATOR_PX } from "../../src/graph/ledger-scene";
-import { commit, modelFor, talonShaped } from "./track-fixtures";
+import { commit, modelFor, acmeShaped } from "./track-fixtures";
 
 const DAY = 86_400_000;
 
@@ -14,14 +14,14 @@ function build(graphAndModel: ReturnType<typeof modelFor>, opts: { pxPerDay?: nu
   const scene = buildLedgerScene({ graph, model, ledger, xOfMs, pxPerDay, top: 20, left: opts.left ?? 0, right: opts.right ?? 100000 });
   return { graph, model, ledger, scene, xOfMs };
 }
-const talon = () => {
-  const f = talonShaped();
+const acme = () => {
+  const f = acmeShaped();
   return build(modelFor(f.commits, f.localTips, f.remoteTips));
 };
 
 describe("buildLedgerScene rows", () => {
   it("stacks main, the branches, a separator and the names, each branch row LEDGER_ROW_PX tall", () => {
-    const { scene, ledger } = talon();
+    const { scene, ledger } = acme();
     expect(scene.rows.map((r) => r.id)).toEqual(["main", ...ledger.branches.map((r) => r.id), ...ledger.names.map((r) => r.id)]);
     const main = scene.rows[0];
     expect(main.top).toBe(20 + LEDGER_HEADER_PX);
@@ -38,7 +38,7 @@ describe("buildLedgerScene rows", () => {
   });
 
   it("main's row is the existing trunk row, so its marks are the trunk's commits", () => {
-    const { scene, model } = talon();
+    const { scene, model } = acme();
     expect(scene.trunk.rows).toHaveLength(1);
     expect(scene.trunk.rows[0].laneIndex).toBe(0);
     expect(scene.rows[0].y).toBe(scene.trunk.rows[0].y);
@@ -58,7 +58,7 @@ describe("buildLedgerScene rows", () => {
 
 describe("buildLedgerScene branch rows", () => {
   it("a merged branch's line runs from the fork to the merge, and rings mark merges into main only", () => {
-    const { scene, xOfMs, graph } = talon();
+    const { scene, xOfMs, graph } = acme();
     const xAt = (hash: string) => xOfMs(Date.parse(graph.commits.find((c) => c.hash === hash)!.authorDate));
     const lines = scene.strands.filter((b) => b.rowId === "lane:2");
     expect(lines.map((l) => l.side)).toEqual(["machine"]); // this branch name is only on the machine
@@ -114,7 +114,7 @@ describe("buildLedgerScene branch rows", () => {
   });
 
   it("name rows get a mark at the commit they point at", () => {
-    const { scene, xOfMs, graph } = talon();
+    const { scene, xOfMs, graph } = acme();
     const marks = scene.nameMarks.map((m) => [m.hash, m.onMain]);
     expect(marks).toEqual([["m3", true], ["m4", true]]);
     const m3 = scene.nameMarks[0];
@@ -122,7 +122,7 @@ describe("buildLedgerScene branch rows", () => {
   });
 
   it("xOfHash answers for any commit and is undefined for an unknown one", () => {
-    const { scene } = talon();
+    const { scene } = acme();
     expect(scene.xOfHash("m1")).toBeTypeOf("number");
     expect(scene.xOfHash("nope")).toBeUndefined();
   });

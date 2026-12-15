@@ -34,7 +34,7 @@ describe("repo-scanner", () => {
   });
 
   it("reads a plain subfolder as a group and the repos directly inside it as its repos", async () => {
-    const group = join(vaultRoot, "HCS");
+    const group = join(vaultRoot, "Alpha");
     const nested = join(group, "forms");
     await mkdir(nested, { recursive: true });
     await mkdir(join(nested, ".git"));
@@ -45,7 +45,7 @@ describe("repo-scanner", () => {
       const repos = await listRepos(vaultRoot);
       const sorted = [...repos].sort((a, b) => a.path.localeCompare(b.path));
       expect(sorted).toEqual([
-        { name: "forms", path: nested, group: "HCS" },
+        { name: "forms", path: nested, group: "Alpha" },
         { name: "sample-repo", path: repoPath },
       ]);
     } finally {

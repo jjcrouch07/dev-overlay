@@ -9,7 +9,7 @@ import {
   type ExecFileAsync,
 } from "../../src/actions/claude-launcher";
 
-const REPO = "/Users/josiahcrouch/dev/Coding/sample-repo";
+const REPO = "/Users/example/dev/Coding/sample-repo";
 
 function notFound(): Error {
   return Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });

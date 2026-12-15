@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { buildScene, naturalRowsHeight, describeTrackAt, ROW_PX, ROW_TWO_NAMES_PX } from "../../src/graph/track-scene";
 import { tracksFromGraph } from "../../src/graph/build-tracks";
 import { STRAND_OFFSET_PX } from "../../src/graph/track-geometry";
-import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { commit, modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 import type { CommitGraph } from "../../src/types";
 
 const DAY = 86_400_000;
@@ -56,7 +56,7 @@ describe("buildScene rows", () => {
   });
 
   it("gives a track that carries two names a taller row", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     const pair = scene.rows.find((r) => r.names.length === 2)!;
     expect(pair.height).toBe(ROW_TWO_NAMES_PX);
@@ -107,7 +107,7 @@ describe("buildScene strands", () => {
   });
 
   it("starts the trunk at its first commit and ends each side at that side's tip", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips), { pxPerDay: 1 });
     const trunk = scene.rows[0];
     const start = Date.parse(graph.commits.find((c) => c.hash === "m1")!.authorDate);
@@ -143,7 +143,7 @@ describe("buildScene strands", () => {
   });
 
   it("does not pinch where only one strand exists at the attach point", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     // main's machine strand stops at m2; every branch attaches after that
     expect(scene.rows[0].zones).toEqual([]);
@@ -168,16 +168,16 @@ describe("buildScene strands", () => {
   });
 
   it("marks your stale copy of a GitHub name with a short dashed stub on the pair's track", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     const pair = scene.rows.find((r) => r.names.length === 2)!;
-    expect(pair.staleStub).toMatchObject({ name: "feature/physical-expiry-tracking", hash: "m3" });
+    expect(pair.staleStub).toMatchObject({ name: "feature/expiry-tracking", hash: "m3" });
     expect(pair.staleStub!.x1 - pair.staleStub!.x0).toBe(14);
     expect(scene.connectors.some((c) => c.kind === "stale")).toBe(true);
   });
 
   it("hangs the stale stub from the commit it points at: the connector drops at that commit's x and its corner lands where the stub starts", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene, xOfMs, graph } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     const pair = scene.rows.find((r) => r.names.length === 2)!;
     const stub = pair.staleStub!;
@@ -263,7 +263,7 @@ describe("buildScene ticks", () => {
 
 describe("buildScene newest line", () => {
   it("sits at your newest commit and says how many commits GitHub has past it", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips));
     expect(scene.newestLine!.label).toMatch(/^your newest commit · /);
     expect(scene.newestLine!.hover).toContain("2 newer commits"); // j and top
@@ -349,7 +349,7 @@ describe("a rebased branch (its commits are dated before the commit it now forks
   });
 
   it("keeps the trunk's name-based end: a commit past the tip does not stretch the machine strand", () => {
-    const f = talonShaped();
+    const f = acmeShaped();
     const { scene } = sceneFor(modelFor(f.commits, f.localTips, f.remoteTips), { pxPerDay: 1 });
     const machine = scene.rows[0].strands.find((s) => s.side === "machine")!;
     const github = scene.rows[0].strands.find((s) => s.side === "github")!;

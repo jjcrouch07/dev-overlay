@@ -224,14 +224,14 @@ describe("buildTracks: alias pairs (rule 3)", () => {
     ];
     const { model } = modelFor(
       trunk,
-      [{ name: "main", tipHash: "c2" }, { name: "Josiah", tipHash: "c3" }],
+      [{ name: "main", tipHash: "c2" }, { name: "Jordan", tipHash: "c3" }],
       [{ name: "main", tipHash: "c3" }]
     );
     expect(model.tracks).toHaveLength(1);
     const t = model.tracks[0];
     expect(t.strands.map((s) => [s.side, s.name, s.tipHash])).toEqual([
       ["github", "main", "c3"],
-      ["machine", "Josiah", "c3"],
+      ["machine", "Jordan", "c3"],
     ]);
     expect(t.staleLocal).toEqual({ name: "main", tipHash: "c2" });
     expect(model.rowOrder).toEqual([0]);

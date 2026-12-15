@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { buildLedger } from "../../src/graph/ledger-model";
 import { formatShortDate } from "../../src/format";
-import { commit, modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { commit, modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 
-// talonShaped tracks (lane: name): 1 newest-as-of-8/26 (GitHub only, forks m4, merged by m5 on main);
-// 6 the alias pair feature/physical-expiry-tracking | merge/all-features-into-physicals (own commit x, forks m5, merged by j);
+// acmeShaped tracks (lane: name): 1 newest-as-of-8/26 (GitHub only, forks m4, merged by m5 on main);
+// 6 the alias pair feature/expiry-tracking | merge/all-features-into-app (own commit x, forks m5, merged by j);
 // 2 standings (machine only, forks m3, merged into x); 4 tryout (machine only, forks off s1 which is standings', merged into x);
 // 3 and 5 are stubs on main commits m4 and m3.
-const f = talonShaped();
+const f = acmeShaped();
 const { graph, model } = modelFor(f.commits, f.localTips, f.remoteTips);
 const ledger = buildLedger(graph, model);
 const date = (hash: string) => formatShortDate(graph.commits.find((c) => c.hash === hash)!.authorDate);
@@ -29,13 +29,13 @@ describe("buildLedger rows", () => {
     const byId = Object.fromEntries(ledger.branches.map((r) => [r.id, r]));
     expect(byId["lane:1"].startedFrom).toBe(`main · ${date("m4")}`);
     expect(byId["lane:1"].endedText).toBe(`→ main · ${date("m5")}`);
-    expect(byId["lane:2"].endedText).toBe(`→ feature/physical-expiry-tracking · ${date("x")}`);
+    expect(byId["lane:2"].endedText).toBe(`→ feature/expiry-tracking · ${date("x")}`);
     // tryout forked off the standings branch's commit, not off main
     expect(byId["lane:4"].startedFrom).toBe(`feature/standings-inclusion · ${date("s1")}`);
     expect(byId["lane:4"].parentLane).toBe(2);
   });
 
-  it("every branch in talonShaped reaches main", () => {
+  it("every branch in acmeShaped reaches main", () => {
     expect(ledger.branches.every((r) => r.inMain)).toBe(true);
   });
 
@@ -45,7 +45,7 @@ describe("buildLedger rows", () => {
     expect(standings.tips).toEqual(["s1"]);
     const pair = ledger.branches.find((r) => r.id === "lane:6")!;
     expect(pair.tips).toEqual(["x"]);
-    expect(pair.names.map((n) => n.name)).toEqual(["feature/physical-expiry-tracking", "merge/all-features-into-physicals"]);
+    expect(pair.names.map((n) => n.name)).toEqual(["feature/expiry-tracking", "merge/all-features-into-app"]);
   });
 
   it("says which side has it, and flags a stale copy", () => {
@@ -53,14 +53,14 @@ describe("buildLedger rows", () => {
     expect(byId["lane:1"].where).toBe("only on GitHub");
     expect(byId["lane:2"].where).toBe("only on your machine");
     expect(byId["lane:6"].where).toContain("GitHub and your machine");
-    expect(byId["lane:6"].where).toContain("your copy of feature/physical-expiry-tracking is at a different commit");
+    expect(byId["lane:6"].where).toContain("your copy of feature/expiry-tracking is at a different commit");
     expect(ledger.mainWhere).toBe("GitHub and your machine, at different commits");
   });
 
   it("lists names on main commits, oldest commit first, each with its date and side", () => {
     expect(ledger.names.map((n) => [n.name, n.hash, n.onMain, n.where, n.dateText])).toEqual([
       ["feature/jv-roster-promotion", "m3", true, "only on your machine", date("m3")],
-      ["feature/physical-notify-digest", "m4", true, "only on your machine", date("m4")],
+      ["feature/notify-digest", "m4", true, "only on your machine", date("m4")],
     ]);
     expect(ledger.names[0].id).toBe("name:feature/jv-roster-promotion@m3");
     expect(ledger.names[0].tips).toEqual(["m3"]);

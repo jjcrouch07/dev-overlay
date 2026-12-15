@@ -5,13 +5,13 @@ import { highlightFor } from "../../src/graph/ledger-highlight";
 import { makeReach } from "../../src/graph/reach";
 import { columnLayout, drawLedger, type LedgerDrawEnv } from "../../src/views/ledger-draw";
 import { drawTicks } from "../../src/views/track-graph-draw";
-import { commit, modelFor, talonShaped, trackNamed } from "../graph/track-fixtures";
+import { commit, modelFor, acmeShaped, trackNamed } from "../graph/track-fixtures";
 
 const DAY = 86_400_000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function setup(over: { yScale?: number; isDimmed?: (h: string) => boolean; width?: number; pxPerDay?: number } = {}) {
-  const f = talonShaped();
+  const f = acmeShaped();
   const { graph, model } = modelFor(f.commits, f.localTips, f.remoteTips);
   const ledger = buildLedger(graph, model);
   const reach = makeReach(graph);

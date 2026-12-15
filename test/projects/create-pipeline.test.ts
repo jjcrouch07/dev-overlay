@@ -70,9 +70,9 @@ function harness(over: { gitStatus?: string; hasOrigin?: boolean; existing?: str
 }
 
 const create = (over: Partial<CreateRequest> = {}): CreateRequest => ({
-  kind: "create", folder: "HCS", name: "proj", description: "A thing", owner: "acme", visibility: "private", gas: false, github: true, ...over,
+  kind: "create", folder: "Work", name: "proj", description: "A thing", owner: "acme", visibility: "private", gas: false, github: true, ...over,
 });
-const clone: CloneRequest = { kind: "clone", folder: "HCS", name: "proj", owner: "acme" };
+const clone: CloneRequest = { kind: "clone", folder: "Work", name: "proj", owner: "acme" };
 const noop = () => {};
 
 describe("create pipeline", () => {
@@ -92,21 +92,21 @@ describe("create pipeline", () => {
     const failed = await runSteps(buildSteps(create(), deps), 0, noop);
     expect(failed).toBeNull();
     expect(h.log).toEqual([
-      "mkdir /v/HCS/proj",
+      "mkdir /v/Work/proj",
       "git init -b main",
-      "write /v/HCS/proj/.gitignore",
-      "write /v/HCS/proj/README.md",
-      "write /v/HCS/proj/CLAUDE.md",
+      "write /v/Work/proj/.gitignore",
+      "write /v/Work/proj/README.md",
+      "write /v/Work/proj/CLAUDE.md",
       "git add -A",
       "git status --porcelain",
       "git commit -m chore: initial commit",
       "git remote get-url origin",
       "gh create acme/proj private",
       "rescan",
-      "claude /v/HCS/proj",
+      "claude /v/Work/proj",
     ]);
     expect(gh.createRepo).toHaveBeenCalledWith({
-      owner: "acme", name: "proj", description: "A thing", visibility: "private", dir: "/v/HCS/proj",
+      owner: "acme", name: "proj", description: "A thing", visibility: "private", dir: "/v/Work/proj",
     });
   });
 
@@ -114,13 +114,13 @@ describe("create pipeline", () => {
     const { h, deps } = harness();
     await runSteps(buildSteps(create({ gas: true }), deps), 0, noop);
     expect(h.log.slice(h.log.indexOf("gh create acme/proj private") + 1)).toEqual([
-      "clasp create /v/HCS/proj/apps/proj proj",
+      "clasp create /v/Work/proj/apps/proj proj",
       "git add -A",
       "git status --porcelain",
       "git commit -m chore: add Apps Script project",
       PUSH,
       "rescan",
-      "claude /v/HCS/proj",
+      "claude /v/Work/proj",
     ]);
   });
 
@@ -144,7 +144,7 @@ describe("create pipeline", () => {
     expect(await runSteps(steps, 2, noop)).toBeNull();
     expect(h.log.filter((l) => l === "git init -b main")).toHaveLength(1);
     expect(h.log.filter((l) => l.startsWith("gh create"))).toHaveLength(1);
-    expect(h.log.at(-1)).toBe("claude /v/HCS/proj");
+    expect(h.log.at(-1)).toBe("claude /v/Work/proj");
   });
 
   it("when the repo was already created but not pushed, retry pushes instead of creating again", async () => {
@@ -161,7 +161,7 @@ describe("create pipeline", () => {
   });
 
   it("does not run git init again in a folder that is already a repo", async () => {
-    const { h, deps } = harness({ existing: ["/v/HCS/proj/.git"] });
+    const { h, deps } = harness({ existing: ["/v/Work/proj/.git"] });
     const steps = buildSteps(create(), deps);
     await runSteps(steps.slice(1, 2), 0, noop); // only the local step
     expect(h.log).not.toContain("git init -b main");
@@ -170,7 +170,7 @@ describe("create pipeline", () => {
 
 describe("checkAvailable and the preflight step", () => {
   it("says a folder is taken even when it is not a git repo (a hidden repo still exists on disk)", async () => {
-    const { deps } = harness({ existing: ["/v/HCS/proj"] });
+    const { deps } = harness({ existing: ["/v/Work/proj"] });
     expect(await checkAvailable(create(), deps)).toBe("A folder named proj already exists.");
     expect(await checkAvailable(clone, deps)).toBe("A folder named proj already exists.");
   });
@@ -187,7 +187,7 @@ describe("checkAvailable and the preflight step", () => {
   });
 
   it("the preflight step fails with that message and nothing is created", async () => {
-    const { h, deps } = harness({ existing: ["/v/HCS/proj"] });
+    const { h, deps } = harness({ existing: ["/v/Work/proj"] });
     let last: StepView[] = [];
     const failed = await runSteps(buildSteps(create(), deps), 0, (v) => (last = v));
     expect(failed).toBe(0);
@@ -202,18 +202,18 @@ describe("clone pipeline", () => {
     const steps = buildSteps(clone, deps);
     expect(steps.map((s) => s.id)).toEqual(["preflight", "clone", "finish"]);
     expect(await runSteps(steps, 0, noop)).toBeNull();
-    expect(h.log).toEqual(["mkdir /v/HCS", "gh clone acme/proj /v/HCS/proj", "rescan", "claude /v/HCS/proj"]);
+    expect(h.log).toEqual(["mkdir /v/Work", "gh clone acme/proj /v/Work/proj", "rescan", "claude /v/Work/proj"]);
   });
 });
 
 describe("the folder", () => {
   it("puts the project in the chosen folder, not at the top of the vault", () => {
-    expect(projectDir("/v", "HCS", "proj")).toBe("/v/HCS/proj");
+    expect(projectDir("/v", "Work", "proj")).toBe("/v/Work/proj");
   });
 
   it("a name that is free in one folder can be taken in another", async () => {
     const { deps } = harness({ existing: ["/v/Personal/proj"] });
-    expect(await checkAvailable(create({ folder: "HCS" }), deps)).toBeNull();
+    expect(await checkAvailable(create({ folder: "Work" }), deps)).toBeNull();
     expect(await checkAvailable(create({ folder: "Personal" }), deps)).toBe("A folder named proj already exists.");
   });
 
@@ -230,8 +230,8 @@ describe("the folder", () => {
   });
 
   it("refuses a folder that is itself a project, so a project is never made inside another repo", async () => {
-    const { deps } = harness({ existing: ["/v/HCS/.git"] });
-    expect(await checkAvailable(create({ folder: "HCS" }), deps)).toBe("HCS is a project, not a folder for projects.");
+    const { deps } = harness({ existing: ["/v/Work/.git"] });
+    expect(await checkAvailable(create({ folder: "Work" }), deps)).toBe("Work is a project, not a folder for projects.");
   });
 });
 
@@ -262,7 +262,7 @@ describe("fixes from the final review", () => {
   });
 
   it("a retried clone that finds a folder already there says so and leaves it alone", async () => {
-    const { h, deps } = harness({ existing: ["/v/HCS/proj"] });
+    const { h, deps } = harness({ existing: ["/v/Work/proj"] });
     let last: StepView[] = [];
     const cloneOnly = buildSteps(clone, deps).slice(1, 2);
     expect(await runSteps(cloneOnly, 0, (v) => (last = v))).toBe(0);
@@ -289,16 +289,16 @@ describe("a project that stays on this machine", () => {
     const { h, deps, gh } = harness();
     expect(await runSteps(buildSteps(local(), deps), 0, noop)).toBeNull();
     expect(h.log).toEqual([
-      "mkdir /v/HCS/proj",
+      "mkdir /v/Work/proj",
       "git init -b main",
-      "write /v/HCS/proj/.gitignore",
-      "write /v/HCS/proj/README.md",
-      "write /v/HCS/proj/CLAUDE.md",
+      "write /v/Work/proj/.gitignore",
+      "write /v/Work/proj/README.md",
+      "write /v/Work/proj/CLAUDE.md",
       "git add -A",
       "git status --porcelain",
       "git commit -m chore: initial commit",
       "rescan",
-      "claude /v/HCS/proj",
+      "claude /v/Work/proj",
     ]);
     for (const call of Object.values(gh)) expect(call).not.toHaveBeenCalled();
   });
@@ -306,7 +306,7 @@ describe("a project that stays on this machine", () => {
   it("adds the Apps Script project and commits it, but has nowhere to push", async () => {
     const { h, deps } = harness();
     await runSteps(buildSteps(local({ gas: true }), deps), 0, noop);
-    expect(h.log).toContain("clasp create /v/HCS/proj/apps/proj proj");
+    expect(h.log).toContain("clasp create /v/Work/proj/apps/proj proj");
     expect(h.log).toContain("git commit -m chore: add Apps Script project");
     expect(h.log.some((l) => l.includes("push"))).toBe(false);
   });
@@ -315,7 +315,7 @@ describe("a project that stays on this machine", () => {
     const { deps, gh } = harness({ repoExists: true });
     expect(await checkAvailable(local(), deps)).toBeNull();
     expect(gh.repoExists).not.toHaveBeenCalled();
-    const taken = harness({ existing: ["/v/HCS/proj"] });
+    const taken = harness({ existing: ["/v/Work/proj"] });
     expect(await checkAvailable(local(), taken.deps)).toBe("A folder named proj already exists.");
   });
 });

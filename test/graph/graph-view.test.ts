@@ -136,7 +136,7 @@ describe("branch color slots", () => {
     expect(slots.every((s) => s !== undefined && s >= 1 && s <= 7)).toBe(true);
   });
 
-  it("gives seven branches seven different colors (a repo like talon-hub)", () => {
+  it("gives seven branches seven different colors (a repo like acme-hub)", () => {
     const names = ["a", "b", "c", "d", "e", "f", "g"];
     const many = buildGraphForView({
       commits: [

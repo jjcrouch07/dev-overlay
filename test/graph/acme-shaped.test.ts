@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { trackNames } from "../../src/graph/build-tracks";
-import { modelFor, talonShaped, trackNamed } from "./track-fixtures";
+import { modelFor, acmeShaped, trackNamed } from "./track-fixtures";
 
-describe("talon-hub shaped history", () => {
-  const { commits, localTips, remoteTips } = talonShaped();
+describe("acme-hub shaped history", () => {
+  const { commits, localTips, remoteTips } = acmeShaped();
   const { graph, model } = modelFor(commits, localTips, remoteTips);
   const nameOf = (laneIndex: number) => model.tracks.find((t) => t.laneIndex === laneIndex)!.strands[0].name;
 
@@ -21,20 +21,20 @@ describe("talon-hub shaped history", () => {
 
   it("the two zero-commit branches are machine-only stubs on commits main already has", () => {
     const jv = trackNamed(model, "feature/jv-roster-promotion")!;
-    const notify = trackNamed(model, "feature/physical-notify-digest")!;
+    const notify = trackNamed(model, "feature/notify-digest")!;
     expect(jv).toMatchObject({ stub: true, forkHash: "m3", mergeHash: null });
     expect(notify).toMatchObject({ stub: true, forkHash: "m4", mergeHash: null });
     expect(jv.strands.map((s) => s.side)).toEqual(["machine"]);
   });
 
   it("the alias pair is one track: GitHub name on top, your merge name below, stale local marked", () => {
-    const pair = trackNamed(model, "feature/physical-expiry-tracking")!;
-    expect(pair).toBe(trackNamed(model, "merge/all-features-into-physicals"));
+    const pair = trackNamed(model, "feature/expiry-tracking")!;
+    expect(pair).toBe(trackNamed(model, "merge/all-features-into-app"));
     expect(pair.ticks).toEqual(["x"]);
-    expect(pair.staleLocal).toEqual({ name: "feature/physical-expiry-tracking", tipHash: "m3" });
+    expect(pair.staleLocal).toEqual({ name: "feature/expiry-tracking", tipHash: "m3" });
     expect(pair.strands.map((s) => [s.side, s.name])).toEqual([
-      ["github", "feature/physical-expiry-tracking"],
-      ["machine", "merge/all-features-into-physicals"],
+      ["github", "feature/expiry-tracking"],
+      ["machine", "merge/all-features-into-app"],
     ]);
     // Josh's merge exists only on GitHub, so the GitHub strand runs on to it.
     expect(pair.strands[0].runsOnTo).toBe("j");
@@ -46,9 +46,9 @@ describe("talon-hub shaped history", () => {
     const names = model.rowOrder.map(nameOf);
     expect(names).toEqual([
       "main",
-      // jv-roster-promotion and physical-notify-digest point at main commits: names on trunk commits, no rows
+      // jv-roster-promotion and notify-digest point at main commits: names on trunk commits, no rows
       "newest-as-of-8/26",
-      "feature/physical-expiry-tracking",
+      "feature/expiry-tracking",
       "feature/standings-inclusion",
       "feature/tryout-event-builder",
     ]);

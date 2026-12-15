@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { renderRepoDetail } from "../../src/views/repo-detail-render";
-import { modelFor, talonShaped } from "../graph/track-fixtures";
+import { modelFor, acmeShaped } from "../graph/track-fixtures";
 
 const callbacks = { onStartClaudeCode: () => {}, loadFileContent: async () => ({ isBinary: false, content: "" }), highlight: (c: string) => c };
 function render(): HTMLElement {
-  const t = talonShaped();
+  const t = acmeShaped();
   const container = document.createElement("div");
   document.body.appendChild(container);
   renderRepoDetail(container, { repoName: "r", repoPath: "/r", originHash: null, ahead: 0, fileTree: [], graph: modelFor(t.commits, t.localTips, t.remoteTips).graph, now: Date.parse("2026-09-30T00:00:00Z") }, callbacks);
