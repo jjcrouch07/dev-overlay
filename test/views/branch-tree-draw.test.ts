@@ -434,6 +434,71 @@ describe("mountBranchTree: the Branch Dashboard", () => {
   });
 });
 
+describe("mountBranchTree: crowded merges onto the integration branch", () => {
+  const crowd = (n: number) => {
+    const bs = Array.from({ length: n }, (_, k) => `b${k + 1}`);
+    const commits: CommitInfo[] = [c("m1", [], 1), c("d1", ["m1"], 2)];
+    bs.forEach((b) => commits.push(c(b, ["d1"], 19)));
+    bs.forEach((b, k) => commits.push(c(`g${k + 1}`, [k === 0 ? "d1" : `g${k}`, b], 20, `Merge branch '${b}'`)));
+    return buildBranchTreeModel({
+      repoName: "app",
+      commits,
+      localTips: [tip("main", "m1"), tip("dev", `g${n}`), ...bs.map((b) => tip(b, b))],
+      remoteTips: [],
+      trunkName: "main",
+      mergeTarget: "dev",
+      hasOrigin: false,
+    });
+  };
+  const pill = () => host.querySelector<SVGElement>(".bt-pill");
+
+  it("collapses four crowded merges into one pill that counts them, and keeps three as squares", () => {
+    mountBranchTree(host, crowd(4), createBranchTreeState());
+    expect(host.querySelectorAll(".bt-pill")).toHaveLength(1);
+    expect(pill()!.textContent).toBe("4");
+    expect(host.querySelectorAll(".bt-mk")).toHaveLength(0);
+    document.body.innerHTML = "";
+    host = document.createElement("div");
+    document.body.append(host);
+    mountBranchTree(host, crowd(3), createBranchTreeState());
+    expect(host.querySelector(".bt-pill")).toBeNull();
+    expect(host.querySelectorAll(".bt-mk, .bt-wait").length).toBe(3);
+  });
+
+  it("marks branches merged into dev but not in main with an amber dashed ring, and the pill with an amber dot", () => {
+    mountBranchTree(host, crowd(3), createBranchTreeState());
+    expect(host.querySelectorAll(".bt-wait")).toHaveLength(3);
+    document.body.innerHTML = "";
+    host = document.createElement("div");
+    document.body.append(host);
+    mountBranchTree(host, crowd(4), createBranchTreeState());
+    expect(pill()!.querySelector("circle")).not.toBeNull();
+    expect(pill()!.getAttribute("aria-label")).toContain("4 not in main yet");
+  });
+
+  it("opens a list of the crowd on hover, lights a branch up when pointed at, and selects it on click", () => {
+    mountBranchTree(host, crowd(4), createBranchTreeState());
+    pill()!.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    const pop = host.querySelector<HTMLElement>(".bt-pp")!;
+    expect(pop.hidden).toBe(false);
+    const rows = [...pop.querySelectorAll<HTMLElement>(".ppr")];
+    expect(rows).toHaveLength(4);
+    expect(rows[0].textContent).toContain("not in main yet");
+    rows[0].dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(host.querySelector(".hv")).not.toBeNull();
+    click(rows[0]);
+    expect(pop.hidden).toBe(true);
+    expect(side().textContent).toMatch(/b[1-4]/);
+  });
+
+  it("closes the list on Escape", () => {
+    mountBranchTree(host, crowd(4), createBranchTreeState());
+    pill()!.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(host.querySelector<HTMLElement>(".bt-pp")!.hidden).toBe(true);
+  });
+});
+
 describe("mountBranchTree: worktree pill and zoom button", () => {
   const wtModel = (files: { path: string; status: "changed" | "new" }[], total = files.length) =>
     buildBranchTreeModel({
