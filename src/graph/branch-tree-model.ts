@@ -82,6 +82,8 @@ export interface TreeHop {
   into: string;
   ms: number;
   hash: string;
+  /** Short hash of the commit that came in (the merge's second parent). Only for a merge of one branch. */
+  side?: string;
   /** merge: a branch came in. release: the integration branch into the trunk. sync: the trunk or integration branch pulled into another branch. */
   kind: "merge" | "release" | "sync";
   /** Author of the merge commit: whoever ran the merge (on GitLab and GitHub, whoever pressed merge). Null when git did not say. */
@@ -302,17 +304,21 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
     }
     if (!into) continue;
     const together: string[] = [];
+    let sideHash: string | undefined;
     for (const side of merge.parents.slice(1)) {
       const from = owner.get(side);
       if (!from || from === into) continue;
       const kind: TreeHop["kind"] = from === target && into === trunkName ? "release" : isTrunkish(from) && !isTrunkish(into) ? "sync" : isTrunkish(from) && into === target ? "sync" : "merge";
       if (kind === "merge") {
-        if (!together.includes(from)) together.push(from);
+        if (!together.includes(from)) {
+          together.push(from);
+          sideHash = side.slice(0, 7);
+        }
         continue;
       }
       hops.push({ from, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind, by: merge.authorName ?? null });
     }
-    if (together.length > 0) hops.push({ from: together.length === 1 ? together[0] : together, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind: "merge", by: merge.authorName ?? null });
+    if (together.length > 0) hops.push({ from: together.length === 1 ? together[0] : together, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind: "merge", by: merge.authorName ?? null, ...(together.length === 1 && sideHash ? { side: sideHash } : {}) });
   }
 
   const ghosts: TreeGhost[] = (input.ghosts ?? []).map((g) => ({
