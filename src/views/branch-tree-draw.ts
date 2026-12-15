@@ -77,6 +77,8 @@ interface Info {
   sq: boolean;
   oct: string[];
   hash: string | null;
+  /** The commit on the branch that the merge took in. */
+  side: string | null;
   into: string | null;
   at: number | null;
   /** Who ran the merge. */
@@ -126,7 +128,7 @@ function analyse(R: BranchTreeModel): Analysis {
       sq = true;
     }
     const oct = hs[0] && Array.isArray(hs[0].from) ? hs[0].from.filter((n) => n !== b.name) : [];
-    info.set(b.name, { via, sq, oct, hash: hs[0] ? hs[0].hash : null, into, at, by: hs[0]?.by ?? null, trunkish: !!(b.trunk || b.target), end: into ? at || b.tipMs : b.tipMs });
+    info.set(b.name, { via, sq, oct, hash: hs[0] ? hs[0].hash : null, side: hs[0]?.side ?? null, into, at, by: hs[0]?.by ?? null, trunkish: !!(b.trunk || b.target), end: into ? at || b.tipMs : b.tipMs });
   }
   return { by, kids, roots, info };
 }
@@ -1122,7 +1124,10 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     });
     if (I.into) {
       const xm = x1 + 70;
-      o.push(`<path d="M${x1} ${y}C${x1 + 36} ${y} ${x1 + 40} 46 ${xm} 46" fill="none" stroke="${col}" stroke-width="3"/>`);
+      // The line to the integration branch leaves from the commit the merge took in; later commits stay on the branch.
+      const mi = I.side ? list.findIndex((c) => c.hash === I.side) : -1;
+      const xs = mi >= 0 && mi < n - 1 ? px(mi) : x1;
+      o.push(`<path d="M${xs} ${y}C${xs + 36} ${y} ${xm - 30} 46 ${xm} 46" fill="none" stroke="${col}" stroke-width="3"/>`);
       o.push(`<line x1="${xm}" y1="46" x2="${W - 8}" y2="46" stroke="#dcddde" stroke-width="3" opacity=".7"/>`);
       o.push(`<rect x="${xm - 8}" y="38" width="16" height="16" rx="3" fill="${col}"/>`);
       o.push(`<text x="${W - 8}" y="24" text-anchor="end">merged into <tspan font-weight="700" style="fill:var(--bt-tx)">${esc(I.into)}</tspan>${I.at ? ` · ${esc(fmtT(I.at))}` : ""}</text>`);
