@@ -231,4 +231,18 @@ describe("buildBranchTreeModel: ghosts, pulls, stashes", () => {
     expect(a.wtInfo).toEqual({ path: "/r/.claude/worktrees/a", name: "a", files: [{ path: "x.ts", status: "changed" }, { path: "y.ts", status: "new" }], total: 2 });
     expect(m.branches.find((b) => b.name === "main")!.wtInfo).toBeUndefined();
   });
+  it("marks the commits a branch's own GitHub copy lacks", () => {
+    const m = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("a2", ["a1"], 5), c("a1", ["m1"], 4), c("m1", [], 1)],
+      localTips: [tip("main", "m1"), tip("feat/a", "a2")],
+      remoteTips: [tip("main", "m1"), tip("feat/a", "a1")],
+      trunkName: "main",
+      mergeTarget: "main",
+      branchSync: [{ name: "feat/a", state: "ahead", ahead: 1, behind: 0, originHash: "a1", baseHash: null }],
+      hasOrigin: true,
+    });
+    const a = m.branches.find((b) => b.name === "feat/a")!;
+    expect(a.commits.map((x) => [x.hash, x.unpushed ?? false])).toEqual([["a2", true], ["a1", false]]);
+  });
 });

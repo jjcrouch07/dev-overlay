@@ -1107,12 +1107,16 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     list.forEach((c, i) => {
       const x = px(i);
       if (!labelled(i)) {
-        o.push(`<circle cx="${x}" cy="${y}" r="4.5" fill="${col}"><title>${esc(`${c.hash} ${c.message}`)}</title></circle>`);
+        o.push(c.unpushed
+          ? `<circle cx="${x}" cy="${y}" r="5.5" fill="#262626" stroke="#f0a030" stroke-width="2.5" stroke-dasharray="3 2"><title>${esc(`${c.hash} ${c.message} (not pushed)`)}</title></circle>`
+          : `<circle cx="${x}" cy="${y}" r="4.5" fill="${col}"><title>${esc(`${c.hash} ${c.message}`)}</title></circle>`);
         return;
       }
       const up = side++ % 2 === 0;
-      o.push(`<circle cx="${x}" cy="${y}" r="8" fill="#262626" stroke="${col}" stroke-width="3.5"/>`);
-      o.push(`<text class="zh" x="${x}" y="${up ? y - 40 : y + 46}" text-anchor="middle">${esc(c.hash)}</text>`);
+      o.push(c.unpushed
+        ? `<circle cx="${x}" cy="${y}" r="8" fill="#262626" stroke="#f0a030" stroke-width="3.5" stroke-dasharray="5 3"/>`
+        : `<circle cx="${x}" cy="${y}" r="8" fill="#262626" stroke="${col}" stroke-width="3.5"/>`);
+      o.push(`<text class="zh" x="${x}" y="${up ? y - 40 : y + 46}" text-anchor="middle">${esc(c.hash)}${c.unpushed ? " ↑ not pushed" : ""}</text>`);
       o.push(`<text class="zm" x="${x}" y="${up ? y - 24 : y + 62}" text-anchor="middle"><title>${esc(c.message)}</title>${esc(clip(c.message, 24))}</text>`);
       o.push(`<text x="${x}" y="${up ? y + 28 : y - 16}" text-anchor="middle">${esc(when(c.ms))}</text>`);
     });

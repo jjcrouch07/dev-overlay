@@ -19,6 +19,8 @@ export interface TreeCommit {
   message: string;
   author: string | null;
   ms: number;
+  /** Not on this branch's own GitHub copy yet. Only set when the branch has commits to push. */
+  unpushed?: true;
 }
 
 /** The newest commits kept per branch. `nOwn` still counts them all. */
@@ -247,6 +249,8 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
     const onLocal = localByName.has(name);
     const onRemote = remoteByName.has(name);
     const tip = tipOf(name);
+    // What the branch's own GitHub copy holds, so the commits it lacks can be marked.
+    const pushedReach = sync && sync.ahead > 0 && sync.originHash ? reachFrom(byHash, [sync.originHash]) : null;
     return {
       name,
       loc: onLocal && onRemote ? "both" : onLocal ? "local" : "github",
@@ -257,7 +261,10 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
       forkMs: parent && forkHash ? ms(byHash.get(forkHash)?.authorDate) : null,
       groups,
       nOwn: mine.length,
-      commits: mine.map((h) => treeCommit(byHash.get(h)!)).sort(newestFirst).slice(0, MAX_TREE_COMMITS),
+      commits: mine
+        .map((h) => ({ ...treeCommit(byHash.get(h)!), ...(pushedReach && !pushedReach.has(h) ? { unpushed: true as const } : {}) }))
+        .sort(newestFirst)
+        .slice(0, MAX_TREE_COMMITS),
       inMain: name === trunkName ? null : trunkReach.has(tip),
       inDev: targetReach && name !== target ? targetReach.has(tip) : null,
       carried: carried.get(name) ?? null,
