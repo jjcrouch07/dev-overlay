@@ -79,7 +79,7 @@ describe("buildBranchTreeModel", () => {
   });
 
   it("reads merges from parents: a branch into dev, dev into main as a release", () => {
-    expect(m.hops).toContainEqual({ from: "feat/a", into: "dev", ms: Date.parse(day(17)), hash: "D", kind: "merge", by: null });
+    expect(m.hops).toContainEqual({ from: "feat/a", into: "dev", ms: Date.parse(day(17)), hash: "D", side: "a2", kind: "merge", by: null });
     expect(m.hops).toContainEqual({ from: "dev", into: "main", ms: Date.parse(day(20)), hash: "R", kind: "release", by: null });
   });
 
@@ -244,5 +244,17 @@ describe("buildBranchTreeModel: ghosts, pulls, stashes", () => {
     });
     const a = m.branches.find((b) => b.name === "feat/a")!;
     expect(a.commits.map((x) => [x.hash, x.unpushed ?? false])).toEqual([["a2", true], ["a1", false]]);
+  });
+  it("records which branch commit a merge took in, so later commits can sit past the merge", () => {
+    const m2 = buildBranchTreeModel({
+      repoName: "app",
+      commits: [c("a3", ["a2"], 9), c("D", ["d1", "a2"], 7), c("a2", ["a1"], 5), c("a1", ["d1"], 4), c("d1", [], 1)],
+      localTips: [tip("dev", "D"), tip("feat/a", "a3")],
+      remoteTips: [],
+      trunkName: "dev",
+      mergeTarget: "dev",
+      hasOrigin: false,
+    });
+    expect(m2.hops.find((h) => h.from === "feat/a")?.side).toBe("a2");
   });
 });
