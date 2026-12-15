@@ -1414,3 +1414,16 @@ button.bt-flag.bt-wtp[aria-expanded=true] .cv{transform:rotate(180deg)}
 .bt-top .bt-ov{margin:0 15px 0 1px}.bt-z{align-items:center}
 .bt-zl{font:600 12px var(--bt-ui);color:var(--bt-mu);min-width:38px;text-align:center}
 @media (max-width:640px){.bt-top{grid-template-columns:minmax(0,1fr)}.bt-top .bt-ov{margin:6px 0 0}}
+
+/* Crowd pill: several merges too close to tell apart, collapsed into one mark that opens a list. */
+.bt-pill{cursor:pointer;outline:none}.bt-pill .bt-pb{transition:stroke .12s}.bt-pill:hover .bt-pb,.bt-pill:focus-visible .bt-pb{stroke:#fff}
+.bt-pp{position:absolute;z-index:30;min-width:270px;max-width:360px;max-height:320px;overflow:auto;background:#2b2c31;border:1px solid #4a4b55;border-radius:10px;padding:6px;box-shadow:0 10px 28px #000a;opacity:0;transform:translateY(-3px) scale(.98);transform-origin:20% 0;transition:opacity .14s cubic-bezier(.23,1,.32,1),transform .14s cubic-bezier(.23,1,.32,1)}
+.bt-pp.open{opacity:1;transform:none}
+.bt-pp .pph{font-size:11px;font-weight:700;letter-spacing:.03em;color:#a9aab5;padding:4px 8px 6px}.bt-pp .pph b{color:#e6e6ea}.bt-pp .w{color:#f0a030}
+.bt-pp .ppr{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:7px 8px;border:0;border-radius:6px;background:transparent;color:#e6e6ea;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.bt-pp .ppr:hover,.bt-pp .ppr:focus-visible,.bt-pp .ppr.sel{background:#43445a;outline:none}
+.bt-pp .ppr i{flex:none;width:10px;height:10px;border-radius:2.5px;background:var(--c)}.bt-pp .ppr i.w{background:#2b2c31;box-shadow:inset 0 0 0 2px #f0a030,inset 0 0 0 5px var(--c)}
+.bt-pp .ppr .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.bt-pp .ppr .t{color:#a9aab5;font-size:11px}
+.bt-pp .ppr .s{font-size:11px;font-weight:700}.bt-pp .ppr .s.w{color:#f0a030}.bt-pp .ppr .s.ok{color:#5fd3a5}
+.bt-pp .ppf{font-size:11px;color:#a9aab5;padding:6px 8px 2px}
+@media (prefers-reduced-motion:reduce){.bt-pp{transition:none;transform:none}}
