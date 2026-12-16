@@ -733,3 +733,89 @@ describe("mountBranchTree: the time range reaches the first commit", () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(100);
   });
 });
+
+describe("mountBranchTree: the release path row", () => {
+  const m = buildBranchTreeModel({
+    repoName: "app",
+    commits: [c("m1", [], 1), c("d1", ["m1"], 2, "Add the ring"), c("d2", ["d1"], 5, "Add the pill"), c("d3", ["d2"], 9, "Fix the list")],
+    localTips: [tip("main", "m1"), tip("dev", "d3")],
+    remoteTips: [],
+    trunkName: "main",
+    mergeTarget: "dev",
+    hasOrigin: false,
+  });
+
+  it("lists the commits that are not in main yet when the release row is opened", () => {
+    mountBranchTree(host, m, createBranchTreeState(), { now: Date.parse(day(10)) });
+    const rel = [...host.querySelectorAll<HTMLElement>(".bt-row")].find((r) => r.textContent?.includes("RELEASE PATH"))!;
+    expect(rel.textContent).toContain("3 changes unreleased");
+    click(rel);
+    const text = side().textContent!;
+    expect(text).toContain("Add the ring");
+    expect(text).toContain("Add the pill");
+    expect(text).toContain("Fix the list");
+    expect(text).toContain("Commits");
+  });
+});
+
+describe("mountBranchTree: the release line lists releases and the unreleased one", () => {
+  const rc = (commits: CommitInfo[], tips: BranchTip[]) =>
+    buildBranchTreeModel({ repoName: "app", commits, localTips: tips, remoteTips: [], trunkName: "main", mergeTarget: "dev", hasOrigin: false, tags: [{ name: "v1", ms: Date.parse(day(20)) }] });
+  // main: m1 - R(release of dev). dev: m1 - d1 - d2, then d3 and a merged feat/x (g1) that main does not have.
+  const m = rc(
+    [c("g1", ["d3", "f1"], 24, "Merge feat/x: add x"), c("f1", ["d3"], 23, "feat: x"), c("d3", ["d2"], 22, "fix: y"), c("R", ["m1", "d2"], 20, "Merge dev"), c("d2", ["d1"], 19, "second"), c("d1", ["m1"], 18, "first"), c("m1", [], 12)],
+    [tip("main", "R"), tip("dev", "g1"), tip("feat/x", "f1")],
+  );
+  const now = Date.parse(day(25));
+
+  it("draws one circle per release and one entry for what is unreleased, in place of the dotted line", () => {
+    mountBranchTree(host, m, createBranchTreeState(), { now });
+    expect(host.querySelectorAll(".bt-rc")).toHaveLength(1);
+    expect(host.querySelectorAll(".bt-un")).toHaveLength(1);
+    expect(host.querySelector(".bt-un")!.getAttribute("aria-label")).toContain("1 branch");
+    expect(host.textContent).not.toContain("not in main yet");
+  });
+
+  it("opens the unreleased changes from the unreleased entry", () => {
+    mountBranchTree(host, m, createBranchTreeState(), { now });
+    click(host.querySelector(".bt-un")!);
+    const text = side().textContent!;
+    expect(text).toContain("Unreleased");
+    expect(text).toContain("feat/x");
+    expect(text).toContain("feat: x");
+    expect(text).toContain("fix: y");
+  });
+
+  it("opens what a past release carried from its circle, named by its tag", () => {
+    mountBranchTree(host, m, createBranchTreeState(), { now });
+    click(host.querySelector(".bt-rc")!);
+    const text = side().textContent!;
+    expect(text).toContain("v1");
+    expect(text).toContain("first");
+    expect(text).toContain("second");
+    expect(text).not.toContain("fix: y");
+  });
+});
+
+describe("mountBranchTree: release line selection", () => {
+  const m2 = buildBranchTreeModel({
+    repoName: "app",
+    commits: [c("f1", ["d1"], 23, "feat: x"), c("R", ["m1", "d1"], 20, "Merge dev"), c("d1", ["m1"], 18, "first"), c("m1", [], 12)],
+    localTips: [tip("main", "R"), tip("dev", "f1")],
+    remoteTips: [],
+    trunkName: "main",
+    mergeTarget: "dev",
+    hasOrigin: false,
+  });
+  const now = Date.parse(day(25));
+  it("shows which entry is open, and opens the unreleased entry from the keyboard", () => {
+    mountBranchTree(host, m2, createBranchTreeState(), { now });
+    const un = host.querySelector(".bt-un")!;
+    un.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(side().textContent).toContain("feat: x");
+    expect(host.querySelector(".bt-un")!.getAttribute("stroke-dasharray")).toBeNull();
+    click(host.querySelector(".bt-rch")!);
+    expect(host.querySelector(".bt-rc")!.getAttribute("stroke")).toBe("#fff");
+    expect(host.querySelector(".bt-un")!.getAttribute("stroke-dasharray")).toBe("3 2.2");
+  });
+});

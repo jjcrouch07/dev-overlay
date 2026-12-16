@@ -342,12 +342,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const cardH = (b: TreeBranch, depth: number): number => withFlags(88 + (A.info.get(b.name)?.into ? 20 : 0) + (authorsOf(b).length || A.info.get(b.name)?.by ? 18 : 0), flagLines(b, 240 - Math.min(depth, 5) * 18));
   const trunkH = (b: TreeBranch): number => withFlags(72, flagLines(b, 176));
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
-  const relFacts = (d: TreeBranch): { rels: TreeHop[]; last: TreeHop | null; waiting: number } => {
+  const relFacts = (d: TreeBranch): { rels: TreeHop[]; last: TreeHop | null; waiting: number; waitingCommits: TreeCommit[] } => {
     const rels = R.hops.filter((h) => hopFrom(h, d.name) && h.kind === "release").sort((a, c) => c.ms - a.ms);
     const last = rels[0] || null;
-    let waiting = 0;
-    for (const g of d.groups) if (!last || g.b > last.ms) waiting += g.n;
-    return { rels, last, waiting };
+    // What the integration branch holds that the trunk does not: real changes, not the merge commits that carried them.
+    const waiting = R.unreleased?.nChanges ?? 0;
+    return { rels, last, waiting, waitingCommits: R.unreleased?.changes ?? [] };
   };
 
   /* one list: trunks, release path, open work as a tree of cards, then merged history as slim rows */
@@ -478,7 +478,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
           if (!b || !I) return "";
           if (r.kind === "rel") {
             const f = relFacts(b);
-            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-rel"><div class="a">RELEASE PATH</div><b>${esc(b.name)} → ${esc(b.parent)}</b><div class="rs">${f.last ? `last copied ${fmtT(f.last.ms)}` : "never copied"}${R.tags.n ? ` · ${plural(R.tags.n, "tag")}` : ""} · <span class="${f.waiting ? "bt-warnt" : "bt-okt"}">${f.waiting ? `${plural(f.waiting, "commit")} not in ${esc(b.parent)} yet` : `all in ${esc(b.parent)}`}</span></div></div></div>`;
+            return `<div class="bt-row" tabindex="0" role="button" data-i="${i}" style="height:${r.h}px"><div class="bt-rel"><div class="a">RELEASE PATH</div><b>${esc(b.name)} → ${esc(b.parent)}</b><div class="rs"><span class="${f.waiting ? "bt-warnt" : "bt-okt"}">${f.waiting ? `${plural(f.waiting, "change")} unreleased` : `all in ${esc(b.parent)}`}</span> · ${f.last ? `last copied ${fmtT(f.last.ms)}` : "never copied"}${R.tags.n ? ` · ${plural(R.tags.n, "tag")}` : ""}</div></div></div>`;
           }
           if (r.kind === "trunk") {
             const dir = R.direct.direct || R.direct.merges ? ` · ${plural(R.direct.direct, "direct commit")}, ${plural(R.direct.merges, "merge")}` : "";
@@ -650,13 +650,22 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         el(g, "line", { x1: PL, x2: PL + PW, y1: yy, y2: yy, stroke: "#3a3a3e", "stroke-width": 1 });
         for (const h of f.rels) {
           const xr = X(h.ms);
-          if (xr >= PL && xr <= PL + PW) el(g, "circle", { cx: xr, cy: yy, r: 4.5, fill: "#262626", stroke: "#dcddde", "stroke-width": 2 });
+          if (xr < PL || xr > PL + PW) continue;
+          const rel = R.releases.find((x) => x.hash === h.hash);
+          const rk = `rel:${b.name}@${h.hash}`;
+          const tip = `${rel?.tag ?? `release ${h.hash}`}\t${fmtT(h.ms)}${rel && rel.nChanges != null ? ` · ${plural(rel.nChanges, "change")}` : ""}`;
+          el(g, "circle", { cx: xr, cy: yy, r: 4.5, fill: "#262626", stroke: "#dcddde", "stroke-width": 2, class: "bt-rc", "data-bk": rk, "data-tip": tip, "pointer-events": "none" });
+          el(g, "circle", { cx: xr, cy: yy, r: 10, fill: "transparent", class: "bt-rch", "data-bk": rk, "data-tip": tip, style: "cursor:pointer" });
         }
-        if (f.waiting) {
-          const xw0 = Math.max(xs0, PL);
+        const un = R.unreleased;
+        if (un) {
+          const xw0 = Math.max(xs0, PL) + 6;
           const xw1 = X(SNAP);
-          el(g, "line", { x1: xw0, x2: xw1, y1: yy, y2: yy, stroke: "#f59f45", "stroke-width": 4, "stroke-linecap": "round", "stroke-dasharray": "1 7" });
-          el(g, "text", { x: xw1, y: yy - 9, "text-anchor": "end", fill: "#f59f45", "font-size": 11, "font-weight": 600 }, `${plural(f.waiting, "commit")} not in ${b.parent} yet`);
+          const label = `Unreleased · ${plural(un.branches.length || un.merges || 1, un.branches.length ? "branch" : "merge")}`;
+          const aria = `Unreleased: ${plural(un.branches.length, "branch")}, ${plural(un.nChanges ?? 0, "change")}. Press to list them.`;
+          if (xw1 - 9 > xw0) el(g, "line", { x1: xw0, x2: xw1 - 9, y1: yy, y2: yy, stroke: "#f59f45", "stroke-width": 1.6, "stroke-dasharray": "4 4", opacity: 0.8, "pointer-events": "none" });
+          el(g, "text", { x: xw1, y: yy - 14, "text-anchor": "end", fill: "#f59f45", "font-size": 11, "font-weight": 700, "pointer-events": "none" }, label);
+          el(g, "circle", { cx: xw1, cy: yy, r: 7, fill: "#262626", stroke: "#f59f45", "stroke-width": 2.2, "stroke-dasharray": "3 2.2", class: "bt-un", "data-bk": `rel:${b.name}`, "data-tip": `Unreleased\t${plural(un.nChanges ?? 0, "change")} not in ${b.parent} yet`, tabindex: 0, role: "button", "aria-label": aria, style: "cursor:pointer" });
         }
         return;
       }
@@ -831,6 +840,20 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       }
     });
     railEl.querySelectorAll<SVGElement>(".bt-cn").forEach((p) => p.setAttribute("stroke", p.getAttribute("data-bk") === state.selected ? "#fff" : (p.getAttribute("data-col") ?? "#7d7d86")));
+    // The release or unreleased entry that is open: a solid white ring around a release, a solid amber edge on the unreleased one.
+    lanesEl.querySelectorAll<SVGElement>(".bt-rc").forEach((c) => {
+      const on = c.getAttribute("data-bk") === state.selected;
+      c.setAttribute("r", on ? "6.5" : "4.5");
+      c.setAttribute("stroke", on ? "#fff" : "#dcddde");
+      c.setAttribute("stroke-width", on ? "3" : "2");
+    });
+    lanesEl.querySelectorAll<SVGElement>(".bt-un").forEach((c) => {
+      const on = c.getAttribute("data-bk") === state.selected;
+      c.setAttribute("r", on ? "8" : "7");
+      c.setAttribute("stroke-width", on ? "3" : "2.2");
+      if (on) c.removeAttribute("stroke-dasharray");
+      else c.setAttribute("stroke-dasharray", "3 2.2");
+    });
     lanesEl.querySelectorAll<SVGElement>(".bt-ln").forEach((g) => {
       const i = Number(g.getAttribute("data-i"));
       g.style.opacity = act != null && i !== act && !isT(rows[i]) ? "0.25" : "1";
@@ -918,11 +941,21 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       });
   };
   const facts = (k: string): { title: string; badges: string; lines: string[]; commits: TreeCommit[]; fit: boolean } | null => {
+    if (k.startsWith("rel:") && k.includes("@")) {
+      const [nm, hash] = k.slice(4).split("@");
+      const d = A.by.get(nm);
+      const rr = R.releases.find((x) => x.hash === hash);
+      if (!d || !rr) return null;
+      const carried = rr.nChanges == null ? "The history before this is not loaded, so what it carried is not known." : `<b>${plural(rr.nChanges, "change")}</b>${rr.merges ? ` · ${plural(rr.merges, "merge")}` : ""}`;
+      return { title: rr.tag ?? `Release ${rr.hash}`, badges: "", lines: [`copied to ${esc(d.parent)} ${fmtT(rr.ms)}`, carried, ...(rr.branches.length ? [`from <b>${esc(rr.branches.join(", "))}</b>`] : [])], commits: rr.changes, fit: false };
+    }
     if (k.startsWith("rel:")) {
       const d = A.by.get(k.slice(4));
       if (!d) return null;
       const f = relFacts(d);
-      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last copied to ${esc(d.parent)} ${fmtT(f.last.ms)}, ${plural(f.rels.length, "time")} in all` : `never copied to ${esc(d.parent)}`, f.waiting ? `<b>${plural(f.waiting, "commit")}</b> in ${esc(d.name)} that ${esc(d.parent)} does not have yet` : `everything in ${esc(d.name)} is in ${esc(d.parent)}`], commits: [], fit: false };
+      const un = R.unreleased;
+      if (un) return { title: "Unreleased", badges: "", lines: [`in ${esc(d.name)}, not in ${esc(d.parent)} yet${f.last ? ` · since ${esc(R.releases[0]?.tag ?? fmtT(f.last.ms))}` : ""}`, `<b>${plural(un.nChanges ?? 0, "change")}</b>${un.merges ? ` · ${plural(un.merges, "merge")}` : ""}`, ...(un.branches.length ? [`from <b>${esc(un.branches.join(", "))}</b>`] : [])], commits: un.changes, fit: false };
+      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last copied to ${esc(d.parent)} ${fmtT(f.last.ms)}, ${plural(f.rels.length, "time")} in all` : `never copied to ${esc(d.parent)}`, f.waiting ? `<b>${plural(f.waiting, "commit")}</b> in ${esc(d.name)} that ${esc(d.parent)} does not have yet` : `everything in ${esc(d.name)} is in ${esc(d.parent)}`], commits: f.waitingCommits, fit: false };
     }
     if (k.startsWith("g:")) {
       const g = R.ghosts.find((x) => `g:${x.hash}` === k);
@@ -1213,6 +1246,12 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
     pickKey(k);
   });
   lanesEl.addEventListener("keydown", (e) => {
+    const un = (e.target as Element | null)?.closest?.(".bt-un");
+    if (un && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      pickKey(un.getAttribute("data-bk")!);
+      return;
+    }
     const g = (e.target as Element | null)?.closest?.(".bt-pill");
     if (g && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
@@ -1418,6 +1457,11 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
         state.commit = h;
       }
       paint();
+      return;
+    }
+    const rcel = t.closest?.(".bt-rch, .bt-rc, .bt-un");
+    if (rcel) {
+      pickKey(rcel.getAttribute("data-bk")!);
       return;
     }
     const gk = t.closest?.(".bt-gk");
