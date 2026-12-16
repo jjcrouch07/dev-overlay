@@ -258,3 +258,39 @@ describe("buildBranchTreeModel: ghosts, pulls, stashes", () => {
     expect(m2.hops.find((h) => h.from === "feat/a")?.side).toBe("a2");
   });
 });
+
+describe("buildBranchTreeModel: releases and what is unreleased", () => {
+  it("lists each release with the changes, merges and branches it carried, and names it from the nearest tag", () => {
+    const m = buildBranchTreeModel({ ...base, tags: [{ name: "v1", ms: Date.parse(day(20)) + 60_000 }] });
+    expect(m.releases).toHaveLength(1);
+    const r = m.releases[0];
+    expect(r.hash).toBe("R");
+    expect(r.tag).toBe("v1");
+    expect(r.merges).toBe(1);
+    expect(r.branches).toEqual(["feat/a"]);
+    expect(r.nChanges).toBe(4);
+    expect(r.changes.map((x) => x.hash)).toEqual(["d2", "a2", "a1", "d1"]);
+    expect(m.unreleased).toBeNull();
+  });
+
+  it("describes what dev holds that main does not: real changes, merges and the branches that came in", () => {
+    const more: CommitInfo[] = [
+      c("g1", ["d3", "f1"], 24, "Merge feat/x: add x"),
+      c("f1", ["d3"], 23, "feat: x"),
+      c("d3", ["d2"], 22, "fix: y"),
+      ...commits,
+    ];
+    const m = buildBranchTreeModel({ ...base, commits: more, localTips: [tip("main", "R"), tip("dev", "g1"), tip("feat/x", "f1")] });
+    expect(m.unreleased).not.toBeNull();
+    expect(m.unreleased!.nChanges).toBe(2);
+    expect(m.unreleased!.merges).toBe(1);
+    expect(m.unreleased!.branches).toEqual(["feat/x"]);
+    expect(m.unreleased!.changes.map((x) => x.message)).toEqual(["feat: x", "fix: y"]);
+  });
+
+  it("has no releases and nothing unreleased when the repo has no integration branch", () => {
+    const m = buildBranchTreeModel({ ...base, mergeTarget: "main", localTips: [tip("main", "R")] });
+    expect(m.releases).toEqual([]);
+    expect(m.unreleased).toBeNull();
+  });
+});
