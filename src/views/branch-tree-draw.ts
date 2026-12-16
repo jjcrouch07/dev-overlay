@@ -342,12 +342,14 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
   const cardH = (b: TreeBranch, depth: number): number => withFlags(88 + (A.info.get(b.name)?.into ? 20 : 0) + (authorsOf(b).length || A.info.get(b.name)?.by ? 18 : 0), flagLines(b, 240 - Math.min(depth, 5) * 18));
   const trunkH = (b: TreeBranch): number => withFlags(72, flagLines(b, 176));
   const chips = (b: TreeBranch): string => slotsHtml(b) + flagsHtml(b);
-  const relFacts = (d: TreeBranch): { rels: TreeHop[]; last: TreeHop | null; waiting: number } => {
+  const relFacts = (d: TreeBranch): { rels: TreeHop[]; last: TreeHop | null; waiting: number; waitingCommits: TreeCommit[] } => {
     const rels = R.hops.filter((h) => hopFrom(h, d.name) && h.kind === "release").sort((a, c) => c.ms - a.ms);
     const last = rels[0] || null;
     let waiting = 0;
     for (const g of d.groups) if (!last || g.b > last.ms) waiting += g.n;
-    return { rels, last, waiting };
+    // The commits behind that count, so the side panel can name them. Newest first, like every other list.
+    const waitingCommits = d.commits.filter((x) => !last || x.ms > last.ms);
+    return { rels, last, waiting, waitingCommits };
   };
 
   /* one list: trunks, release path, open work as a tree of cards, then merged history as slim rows */
@@ -922,7 +924,7 @@ export function mountBranchTree(host: HTMLElement, R: BranchTreeModel, state: Br
       const d = A.by.get(k.slice(4));
       if (!d) return null;
       const f = relFacts(d);
-      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last copied to ${esc(d.parent)} ${fmtT(f.last.ms)}, ${plural(f.rels.length, "time")} in all` : `never copied to ${esc(d.parent)}`, f.waiting ? `<b>${plural(f.waiting, "commit")}</b> in ${esc(d.name)} that ${esc(d.parent)} does not have yet` : `everything in ${esc(d.name)} is in ${esc(d.parent)}`], commits: [], fit: false };
+      return { title: `${d.name} → ${d.parent}`, badges: "", lines: [f.last ? `last copied to ${esc(d.parent)} ${fmtT(f.last.ms)}, ${plural(f.rels.length, "time")} in all` : `never copied to ${esc(d.parent)}`, f.waiting ? `<b>${plural(f.waiting, "commit")}</b> in ${esc(d.name)} that ${esc(d.parent)} does not have yet` : `everything in ${esc(d.name)} is in ${esc(d.parent)}`], commits: f.waitingCommits, fit: false };
     }
     if (k.startsWith("g:")) {
       const g = R.ghosts.find((x) => `g:${x.hash}` === k);

@@ -733,3 +733,27 @@ describe("mountBranchTree: the time range reaches the first commit", () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(100);
   });
 });
+
+describe("mountBranchTree: the release path row", () => {
+  const m = buildBranchTreeModel({
+    repoName: "app",
+    commits: [c("m1", [], 1), c("d1", ["m1"], 2, "Add the ring"), c("d2", ["d1"], 5, "Add the pill"), c("d3", ["d2"], 9, "Fix the list")],
+    localTips: [tip("main", "m1"), tip("dev", "d3")],
+    remoteTips: [],
+    trunkName: "main",
+    mergeTarget: "dev",
+    hasOrigin: false,
+  });
+
+  it("lists the commits that are not in main yet when the release row is opened", () => {
+    mountBranchTree(host, m, createBranchTreeState(), { now: Date.parse(day(10)) });
+    const rel = [...host.querySelectorAll<HTMLElement>(".bt-row")].find((r) => r.textContent?.includes("RELEASE PATH"))!;
+    expect(rel.textContent).toContain("3 commits not in main yet");
+    click(rel);
+    const text = side().textContent!;
+    expect(text).toContain("Add the ring");
+    expect(text).toContain("Add the pill");
+    expect(text).toContain("Fix the list");
+    expect(text).toContain("Commits");
+  });
+});
