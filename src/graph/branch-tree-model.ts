@@ -90,6 +90,24 @@ export interface TreeHop {
   by: string | null;
 }
 
+/** What one release carried, or (with no hash) what the integration branch holds that the trunk does not. */
+export interface TreeRelease {
+  /** Short hash of the merge commit on the trunk. Empty for the unreleased entry. */
+  hash: string;
+  /** When it was merged into the trunk. Zero for the unreleased entry. */
+  ms: number;
+  /** The tag nearest to it in time, when there is one. */
+  tag: string | null;
+  /** Commits that are not merges, or null when the log does not reach back far enough to tell. */
+  nChanges: number | null;
+  /** Merge commits it carried. */
+  merges: number;
+  /** The branches those merges brought in. */
+  branches: string[];
+  /** The changes, newest first, at most MAX_TREE_COMMITS. */
+  changes: TreeCommit[];
+}
+
 export interface TreeGhost {
   ms: number;
   n: number;
@@ -111,6 +129,10 @@ export interface BranchTreeModel {
   target: string | null;
   branches: TreeBranch[];
   hops: TreeHop[];
+  /** Releases of the integration branch into the trunk, newest first. */
+  releases: TreeRelease[];
+  /** What is in the integration branch and not in the trunk yet; null when nothing is. */
+  unreleased: TreeRelease | null;
   ghosts: TreeGhost[];
   worktrees: number;
   tags: { n: number; last: { name: string; ms: number } | null };
@@ -145,6 +167,10 @@ export interface BranchTreeInput {
   hasOrigin: boolean;
   tags?: { name: string; ms: number }[];
 }
+
+/** A tag this close in time to a release is that release's name. */
+const TAG_MATCH_MS = 12 * 3_600_000;
+const MAX_RELEASES = 40;
 
 /** Commits of one run are at most this far apart. */
 const GROUP_GAP_MS = 36 * 3_600_000;
@@ -292,6 +318,7 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
   }
   const isTrunkish = (n: string): boolean => n === trunkName || n === target;
   let scanned = 0;
+  const releaseMerges = new Map<string, CommitInfo>();
   for (const merge of commits) {
     if (merge.parents.length < 2) continue;
     if (++scanned > MAX_MERGES_SCANNED) break;
@@ -317,6 +344,7 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
         continue;
       }
       hops.push({ from, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind, by: merge.authorName ?? null });
+      if (kind === "release") releaseMerges.set(merge.hash.slice(0, 7), merge);
     }
     if (together.length > 0) hops.push({ from: together.length === 1 ? together[0] : together, into, ms: ms(merge.authorDate), hash: merge.hash.slice(0, 7), kind: "merge", by: merge.authorName ?? null, ...(together.length === 1 && sideHash ? { side: sideHash } : {}) });
   }
@@ -333,6 +361,47 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
   }));
 
   const tags = [...(input.tags ?? [])].sort((a, b) => b.ms - a.ms);
+
+  // What a release carried: everything reachable from the integration branch's side of the merge that the
+  // trunk's side did not already have.
+  const mergeBranches = new Map<string, string[]>();
+  for (const h of hops) if (h.kind === "merge") mergeBranches.set(h.hash, Array.isArray(h.from) ? h.from : [h.from]);
+  const contents = (secondTip: string | undefined, firstTip: string | undefined): Pick<TreeRelease, "nChanges" | "merges" | "branches" | "changes"> => {
+    if (!secondTip || !firstTip || !byHash.has(secondTip) || !byHash.has(firstTip)) return { nChanges: null, merges: 0, branches: [], changes: [] };
+    const had = reachFrom(byHash, [firstTip]);
+    const changes: TreeCommit[] = [];
+    const names: string[] = [];
+    let merges = 0;
+    for (const hash of reachFrom(byHash, [secondTip])) {
+      if (had.has(hash)) continue;
+      const cm = byHash.get(hash);
+      if (!cm) continue;
+      if (cm.parents.length > 1) {
+        merges++;
+        for (const n of mergeBranches.get(hash.slice(0, 7)) ?? []) if (!names.includes(n)) names.push(n);
+      } else changes.push(treeCommit(cm));
+    }
+    changes.sort(newestFirst);
+    return { nChanges: changes.length, merges, branches: names, changes: changes.slice(0, MAX_TREE_COMMITS) };
+  };
+  const usedTags = new Set<string>();
+  const nearestTag = (at: number): string | null => {
+    let best: { name: string; d: number } | null = null;
+    for (const t of tags) if (!usedTags.has(t.name) && Math.abs(t.ms - at) <= TAG_MATCH_MS && (!best || Math.abs(t.ms - at) < best.d)) best = { name: t.name, d: Math.abs(t.ms - at) };
+    if (best) usedTags.add(best.name);
+    return best?.name ?? null;
+  };
+  const releases: TreeRelease[] = hops
+    .filter((h) => h.kind === "release")
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, MAX_RELEASES)
+    .map((h) => {
+      const merge = releaseMerges.get(h.hash)!;
+      const side = merge.parents.slice(1).find((p) => owner.get(p) === target) ?? merge.parents[1];
+      return { hash: h.hash, ms: h.ms, tag: nearestTag(h.ms), ...contents(side, merge.parents[0]) };
+    });
+  const unreleasedNow = target ? contents(tipOf(target), tipOf(trunkName)) : null;
+  const unreleased: TreeRelease | null = unreleasedNow && (unreleasedNow.merges > 0 || (unreleasedNow.nChanges ?? 0) > 0) ? { hash: "", ms: 0, tag: null, ...unreleasedNow } : null;
   return {
     name: input.repoName,
     hasOrigin: input.hasOrigin,
@@ -340,6 +409,8 @@ export function buildBranchTreeModel(input: BranchTreeInput): BranchTreeModel {
     target,
     branches,
     hops,
+    releases,
+    unreleased,
     ghosts,
     worktrees: checkedOut.size,
     tags: { n: tags.length, last: tags[0] ?? null },
